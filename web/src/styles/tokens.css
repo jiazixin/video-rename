@@ -3,6 +3,8 @@
 :root {
   --control-hit-area: 24px;
   --control-touch-area: 44px;
+  --shadow-card: 0 1px 3px var(--palette-20382a12);
+  --shadow-card-hover: 0 3px 8px var(--palette-182c201a);
   --font-size-12: 12px;
   --space-9: 9px;
   --font-weight-400: 400;

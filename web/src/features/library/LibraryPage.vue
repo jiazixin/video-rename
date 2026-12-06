@@ -952,7 +952,7 @@
         </div>
       </div>
     </Teleport>
-    <div class="panel file-panel library-directory-overview">
+    <div class="file-panel library-directory-overview">
       <div class="panel-toolbar directory-toolbar"
         ><DirectoryBreadcrumbs class="breadcrumbs" :page="page" @enter="enter" /><div
           class="directory-summary"
@@ -979,7 +979,7 @@
       >
     </div>
     <div ref="fixedControls" class="library-fixed-controls">
-      <div class="panel file-panel library-panel-controls">
+      <div class="file-panel library-panel-controls">
         <div class="filterbar"
           ><button
             :aria-pressed="multi"
@@ -1118,7 +1118,7 @@
         </table>
       </div>
     </div>
-    <div class="panel file-panel library-file-rows">
+    <div class="file-panel library-file-rows">
       <div class="table-scroll" @scroll="syncTableScroll"
         ><table ref="fileTable" class="file-table"
           ><LibraryTableHeader :multi="multi" :sort="sort" sizing />
@@ -1292,7 +1292,7 @@
             ></tbody
           ></table
         >
-        <div v-if="!page?.items.length" class="empty"
+        <div v-if="!page?.items.length && !error && !page?.error" class="empty" role="status"
           ><Folder :size="35" /><h3>{{ emptyTitle }}</h3
           ><p>{{ emptyHint }}</p></div
         ></div
@@ -1492,7 +1492,7 @@
     position: sticky;
     top: 0;
     z-index: 6;
-    background: var(--palette-ffffff);
+    background: var(--workspace-canvas);
   }
   .library-heading {
     flex-direction: column;
@@ -1509,9 +1509,7 @@
     top: 100%;
     left: 0;
     right: 0;
-    border: 1px solid var(--line);
-    border-top: 0;
-    background: var(--palette-fafbfc);
+    background: var(--workspace-canvas);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1523,36 +1521,97 @@
     border-collapse: separate;
     border-spacing: 0;
   }
-  .library-table-header :deep(th) {
+  .library-table-header .file-table :deep(th) {
     width: auto;
   }
   .library-table-header :deep(th:last-child) {
     text-align: right;
   }
-  .library-directory-overview {
-    border-radius: var(--radius-12) var(--radius-12) 0 0;
-  }
-  .library-panel-controls {
-    border-top: 0;
-    border-radius: 0;
-    overflow: visible;
-  }
-  .library-file-rows {
-    border-top: 0;
-    border-radius: 0 0 var(--radius-12) var(--radius-12);
-  }
   .library-file-rows .file-table {
     border-collapse: separate;
-    border-spacing: 0;
+    border-spacing: 0 var(--space-6);
   }
   .library-file-rows :deep(thead) {
     visibility: hidden;
   }
+  .library-table-header,
+  .library-file-rows .table-scroll {
+    padding-inline: var(--space-4);
+  }
+  .file-table :deep(th) {
+    padding-block: var(--space-6);
+    background: transparent;
+    border: 0;
+  }
+  .library-directory-overview .panel-toolbar {
+    padding: var(--space-4) var(--space-4) var(--space-18);
+    border: 0;
+  }
   .library-panel-controls .pagination {
-    border-top: 0;
+    padding: var(--space-2) var(--space-4) var(--space-12);
+    border: 0;
   }
   .library-panel-controls .filterbar {
+    padding: var(--space-8) var(--space-4) var(--space-10);
+    gap: var(--space-8);
     flex-wrap: wrap;
+    background: transparent;
+    border: 0;
+  }
+  .directory-refresh-summary button,
+  .library-panel-controls .filterbar > button,
+  .library-panel-controls .search-input,
+  .library-panel-controls :deep(.select-trigger),
+  .library-panel-controls :deep(.page-navigation button),
+  .library-panel-controls :deep(.page-jump input) {
+    border: 0;
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-card);
+  }
+  .directory-refresh-summary button:hover:enabled,
+  .library-panel-controls .filterbar > button:hover:enabled,
+  .library-panel-controls :deep(.select-trigger:hover:enabled) {
+    box-shadow: var(--shadow-card-hover);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .directory-refresh-summary button {
+      transition:
+        transform var(--motion-hover) linear,
+        box-shadow var(--motion-hover) linear;
+    }
+    .directory-refresh-summary button:hover:enabled {
+      transform: translateY(calc(-1 * var(--space-1)));
+    }
+  }
+  .library-panel-controls .filterbar > button[aria-pressed='true'],
+  .library-panel-controls :deep(.select-trigger[aria-expanded='true']) {
+    background: var(--tone-green-bg);
+    color: var(--tone-green-ink);
+  }
+  .library-panel-controls .search-input input::placeholder {
+    color: var(--steel);
+  }
+  .library-panel-controls :deep(.page-jump input[aria-invalid='true']) {
+    outline: var(--space-1) solid var(--tone-red-ink);
+  }
+  .library-panel-controls .search-input:focus-within,
+  .library-panel-controls :deep(button:focus-visible),
+  .library-panel-controls :deep(.page-jump input:focus-visible),
+  .directory-refresh-summary button:focus-visible,
+  .file-table :deep(button:focus-visible) {
+    outline: var(--space-2) solid var(--tone-green-ink);
+    outline-offset: var(--space-2);
+  }
+  .library-panel-controls .batch-toolbar {
+    margin-bottom: var(--space-10);
+    border: 0;
+    border-radius: var(--radius-12);
+    background: var(--palette-e3f2e9);
+  }
+  .library-file-rows .empty {
+    border-radius: var(--radius-12);
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-card);
   }
   @media (max-width: 800px) {
     .library-page .page-heading {
@@ -1560,11 +1619,11 @@
       gap: var(--space-8);
     }
     .library-directory-overview .panel-toolbar {
-      padding: var(--space-10) var(--space-12);
+      padding: var(--space-10) var(--space-4);
       gap: var(--space-8);
     }
     .library-panel-controls .filterbar {
-      padding: var(--space-8) var(--space-12);
+      padding: var(--space-8) var(--space-4);
       gap: var(--space-8);
     }
     .library-panel-controls .batch-toolbar {
@@ -1577,7 +1636,7 @@
       white-space: nowrap;
     }
     .library-panel-controls .pagination {
-      padding: var(--space-8) var(--space-12);
+      padding: var(--space-8) var(--space-4);
       gap: var(--space-8);
     }
   }
@@ -1589,8 +1648,20 @@
     .directory-update-content button {
       min-height: 44px;
     }
-    .directory-recursive-scan {
-      min-height: 44px;
+    .directory-recursive-scan,
+    .library-panel-controls .filterbar > button,
+    .library-panel-controls .search-input input,
+    .library-panel-controls :deep(.select-trigger),
+    .library-panel-controls .batch-toolbar button,
+    .file-table :deep(.table-sort) {
+      min-width: var(--control-touch-area);
+      min-height: var(--control-touch-area);
+    }
+    .file-table :deep(th) {
+      padding-block: 0;
+    }
+    .library-file-rows {
+      --row-action-size: var(--control-touch-area);
     }
     .library-page .page-heading h1 {
       font-size: var(--font-size-22);
@@ -1611,6 +1682,7 @@
     .library-directory-overview .breadcrumbs :deep(.crumb-trail) {
       flex-wrap: nowrap;
       flex-shrink: 0;
+      max-width: none;
     }
     .library-directory-overview .breadcrumbs :deep(.crumb-link),
     .library-directory-overview .breadcrumbs :deep(.root-tab),
@@ -1620,10 +1692,10 @@
     }
     .library-directory-overview .directory-refresh-summary > button {
       position: absolute;
-      top: 8px;
-      right: 12px;
-      width: 44px;
-      min-height: 44px;
+      top: var(--space-8);
+      right: var(--space-4);
+      width: var(--control-touch-area);
+      min-height: var(--control-touch-area);
       font-size: 0;
       padding: var(--space-8);
       gap: 0;
@@ -1651,14 +1723,45 @@
     }
   }
 
-  .file-table tr.return-anchor {
+  /* Paint one rounded surface on the row itself so no pseudo-element becomes a table cell
+     and cells never cast seams across column boundaries. */
+  .file-table tbody tr {
+    border-radius: var(--radius-12);
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-card);
+    transition: box-shadow var(--motion-hover) linear;
+  }
+  .file-table tbody tr:hover {
+    background: var(--palette-fafcfb);
+    box-shadow: var(--shadow-card-hover);
+  }
+  .file-table tbody tr.is-selected {
+    background: var(--palette-f0f7f4);
+  }
+  .file-table tbody tr.return-anchor {
     background: var(--palette-e3f2e9);
-    box-shadow: var(--shadow-13);
+    box-shadow: var(--shadow-13), var(--shadow-card);
+  }
+  .file-table tbody td {
+    padding-block: var(--space-14);
+    border: 0;
+    background: transparent;
+  }
+  .file-table tr:is(.is-selected, .return-anchor) :deep(.subtle) {
+    color: var(--steel);
   }
   .file-table .row-actions button {
-    width: 36px;
-    min-height: 36px;
+    flex: none;
+    width: var(--row-action-size, var(--space-36));
+    min-height: var(--row-action-size, var(--space-36));
     padding: 0;
+    border: 0;
+    background: var(--palette-f5f7f6);
+    color: var(--action-ink, var(--steel));
+  }
+  .file-table .row-actions button:hover:enabled {
+    background: var(--action-bg, var(--tone-green-bg));
+    color: var(--action-ink, var(--tone-green-ink));
   }
   .file-table :deep(th:last-child),
   .file-table td:last-child {
@@ -1676,7 +1779,8 @@
     display: block;
   }
   .delete-action {
-    color: var(--tone-red-ink);
+    --action-ink: var(--tone-red-ink);
+    --action-bg: var(--tone-red-bg);
   }
   .inline-rename-trigger {
     border: 0;

@@ -572,6 +572,32 @@
     outline: 2px solid var(--tone-green-ink);
     outline-offset: 2px;
   }
+  .breadcrumbs .root-tabs {
+    border-color: var(--palette-e3e9e5);
+    border-radius: var(--radius-pill);
+    background: var(--palette-e4eae6);
+  }
+  .breadcrumbs .root-tab,
+  .breadcrumbs .root-dropdown-trigger,
+  .breadcrumbs > .crumb-link:first-child {
+    padding-inline: var(--space-13);
+    border-radius: var(--radius-pill);
+  }
+  .breadcrumbs .root-tab.active,
+  .breadcrumbs .root-dropdown-trigger,
+  .breadcrumbs > .crumb-link:first-child {
+    border-color: var(--palette-e3e9e5);
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-card);
+    color: var(--tone-green-ink);
+  }
+  .breadcrumbs .root-tab:hover:enabled,
+  .breadcrumbs .root-dropdown-trigger:hover:enabled,
+  .breadcrumbs .root-dropdown-trigger[aria-expanded='true'],
+  .breadcrumbs > .crumb-link:first-child:hover:enabled {
+    border-color: var(--palette-d4e6db);
+    background: var(--tone-green-bg);
+  }
   @media (max-width: 600px) {
     .root-prefix {
       display: none;
@@ -582,6 +608,14 @@
     .root-dropdown-trigger {
       min-height: 36px;
       max-width: 220px;
+    }
+    .breadcrumbs :is(.root-tab, .root-dropdown-trigger, .crumb-link) {
+      min-height: var(--control-touch-area);
+      min-width: var(--control-touch-area);
+    }
+    /* Keep the whole keyboard ring inside the scrolling breadcrumb strip. */
+    .breadcrumbs button:focus-visible {
+      outline-offset: calc(-1 * var(--space-2));
     }
   }
 </style>

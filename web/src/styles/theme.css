@@ -12,6 +12,8 @@
   --line: #e0e1e6;
   --mint: #19896d;
   --surface: #f7f8f9;
+  --workspace-canvas: #f7f8f8;
+  --sidebar-bg: #f2f4f3;
   /* Buttons: white secondary plus tinted families; colors match the status badges. */
   --control-line: #dce0e3;
   --control-line-hover: #c3ccc6;
@@ -763,7 +765,7 @@ tbody tr:hover {
   background: transparent;
   border-radius: 0;
   padding: 0 var(--space-2) var(--space-15);
-  color: var(--palette-70757d);
+  color: var(--steel);
   position: relative;
 }
 .log-tabs button:hover:not(:disabled),

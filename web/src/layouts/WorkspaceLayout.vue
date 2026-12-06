@@ -142,8 +142,7 @@
     top: 0;
     bottom: 0;
     left: 0;
-    background: var(--surface);
-    border-right: 1px solid var(--line);
+    background: var(--sidebar-bg);
     padding: var(--space-28) var(--space-18) 0;
     display: flex;
     flex-direction: column;
@@ -220,7 +219,7 @@
     margin-left: var(--space-224);
     min-width: 0;
     flex: 1;
-    background: var(--palette-ffffff);
+    background: var(--workspace-canvas);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -308,11 +307,10 @@
 
   .workspace {
     --sidebar-width: 256px;
-    --sidebar-bg: var(--palette-fbfcfb);
     --sidebar-border: var(--palette-e7e9ec);
-    --sidebar-muted: var(--palette-6b7570);
-    --sidebar-hover: var(--palette-f2f4f5);
-    --sidebar-active: var(--palette-edf6f2);
+    --sidebar-muted: var(--palette-65706c);
+    --sidebar-hover: var(--palette-e4eae6);
+    --sidebar-active: var(--palette-d8ede6);
     --sidebar-accent: var(--palette-208a70);
   }
   .sidebar {
@@ -320,8 +318,6 @@
     height: 100vh;
     height: 100dvh;
     padding: 0 var(--space-12);
-    background: var(--sidebar-bg);
-    border-right: 1px solid var(--sidebar-border);
     overflow: hidden;
   }
   .workspace-main {
@@ -509,7 +505,7 @@
   }
   .sidebar .account small {
     font-size: var(--font-size-12);
-    color: var(--palette-6c737c);
+    color: var(--sidebar-muted);
   }
   .sidebar .account .icon-btn {
     width: 32px;

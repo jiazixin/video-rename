@@ -255,9 +255,6 @@
   padding: var(--space-12);
   text-align: center;
 }
-.file-table tr.is-selected {
-  background: var(--palette-f0f7f4);
-}
 .batch-errors {
   white-space: pre-wrap;
   max-height: 250px;

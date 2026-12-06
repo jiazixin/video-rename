@@ -40,7 +40,11 @@ export function useStickyHeader({ fixedControls, fileTable, headerScroll }: Stic
     stopObservingLayout()
     layoutObserver = new ResizeObserver(scheduleHeaderLayout)
     if (fixedControls.value) layoutObserver.observe(fixedControls.value)
-    if (fileTable.value) layoutObserver.observe(fileTable.value)
+    if (fileTable.value) {
+      layoutObserver.observe(fileTable.value)
+      // A font load or inline editor can redistribute columns without resizing the table.
+      for (const cell of fileTable.value.tHead?.rows[0]?.cells ?? []) layoutObserver.observe(cell)
+    }
     scheduleHeaderLayout()
   }
   function stopObservingLayout() {
