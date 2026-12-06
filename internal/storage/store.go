@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -21,14 +22,20 @@ import (
 )
 
 // Store is the SQLite database with a separate read pool. closeMu serializes
-// shutdown and protects the instance lock's lifetime.
+// shutdown and protects the instance lock's lifetime. writeMu protects
+// writeActive and writePending for Savepoint Group Commit serialization.
 type Store struct {
-	write   *sql.DB
-	read    *sql.DB
-	lock    *os.File
-	secret  cipher.AEAD
-	reports reportCache
-	closeMu sync.Mutex
+	write             *sql.DB
+	read              *sql.DB
+	lock              *os.File
+	secret            cipher.AEAD
+	reports           reportCache
+	closeMu           sync.Mutex
+	writeMu           sync.Mutex
+	writeActive       bool
+	writePending      []*writeRequest
+	writeWaitCount    atomic.Int64
+	writeWaitDuration atomic.Int64
 }
 
 // Open opens or creates the database at path and applies its schema.
@@ -85,7 +92,7 @@ func Open(ctx context.Context, path string) (_ *Store, err error) {
 	}
 	dsn := url.URL{Scheme: "file", Path: path}
 	options := url.Values{}
-	for _, pragma := range []string{"foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "busy_timeout(5000)"} {
+	for _, pragma := range []string{"foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)", "busy_timeout(5000)", "cache_size(-65536)", "temp_store(MEMORY)"} {
 		options.Add("_pragma", pragma)
 	}
 	options.Set("_txlock", "immediate")
@@ -116,7 +123,7 @@ func Open(ctx context.Context, path string) (_ *Store, err error) {
 	}
 	options.Del("_txlock")
 	options.Del("_pragma")
-	for _, pragma := range []string{"foreign_keys(1)", "busy_timeout(5000)"} {
+	for _, pragma := range []string{"foreign_keys(1)", "busy_timeout(5000)", "cache_size(-65536)", "temp_store(MEMORY)"} {
 		options.Add("_pragma", pragma)
 	}
 	options.Set("mode", "ro")

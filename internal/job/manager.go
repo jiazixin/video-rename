@@ -75,7 +75,7 @@ func New(ctx context.Context, params Options) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{logger: logger, db: db, Library: l, active: map[int64]activeRun{}, Cache: cache, prepare: pipeline.Prepare, infer: pipeline.Infer, after: time.After}
-	l.Busy = m.Busy
+	l.SetDefaultBusy(m.Busy, m.BusyBatch)
 	return m, nil
 }
 
@@ -100,7 +100,12 @@ func (m *Manager) Busy(ctx context.Context, id int64) bool {
 	// check so queued runs, paused runs, hard links and nonrecursive targets
 	// follow the same occupancy rules as another batch submission. Do not take
 	// createMu: callers may already hold Library.mu while a worker is scanning.
-	return m.checkOverlap(ctx, Request{Targets: []int64{id}, Recursive: true}, newScopeIndex(m.db)) != nil
+	return m.BusyBatch(ctx, []int64{id})[0]
+}
+
+// BusyBatch reports occupancy for every entry in ids using one read snapshot.
+func (m *Manager) BusyBatch(ctx context.Context, ids []int64) []bool {
+	return m.checkOverlapBatch(ctx, ids)
 }
 
 // Tools returns the paths of ffprobe and ffmpeg.

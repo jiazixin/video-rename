@@ -21,6 +21,7 @@ func (l *Library) reconcileNumbering(ctx context.Context, b *Numbering, root Med
 	if err != nil {
 		return err
 	}
+	var updated []*NumberingItem
 	for idx := range b.Items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -35,14 +36,29 @@ func (l *Library) reconcileNumbering(ctx context.Context, b *Numbering, root Med
 			if pending {
 				i.Current = i.Pending
 			}
-			if _, err = storage.WriteValue(ctx, l.db, func(tx *sql.Tx) (sql.Result, error) {
-				return tx.ExecContext(ctx, "UPDATE image_numbering_items SET current_name=?,pending_name='' WHERE batch=? AND entry=?", i.Current, b.ID, i.Entry)
-			}); err != nil {
-				return err
-			}
-			i.Pending = ""
+			updated = append(updated, i)
 		} else if !current {
 			return domain.Fail(domain.KindInternal, domain.Failure{Reason: domain.ReasonNumberingItemModified, Message: "file was modified externally; manual review needed", Details: map[string]any{"media": b.Media, "name": i.Old}})
+		}
+	}
+	if len(updated) > 0 {
+		if err := l.db.Write(ctx, func(tx *sql.Tx) (err error) {
+			stmt, err := tx.PrepareContext(ctx, "UPDATE image_numbering_items SET current_name=?,pending_name='' WHERE batch=? AND entry=?")
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, stmt.Close()) }()
+			for _, i := range updated {
+				if _, err := stmt.ExecContext(ctx, i.Current, b.ID, i.Entry); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, i := range updated {
+			i.Pending = ""
 		}
 	}
 	return syncNumberingDir(path)
@@ -58,23 +74,20 @@ func (l *Library) rollbackNumbering(ctx context.Context, b *Numbering, root Medi
 		return err
 	}
 	// Stage first, including final names that may occupy another item's original name.
+	var toTemp, toOld []numberingMovePlan
 	for idx := range b.Items {
 		i := &b.Items[idx]
 		if i.Current != i.Old {
-			if err := l.moveNumbering(ctx, moveNumberingOptions{Batch: b, Item: i, Path: path, Target: i.Temp}); err != nil {
-				return err
+			if i.Current != i.Temp {
+				toTemp = append(toTemp, numberingMovePlan{item: i, target: i.Temp})
 			}
+			toOld = append(toOld, numberingMovePlan{item: i, target: i.Old})
 		}
 	}
-	for idx := range b.Items {
-		i := &b.Items[idx]
-		if i.Current != i.Old {
-			if err := l.moveNumbering(ctx, moveNumberingOptions{Batch: b, Item: i, Path: path, Target: i.Old}); err != nil {
-				return err
-			}
-		}
+	if err := l.moveNumberingPhase(ctx, b, path, toTemp, nil); err != nil {
+		return err
 	}
-	return nil
+	return l.moveNumberingPhase(ctx, b, path, toOld, nil)
 }
 func (l *Library) recoverNumberings(ctx context.Context) error {
 	var ids []string

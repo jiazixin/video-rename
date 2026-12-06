@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 
 	"video-rename/internal/domain"
 	"video-rename/internal/storage"
@@ -148,29 +147,49 @@ func (l *Library) PreviewNumberingRestore(ctx context.Context, id string) (Numbe
 	if err != nil {
 		return Numbering{}, err
 	}
-	fingerprint, err := directoryFingerprint(ctx, root, path)
+	fingerprint, fpEntries, err := directoryFingerprintWithEntries(ctx, root, path)
 	if err != nil {
 		return Numbering{}, err
 	}
-	b := Numbering{ID: numberingToken(), Parent: original.Parent, Created: storage.Now(), Status: "preview", Fingerprint: fingerprint, UndoOf: id, Media: original.Media}
+	fpByName := make(map[string]numberingEntrySnapshot, len(fpEntries))
+	for _, entry := range fpEntries {
+		fpByName[entry.Name] = entry
+	}
+	var changedItems []NumberingItem
+	var entryIDs []int64
 	for _, i := range original.Items {
-		if err := ctx.Err(); err != nil {
-			return Numbering{}, err
-		}
 		if i.Old == i.New {
 			continue
 		}
-		e, err := l.Get(ctx, i.Entry)
-		if err != nil {
+		changedItems = append(changedItems, i)
+		entryIDs = append(entryIDs, i.Entry)
+	}
+	if len(changedItems) == 0 {
+		return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingNothingToRestore, Message: "batch has nothing to restore", Details: map[string]any{"media": original.Media}})
+	}
+	loadedEntries, err := l.GetBatch(ctx, entryIDs)
+	if err != nil {
+		return Numbering{}, err
+	}
+	byID := make(map[int64]Entry, len(loadedEntries))
+	for _, e := range loadedEntries {
+		byID[e.ID] = e
+	}
+	b := Numbering{ID: numberingToken(), Parent: original.Parent, Created: storage.Now(), Status: "preview", Fingerprint: fingerprint, UndoOf: id, Media: original.Media}
+	for _, i := range changedItems {
+		if err := ctx.Err(); err != nil {
 			return Numbering{}, err
 		}
-		if e.Parent != b.Parent || e.Name != i.New || e.RestoreID != i.Operation || !numberingMatch(root, filepath.Join(path, e.Name), i) {
+		e, ok := byID[i.Entry]
+		if !ok {
+			return Numbering{}, sql.ErrNoRows
+		}
+		obs, exists := fpByName[e.Name]
+		match := exists && obs.Type == regularFileTypeString && obs.Identity == i.Identity && obs.Size == i.Size && obs.ModifiedNS == i.ModifiedNS
+		if e.Parent != b.Parent || e.Name != i.New || e.RestoreID != i.Operation || !match {
 			return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingItemChangedSince, Message: "file changed or was renamed later; the batch cannot be restored", Details: map[string]any{"media": b.Media, "name": i.New}})
 		}
 		b.Items = append(b.Items, NumberingItem{Entry: e.ID, Version: e.Version, Identity: i.Identity, Size: i.Size, ModifiedNS: i.ModifiedNS, Old: i.New, New: i.Old, UndoOf: i.Operation})
 	}
-	if len(b.Items) == 0 {
-		return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingNothingToRestore, Message: "batch has nothing to restore", Details: map[string]any{"media": b.Media}})
-	}
-	return l.saveNumberingPreview(ctx, b, root, path)
+	return l.saveNumberingPreviewWithEntries(ctx, b, root, path, fpEntries)
 }

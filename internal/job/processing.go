@@ -22,6 +22,10 @@ type item struct {
 }
 
 func (m *Manager) scan(ctx context.Context, batch Run, id int64) error {
+	return m.scanWithScanner(ctx, batch, id, nil)
+}
+
+func (m *Manager) scanWithScanner(ctx context.Context, batch Run, id int64, scanner **library.DirectoryScanner) error {
 	run := batch.ID
 	if err := m.waitDispatch(ctx, run); err != nil {
 		return err
@@ -36,7 +40,19 @@ func (m *Manager) scan(ctx context.Context, batch Run, id int64) error {
 	if e.Kind != "directory" {
 		return nil
 	}
-	if err = m.Library.Refresh(ctx, id); err != nil {
+	if scanner != nil {
+		if *scanner == nil {
+			s, err := m.Library.NewDirectoryScanner(ctx)
+			if err != nil {
+				return err
+			}
+			*scanner = s
+		}
+		_, err = (*scanner).ScanDirectory(ctx, id)
+	} else {
+		err = m.Library.Refresh(ctx, id)
+	}
+	if err != nil {
 		if batch.Task == "extract" {
 			m.extractionFailure(ctx, extractionFailureOptions{Run: batch, Entry: id, Path: m.diagnosticPath(ctx, id), Cause: err})
 		} else if err := m.recordFailure(ctx, recordFailureOptions{Action: "scan", Entry: id, Run: run, Path: m.diagnosticPath(ctx, id), Cause: err}); err != nil {
@@ -59,7 +75,7 @@ func (m *Manager) scan(ctx context.Context, batch Run, id int64) error {
 		err := m.db.View(ctx, func(tx *sql.Tx) error {
 			rows, err := tx.QueryContext(ctx, `SELECT e.id,e.parent,e.name,e.kind,e.identity,e.size,e.mtime_ns,
         COALESCE((SELECT source FROM marks m WHERE m.identity=e.identity AND m.size=e.size AND m.mtime_ns=e.mtime_ns),'')
-        FROM entries e WHERE e.parent=? AND e.present=1 AND e.id>? ORDER BY e.id LIMIT 128`, id, after)
+        FROM entries e WHERE e.parent=? AND e.present=1 AND e.id>? ORDER BY e.id LIMIT 1024`, id, after)
 			if err != nil {
 				return err
 			}
@@ -82,7 +98,7 @@ func (m *Manager) scan(ctx context.Context, batch Run, id int64) error {
 		for _, c := range children {
 			after = c.ID
 			if batch.Recursive && c.Kind == "directory" {
-				if err = m.scan(ctx, batch, c.ID); err != nil {
+				if err = m.scanWithScanner(ctx, batch, c.ID, scanner); err != nil {
 					return err
 				}
 			}

@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -71,29 +70,41 @@ func numberingFingerprintFailure(path string, b Numbering, actual string) error 
 	return &domain.JobError{Code: domain.CodeSourceChanged, Message: "numbering preview check failed", Details: map[string]any{"reason": "preview_mismatch", "path": path}, ProcessingLog: detail.String()}
 }
 
-func (l *Library) checkNumberingAvailable(ctx context.Context, id int64) error {
-	return l.db.View(ctx, func(tx *sql.Tx) error {
-		var pending bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM image_numberings WHERE status IN ('running','rollback','review'))").Scan(&pending); err != nil {
-			return err
-		}
-		if !pending {
-			return nil
-		}
-		return checkPendingNumbering(ctx, tx, id)
-	})
-}
-
 func (l *Library) lockNumbering(ctx context.Context) error {
+	wait := 50 * time.Microsecond
+	const maxWait = 5 * time.Millisecond
 	for !l.mu.TryLock() {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-time.After(25 * time.Millisecond):
+		case <-timer.C:
 		}
+		wait = min(wait*2, maxWait)
 	}
 	if err := ctx.Err(); err != nil {
 		l.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (l *Library) rlockScan(ctx context.Context) error {
+	wait := 50 * time.Microsecond
+	const maxWait = 5 * time.Millisecond
+	for !l.mu.TryRLock() {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		wait = min(wait*2, maxWait)
+	}
+	if err := ctx.Err(); err != nil {
+		l.mu.RUnlock()
 		return err
 	}
 	return nil

@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 )
@@ -10,7 +11,14 @@ import (
 const (
 	refreshPageSize        = 128
 	refreshMetadataWorkers = 4
+	inlineMetadataLimit    = 16
+	maxMetadataConcurrency = 16
 )
+
+func metadataWorkerCount(n int) int {
+	workers := min(max(runtime.GOMAXPROCS(0), 8), maxMetadataConcurrency)
+	return min(workers, n)
+}
 
 // Refresh rescans directory id.
 func (l *Library) Refresh(ctx context.Context, id int64) error {
@@ -68,4 +76,60 @@ func readDirectoryMetadata(ctx context.Context, batch []os.DirEntry, inspect fun
 		}
 	}
 	return scanned, nil
+}
+
+// runParallel executes fn(i) for i in [0, n) using bounded workers. It runs
+// inline for small n and always joins all workers before returning.
+func runParallel(ctx context.Context, n int, fn func(i int) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	if n <= inlineMetadataLimit {
+		for i := range n {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := fn(i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	errorsByIndex := make([]error, n)
+	var next atomic.Int64
+	var firstFailure atomic.Int64
+	firstFailure.Store(int64(n))
+	var workers sync.WaitGroup
+	for range metadataWorkerCount(n) {
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= n || int64(i) > firstFailure.Load() || ctx.Err() != nil {
+					return
+				}
+				if err := fn(i); err != nil {
+					errorsByIndex[i] = err
+					for previous := firstFailure.Load(); int64(i) < previous; previous = firstFailure.Load() {
+						if firstFailure.CompareAndSwap(previous, int64(i)) {
+							break
+						}
+					}
+					return
+				}
+			}
+		})
+	}
+	workers.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, err := range errorsByIndex {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

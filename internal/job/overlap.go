@@ -178,3 +178,197 @@ func (m *Manager) checkOverlap(ctx context.Context, request Request, index *scop
 	}
 	return nil
 }
+
+// checkOverlapBatch evaluates recursive occupancy for every id in ids in one
+// read-only SQLite snapshot. When no runs are active it avoids per-id queries
+// and only checks that each entry is present.
+func (m *Manager) checkOverlapBatch(ctx context.Context, ids []int64) []bool {
+	out := make([]bool, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	if ctx.Err() != nil {
+		for i := range out {
+			out[i] = true
+		}
+		return out
+	}
+	type scope struct {
+		id        int64
+		targets   []int64
+		recursive bool
+	}
+	rawIDs, err := json.Marshal(ids)
+	if err != nil {
+		for i := range out {
+			out[i] = true
+		}
+		return out
+	}
+	err = m.db.View(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT id,targets,recursive FROM runs WHERE status IN "+domain.ActiveRunStatusesSQL+" ORDER BY id")
+		if err != nil {
+			return err
+		}
+		scopes, err := storage.CollectRows(rows, func(rows *sql.Rows) (scope, error) {
+			var s scope
+			var raw string
+			if err := rows.Scan(&s.id, &raw, &s.recursive); err != nil {
+				return s, err
+			}
+			err := json.Unmarshal([]byte(raw), &s.targets)
+			return s, err
+		})
+		if err != nil {
+			return err
+		}
+		entries := make(map[int64]scopeTarget, len(ids))
+		entryRows, err := tx.QueryContext(ctx, "SELECT id,parent,kind,identity,name FROM entries WHERE id IN (SELECT value FROM json_each(?)) AND present=1", string(rawIDs))
+		if err != nil {
+			return err
+		}
+		loaded, err := storage.CollectRows(entryRows, func(rows *sql.Rows) (e scopeTarget, err error) {
+			err = rows.Scan(&e.id, &e.parent, &e.kind, &e.identity, &e.name)
+			return e, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, e := range loaded {
+			entries[e.id] = e
+		}
+		if len(scopes) == 0 {
+			for i, id := range ids {
+				if _, ok := entries[id]; !ok {
+					out[i] = true
+				}
+			}
+			return nil
+		}
+		// Load all active run targets in one query.
+		targetIDs := make([]int64, 0, len(scopes))
+		seenTarget := make(map[int64]bool, len(scopes))
+		for _, s := range scopes {
+			for _, tid := range s.targets {
+				if _, exists := entries[tid]; !exists && !seenTarget[tid] {
+					seenTarget[tid] = true
+					targetIDs = append(targetIDs, tid)
+				}
+			}
+		}
+		if len(targetIDs) > 0 {
+			rawTargets, err := json.Marshal(targetIDs)
+			if err != nil {
+				return err
+			}
+			tRows, err := tx.QueryContext(ctx, "SELECT id,parent,kind,identity,name FROM entries WHERE id IN (SELECT value FROM json_each(?)) AND present=1", string(rawTargets))
+			if err != nil {
+				return err
+			}
+			tLoaded, err := storage.CollectRows(tRows, func(rows *sql.Rows) (e scopeTarget, err error) {
+				err = rows.Scan(&e.id, &e.parent, &e.kind, &e.identity, &e.name)
+				return e, err
+			})
+			if err != nil {
+				return err
+			}
+			for _, e := range tLoaded {
+				entries[e.id] = e
+			}
+		}
+		// If any active run target is unavailable, all overlap checks fail.
+		for _, s := range scopes {
+			for _, tid := range s.targets {
+				if _, ok := entries[tid]; !ok {
+					for i := range out {
+						out[i] = true
+					}
+					return nil
+				}
+			}
+		}
+		stmt, err := tx.PrepareContext(ctx, "SELECT id,parent,kind,identity,name FROM entries WHERE id=? AND present=1")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+		ancestors := make(map[int64]map[int64]bool)
+		getEntry := func(id int64) (scopeTarget, error) {
+			if e, ok := entries[id]; ok {
+				return e, nil
+			}
+			var e scopeTarget
+			if err := stmt.QueryRowContext(ctx, id).Scan(&e.id, &e.parent, &e.kind, &e.identity, &e.name); err != nil {
+				return scopeTarget{}, err
+			}
+			entries[id] = e
+			return e, nil
+		}
+		getParents := func(id int64) (map[int64]bool, error) {
+			if p, ok := ancestors[id]; ok {
+				return p, nil
+			}
+			p := map[int64]bool{}
+			for cur := id; cur > 0; {
+				if p[cur] || len(p) >= 1024 {
+					return nil, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonInvalidHierarchy, Message: "directory hierarchy is invalid"})
+				}
+				p[cur] = true
+				e, err := getEntry(cur)
+				if err != nil {
+					return nil, err
+				}
+				cur = e.parent
+			}
+			ancestors[id] = p
+			return p, nil
+		}
+		covers := func(a, b scopeTarget, recursive bool) (bool, error) {
+			if a.id == b.id || (a.kind == "file" && b.kind == "file" && a.identity == b.identity) {
+				return true, nil
+			}
+			if a.kind != "directory" {
+				return false, nil
+			}
+			if !recursive {
+				return b.kind == "file" && b.parent == a.id, nil
+			}
+			p, err := getParents(b.id)
+			return p[a.id], err
+		}
+		for i, id := range ids {
+			a, ok := entries[id]
+			if !ok {
+				out[i] = true
+				continue
+			}
+			busy := false
+			for _, s := range scopes {
+				for _, other := range s.targets {
+					b := entries[other]
+					c, err := covers(a, b, true)
+					if err != nil || c {
+						busy = true
+						break
+					}
+					c, err = covers(b, a, s.recursive)
+					if err != nil || c {
+						busy = true
+						break
+					}
+				}
+				if busy {
+					break
+				}
+			}
+			out[i] = busy
+		}
+		return nil
+	})
+	if err != nil {
+		for i := range out {
+			out[i] = true
+		}
+	}
+	return out
+}

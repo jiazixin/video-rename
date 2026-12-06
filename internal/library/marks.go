@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"sync"
 	"time"
 
 	"video-rename/internal/domain"
@@ -26,7 +28,13 @@ type MarkResult struct {
 	Interrupted bool          `json:"interrupted"`
 }
 
-const markBatchSize = 128
+const (
+	markBatchSize       = 128
+	markChildPageSize   = 4096
+	markDirectoryWave   = 128
+	markCoalesceBatches = 64
+	markSQLChunkSize    = 100
+)
 
 // SetProcessed walks current disk contents, not just previously indexed children.
 // Bounded batches are committed independently; failure details expose partial success.
@@ -72,7 +80,7 @@ func (l *Library) SetProcessedWithProgress(ctx context.Context, ids []int64, mar
 
 // markWalk is one SetProcessed traversal. Media files collect into batches of
 // markBatchSize; each batch commits before its counts become visible.
-// It is used by one goroutine and needs no locking.
+// timingMu protects timing during parallel directory refresh waves.
 type markWalk struct {
 	l        *Library
 	marked   bool
@@ -82,8 +90,9 @@ type markWalk struct {
 	pending  []int64
 	// scanner reuses one staging database for every refreshed directory.
 	// It is created on the first directory, so file-only targets skip it.
-	scanner *DirectoryScanner
-	timing  markTiming
+	scanner  *DirectoryScanner
+	timingMu sync.Mutex
+	timing   markTiming
 }
 
 // markTiming accumulates where a traversal spends its time. It feeds only the
@@ -129,19 +138,34 @@ func (w *markWalk) logFinished(targets int, elapsed time.Duration) {
 	)
 }
 
+func (w *markWalk) ensureScanner(ctx context.Context) error {
+	if w.scanner != nil {
+		return nil
+	}
+	scanner, err := w.l.NewDirectoryScanner(ctx)
+	if err != nil {
+		return err
+	}
+	w.scanner = scanner
+	return nil
+}
+
 // refresh rescans directory id through the traversal's shared scanner.
 func (w *markWalk) refresh(ctx context.Context, id int64) error {
-	if w.scanner == nil {
-		scanner, err := w.l.NewDirectoryScanner(ctx)
-		if err != nil {
-			return err
-		}
-		w.scanner = scanner
+	if err := w.ensureScanner(ctx); err != nil {
+		return err
 	}
+	var local directoryScanTiming
 	started := time.Now()
-	_, err := w.scanner.scanDirectory(ctx, id, &w.timing.scan)
-	w.timing.refresh += time.Since(started)
+	_, err := w.scanner.scanDirectory(ctx, id, &local)
+	elapsed := time.Since(started)
+	w.timingMu.Lock()
+	w.timing.refresh += elapsed
 	w.timing.directories++
+	for i := range local {
+		w.timing.scan[i] += local[i]
+	}
+	w.timingMu.Unlock()
 	return err
 }
 
@@ -176,13 +200,7 @@ func (w *markWalk) fail(ctx context.Context, id int64, err error) {
 	w.report()
 }
 
-func (w *markWalk) flush(ctx context.Context) {
-	if len(w.pending) == 0 {
-		return
-	}
-	files := w.l.setFilesProcessed(ctx, setFilesProcessedOptions{IDs: w.pending, Marked: w.marked, Timing: &w.timing})
-	w.pending = w.pending[:0]
-	// The whole batch is durable before exposing any of its counts.
+func (w *markWalk) applyCommittedResults(ctx context.Context, files []fileMarkResult) {
 	for _, file := range files {
 		if file.err != nil {
 			w.addFailure(ctx, file.id, file.err)
@@ -192,6 +210,16 @@ func (w *markWalk) flush(ctx context.Context) {
 			w.result.Unchanged++
 		}
 	}
+}
+
+func (w *markWalk) flush(ctx context.Context) {
+	if len(w.pending) == 0 {
+		return
+	}
+	files := w.l.setFilesProcessed(ctx, setFilesProcessedOptions{IDs: w.pending, Marked: w.marked, Timing: &w.timing})
+	w.pending = w.pending[:0]
+	// The whole batch is durable before exposing any of its counts.
+	w.applyCommittedResults(ctx, files)
 	w.report()
 }
 
@@ -216,8 +244,8 @@ func (w *markWalk) walk(ctx context.Context, e Entry) {
 	}
 }
 
-// walkDirectory refreshes a directory from disk, then walks its children page
-// by page.
+// walkDirectory refreshes a directory from disk, marks its direct files, and
+// traverses nested directories in parallel waves when multiple subdirectories exist.
 func (w *markWalk) walkDirectory(ctx context.Context, e Entry) {
 	// Do not keep a partial batch waiting through another directory scan.
 	w.flush(ctx)
@@ -228,30 +256,236 @@ func (w *markWalk) walkDirectory(ctx context.Context, e Entry) {
 		w.fail(ctx, e.ID, err)
 		return
 	}
+	var subdirs []Entry
+	var pendingGroups [][]int64
+	flushDirGroups := func() {
+		if len(w.pending) > 0 {
+			group := make([]int64, len(w.pending))
+			copy(group, w.pending)
+			pendingGroups = append(pendingGroups, group)
+			w.pending = w.pending[:0]
+		}
+		if len(pendingGroups) == 0 {
+			return
+		}
+		results := w.l.setFileGroupsProcessed(ctx, pendingGroups, w.marked, &w.timing)
+		pendingGroups = pendingGroups[:0]
+		w.applyCommittedResults(ctx, results)
+		w.report()
+	}
 	var after int64
 	for ctx.Err() == nil {
 		children, err := w.childPage(ctx, e.ID, after)
 		if err != nil {
+			flushDirGroups()
 			w.fail(ctx, e.ID, err)
 			return
 		}
 		if len(children) == 0 {
-			w.flush(ctx)
-			return
+			if w.progress == nil {
+				flushDirGroups()
+			} else {
+				w.flush(ctx)
+			}
+			break
 		}
 		for _, child := range children {
-			w.walk(ctx, child)
 			after = child.ID
-			if ctx.Err() != nil {
-				return
+			if w.seen[child.ID] {
+				continue
+			}
+			if child.Kind == "directory" {
+				w.seen[child.ID] = true
+				subdirs = append(subdirs, child)
+				continue
+			}
+			if w.progress != nil {
+				w.walk(ctx, child)
+				if ctx.Err() != nil {
+					return
+				}
+				continue
+			}
+			w.seen[child.ID] = true
+			if isMarkableFile(child) {
+				w.pending = append(w.pending, child.ID)
+				if len(w.pending) == markBatchSize {
+					group := make([]int64, len(w.pending))
+					copy(group, w.pending)
+					pendingGroups = append(pendingGroups, group)
+					w.pending = w.pending[:0]
+					if len(pendingGroups) >= markCoalesceBatches {
+						flushDirGroups()
+						if ctx.Err() != nil {
+							return
+						}
+					}
+				}
 			}
 		}
 	}
+	if ctx.Err() != nil || len(subdirs) == 0 {
+		return
+	}
+	if len(subdirs) == 1 {
+		w.walkDirectory(ctx, subdirs[0])
+		return
+	}
+	w.walkSubdirectoryWaves(ctx, subdirs)
+}
+
+type scannedMarkDir struct {
+	dir     Entry
+	files   []Entry
+	subdirs []Entry
+	err     error
+}
+
+// walkSubdirectoryWaves scans sibling directories concurrently in bounded waves
+// and commits their mark batches in coalesced groups so WAL/FULL fsyncs are
+// shared across directories without relaxing per-file disk validation.
+func (w *markWalk) walkSubdirectoryWaves(ctx context.Context, current []Entry) {
+	if err := w.ensureScanner(ctx); err != nil {
+		for _, dir := range current {
+			w.fail(ctx, dir.ID, err)
+		}
+		return
+	}
+	for len(current) > 0 && ctx.Err() == nil {
+		var nextLevel []Entry
+		for start := 0; start < len(current) && ctx.Err() == nil; start += markDirectoryWave {
+			end := min(start+markDirectoryWave, len(current))
+			wave := current[start:end]
+			scanned := make([]scannedMarkDir, len(wave))
+			_ = runParallel(ctx, len(wave), func(i int) error {
+				dir := wave[i]
+				if err := w.refresh(ctx, dir.ID); err != nil {
+					scanned[i] = scannedMarkDir{dir: dir, err: err}
+					return nil
+				}
+				scanned[i] = scannedMarkDir{dir: dir}
+				return nil
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			// Load all refreshed directories' direct children in one batched View
+			// transaction instead of issuing one View transaction per directory.
+			var okDirIDs []int64
+			for i := range scanned {
+				if scanned[i].err == nil {
+					okDirIDs = append(okDirIDs, scanned[i].dir.ID)
+				}
+			}
+			if len(okDirIDs) > 0 {
+				filesByParent, subdirsByParent, batchErr := w.readChildrenForParents(ctx, okDirIDs)
+				if batchErr != nil {
+					for i := range scanned {
+						if scanned[i].err == nil {
+							scanned[i].err = batchErr
+						}
+					}
+				} else {
+					for i := range scanned {
+						if scanned[i].err == nil {
+							pid := scanned[i].dir.ID
+							scanned[i].files = filesByParent[pid]
+							scanned[i].subdirs = subdirsByParent[pid]
+						}
+					}
+				}
+			}
+			var pendingGroups [][]int64
+			flushGroups := func() {
+				if len(pendingGroups) == 0 {
+					return
+				}
+				results := w.l.setFileGroupsProcessed(ctx, pendingGroups, w.marked, &w.timing)
+				pendingGroups = pendingGroups[:0]
+				w.applyCommittedResults(ctx, results)
+				w.report()
+			}
+			for _, item := range scanned {
+				if ctx.Err() != nil {
+					return
+				}
+				if item.err != nil {
+					flushGroups()
+					w.fail(ctx, item.dir.ID, item.err)
+					continue
+				}
+				for _, sub := range item.subdirs {
+					if !w.seen[sub.ID] {
+						w.seen[sub.ID] = true
+						nextLevel = append(nextLevel, sub)
+					}
+				}
+				var dirFiles []int64
+				for _, f := range item.files {
+					if w.seen[f.ID] {
+						continue
+					}
+					w.seen[f.ID] = true
+					if isMarkableFile(f) {
+						dirFiles = append(dirFiles, f.ID)
+					}
+				}
+				for fStart := 0; fStart < len(dirFiles); fStart += markBatchSize {
+					fEnd := min(fStart+markBatchSize, len(dirFiles))
+					pendingGroups = append(pendingGroups, dirFiles[fStart:fEnd])
+					if len(pendingGroups) >= markCoalesceBatches {
+						flushGroups()
+						if ctx.Err() != nil {
+							return
+						}
+					}
+				}
+			}
+			flushGroups()
+		}
+		current = nextLevel
+	}
+}
+
+func (w *markWalk) readChildrenForParents(ctx context.Context, parents []int64) (filesByParent map[int64][]Entry, subdirsByParent map[int64][]Entry, err error) {
+	filesByParent = make(map[int64][]Entry, len(parents))
+	subdirsByParent = make(map[int64][]Entry, len(parents))
+	err = w.l.db.View(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(parents); start += sqlInClauseChunk {
+			end := min(start+sqlInClauseChunk, len(parents))
+			chunk := parents[start:end]
+			args := make([]any, len(chunk))
+			for i, pid := range chunk {
+				args[i] = pid
+			}
+			rows, err := tx.QueryContext(ctx, "SELECT id,parent,name,kind FROM entries WHERE parent IN ("+sqlPlaceholders(len(chunk))+") AND present=1 ORDER BY parent,id", args...)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var child Entry
+				if err = rows.Scan(&child.ID, &child.Parent, &child.Name, &child.Kind); err != nil {
+					_ = rows.Close()
+					return err
+				}
+				if child.Kind == "directory" {
+					subdirsByParent[child.Parent] = append(subdirsByParent[child.Parent], child)
+				} else if isMarkableFile(child) {
+					filesByParent[child.Parent] = append(filesByParent[child.Parent], child)
+				}
+			}
+			if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return filesByParent, subdirsByParent, err
 }
 
 func (w *markWalk) childPage(ctx context.Context, parent, after int64) ([]Entry, error) {
 	return storage.ReadValue(ctx, w.l.db, func(tx *sql.Tx) ([]Entry, error) {
-		rows, err := tx.QueryContext(ctx, "SELECT id,parent,name,kind FROM entries WHERE parent=? AND present=1 AND id>? ORDER BY id LIMIT ?", parent, after, markBatchSize)
+		rows, err := tx.QueryContext(ctx, "SELECT id,parent,name,kind FROM entries WHERE parent=? AND present=1 AND id>? ORDER BY id LIMIT ?", parent, after, markChildPageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -278,123 +512,212 @@ type setFilesProcessedOptions struct {
 	Timing *markTiming
 }
 
-func (l *Library) setFilesProcessed(ctx context.Context, options setFilesProcessedOptions) (files []fileMarkResult) {
-	ids, marked, timing := options.IDs, options.Marked, options.Timing
+func (l *Library) setFilesProcessed(ctx context.Context, options setFilesProcessedOptions) []fileMarkResult {
+	return l.setFileGroupsProcessed(ctx, [][]int64{options.IDs}, options.Marked, options.Timing)
+}
+
+func (l *Library) setFileGroupsProcessed(ctx context.Context, groups [][]int64, marked bool, timing *markTiming) (files []fileMarkResult) {
+	total := 0
+	for _, g := range groups {
+		total += len(g)
+	}
+	if total == 0 {
+		return nil
+	}
 	started := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	locked := time.Now()
 	timing.lockWait += locked.Sub(started)
-	files = make([]fileMarkResult, len(ids))
-	for i, id := range ids {
-		files[i].id = id
+
+	files = make([]fileMarkResult, total)
+	allIDs := make([]int64, total)
+	type batchSpan struct{ start, end int }
+	spans := make([]batchSpan, len(groups))
+	pos := 0
+	for gi, g := range groups {
+		spans[gi] = batchSpan{start: pos, end: pos + len(g)}
+		for _, id := range g {
+			files[pos].id = id
+			allIDs[pos] = id
+			pos++
+		}
 	}
-	batchFailed := func(err error) {
-		for i := range files {
+
+	failSpan := func(s batchSpan, err error) {
+		for i := s.start; i < s.end; i++ {
 			if files[i].err == nil {
 				files[i].changed = 0
 				files[i].err = domain.Fail(domain.KindInternal, domain.Failure{Reason: domain.ReasonMarkBatchFailed, Message: "mark batch not committed"}).Wrap(err)
 			}
 		}
 	}
+	failAll := func(err error) {
+		failSpan(batchSpan{start: 0, end: len(files)}, err)
+	}
+
 	// Callbacks run before the read snapshot: they may consult or change the
 	// index, and must never run while holding a pooled reader connection.
 	busyStarted := time.Now()
+	busyFlags := l.checkBusyBatch(ctx, allIDs)
 	for i := range files {
 		if ctx.Err() != nil {
 			break
 		}
-		if l.Busy != nil && l.Busy(ctx, files[i].id) {
+		if busyFlags[i] {
 			files[i].err = errBusy
 		}
 	}
 	timing.busy += time.Since(busyStarted)
+
 	queryStarted := time.Now()
 	snapshot, readErr := l.readMarkBatch(ctx, files)
 	timing.query += time.Since(queryStarted)
+
 	valid := 0
 	readStarted := time.Now()
-	if readErr == nil {
-		for i := range files {
-			if ctx.Err() != nil {
-				break
-			}
-			if files[i].err != nil {
-				continue
-			}
-			files[i].err = l.validateProcessedSnapshot(ctx, files[i].entry, snapshot)
-			if files[i].err == nil {
-				valid++
-			}
-		}
+	if readErr == nil && ctx.Err() == nil {
+		valid = l.validateMarkBatch(ctx, files, snapshot)
 	}
 	timing.fileRead += time.Since(readStarted)
 	validated := time.Now()
 	timing.validate += validated.Sub(locked)
+
 	if readErr != nil {
-		batchFailed(readErr)
+		failAll(readErr)
 		return
 	}
 	if err := ctx.Err(); err != nil {
-		batchFailed(err)
+		failAll(err)
 		return
 	}
 	if valid == 0 {
 		return
 	}
 	defer func() { timing.write += time.Since(validated) }()
-	// All filesystem and write-pool queries finish before taking the sole
+
+	// All filesystem and read-pool queries finish before taking the sole
 	// writer connection. Keep only SQL in this short transaction.
-	err := l.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		statements := make(map[string]*sql.Stmt)
-		defer func() {
-			for _, statement := range statements {
-				err = errors.Join(err, statement.Close())
+	committedBatches := 0
+	err := l.db.Write(ctx, func(tx *sql.Tx) error {
+		if len(spans) == 1 {
+			if err := writeMarkSpanTx(ctx, tx, files, marked); err != nil {
+				return err
 			}
-		}()
-		for i := range files {
-			file := &files[i]
-			if file.err != nil {
+			committedBatches = 1
+			return nil
+		}
+		for si, sp := range spans {
+			hasValid := false
+			for i := sp.start; i < sp.end; i++ {
+				if files[i].err == nil {
+					hasValid = true
+					break
+				}
+			}
+			if !hasValid {
 				continue
 			}
-			query := processedQuery(file.entry, marked)
-			statement := statements[query]
-			if statement == nil {
-				statement, err = tx.PrepareContext(ctx, query)
-				if err != nil {
-					return err
-				}
-				statements[query] = statement
-			}
-			res, err := statement.ExecContext(ctx, file.entry.Identity, file.entry.Size, file.entry.ModifiedNS)
-			if err != nil {
+			name := "mb_" + strconv.Itoa(si)
+			if _, err := tx.ExecContext(ctx, "SAVEPOINT "+name); err != nil {
 				return err
 			}
-			file.changed, err = res.RowsAffected()
-			if err != nil {
+			if err := writeMarkSpanTx(ctx, tx, files[sp.start:sp.end], marked); err != nil {
+				_, _ = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+name)
+				_, _ = tx.ExecContext(ctx, "RELEASE SAVEPOINT "+name)
+				failSpan(sp, err)
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT "+name); err != nil {
 				return err
 			}
+			committedBatches++
 		}
-
 		return nil
 	})
 	if err != nil {
-		batchFailed(err)
+		failAll(err)
 		return
 	}
-	timing.batches++
+	timing.batches += committedBatches
 	return
 }
 
-func processedQuery(e Entry, marked bool) string {
-	query := "DELETE FROM marks WHERE identity=? AND size=? AND mtime_ns=?"
-	if marked {
-		query = "INSERT INTO marks(identity,size,mtime_ns,source,operation) VALUES(?,?,?,'marked',NULL) ON CONFLICT(identity,size,mtime_ns) DO NOTHING"
-		// Numbering also writes a manual processing state. An explicit media
-		// mark must replace it so users can protect an already numbered file.
-		if IsImage(e.Name) || IsAudio(e.Name) {
-			query = "INSERT INTO marks(identity,size,mtime_ns,source,operation) VALUES(?,?,?,'marked',NULL) ON CONFLICT(identity,size,mtime_ns) DO UPDATE SET source='marked',operation=NULL WHERE source<>'marked'"
+type markRowKey struct {
+	identity string
+	size     int64
+	mtime    int64
+}
+
+func writeMarkSpanTx(ctx context.Context, tx *sql.Tx, files []fileMarkResult, marked bool) error {
+	// Deduplicate identical (identity, size, mtime_ns) keys within the batch
+	// (e.g., hard links) so only the first occurrence reports changed=1.
+	firstByKey := make(map[markRowKey]int, len(files))
+	var videoKeys, mediaKeys []markRowKey
+	for i := range files {
+		f := &files[i]
+		if f.err != nil {
+			continue
+		}
+		key := markRowKey{identity: f.entry.Identity, size: f.entry.Size, mtime: f.entry.ModifiedNS}
+		if _, dup := firstByKey[key]; dup {
+			continue
+		}
+		firstByKey[key] = i
+		if !marked || (!IsImage(f.entry.Name) && !IsAudio(f.entry.Name)) {
+			videoKeys = append(videoKeys, key)
+		} else {
+			mediaKeys = append(mediaKeys, key)
 		}
 	}
-	return query
+	applyChunk := func(keys []markRowKey, queryBuilder func(int) string) error {
+		for start := 0; start < len(keys); start += markSQLChunkSize {
+			end := min(start+markSQLChunkSize, len(keys))
+			chunk := keys[start:end]
+			args := make([]any, 0, len(chunk)*3)
+			for _, k := range chunk {
+				args = append(args, k.identity, k.size, k.mtime)
+			}
+			rows, err := tx.QueryContext(ctx, queryBuilder(len(chunk)), args...)
+			if err != nil {
+				return err
+			}
+			changed, err := storage.CollectRows(rows, func(rows *sql.Rows) (markRowKey, error) {
+				var k markRowKey
+				err := rows.Scan(&k.identity, &k.size, &k.mtime)
+				return k, err
+			})
+			if err != nil {
+				return err
+			}
+			for _, k := range changed {
+				if idx, ok := firstByKey[k]; ok {
+					files[idx].changed = 1
+				}
+			}
+		}
+		return nil
+	}
+	if !marked {
+		return applyChunk(videoKeys, func(n int) string {
+			return "DELETE FROM marks WHERE (identity,size,mtime_ns) IN (" + buildMultiInsertSQL("VALUES", "(?,?,?)", n) + ") RETURNING identity,size,mtime_ns"
+		})
+	}
+	if len(videoKeys) > 0 {
+		if err := applyChunk(videoKeys, func(n int) string {
+			return buildMultiInsertSQL("INSERT INTO marks(identity,size,mtime_ns,source,operation) VALUES", "(?,?,?,'marked',NULL)", n) + " ON CONFLICT(identity,size,mtime_ns) DO NOTHING RETURNING identity,size,mtime_ns"
+		}); err != nil {
+			return err
+		}
+	}
+	if len(mediaKeys) > 0 {
+		// Numbering also writes a manual processing state. An explicit media
+		// mark must replace it so users can protect an already numbered file.
+		if err := applyChunk(mediaKeys, func(n int) string {
+			return buildMultiInsertSQL("INSERT INTO marks(identity,size,mtime_ns,source,operation) VALUES", "(?,?,?,'marked',NULL)", n) + " ON CONFLICT(identity,size,mtime_ns) DO UPDATE SET source='marked',operation=NULL WHERE source<>'marked' RETURNING identity,size,mtime_ns"
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

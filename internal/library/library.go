@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,29 +46,38 @@ type Entry struct {
 // refreshMu protects refresh/scanner lifecycles, and progressCacheMu protects
 // cached counts. indexEpoch is an atomic hint, never file identity evidence.
 type Library struct {
-	logger          *slog.Logger
-	progressCacheMu sync.Mutex
-	progressCache   map[int64]directDirectoryCache
-	db              *storage.Store
-	roots           []MediaRoot
-	byRootID        map[int64]MediaRoot
-	mu              sync.Mutex
-	refreshMu       sync.Mutex
-	refreshing      map[int64]context.CancelFunc
-	scanning        map[int64]bool
-	dirScans        map[int64]*directoryScanLock
-	indexEpoch      atomic.Uint64
-	scanSlots       chan struct{}
-	Busy            func(context.Context, int64) bool
-	broken          error
-	refreshWG       sync.WaitGroup
-	closed          bool
+	logger           *slog.Logger
+	progressCacheMu  sync.Mutex
+	progressCache    map[int64]directDirectoryCache
+	db               *storage.Store
+	roots            []MediaRoot
+	byRootID         map[int64]MediaRoot
+	mu               sync.RWMutex
+	refreshMu        sync.Mutex
+	refreshing       map[int64]context.CancelFunc
+	scanning         map[int64]bool
+	dirScans         map[int64]*directoryScanLock
+	indexEpoch       atomic.Uint64
+	scanSlots        chan struct{}
+	Busy             func(context.Context, int64) bool
+	defaultBusy      func(context.Context, int64) bool
+	defaultBusyBatch func(context.Context, []int64) []bool
+	broken           error
+	refreshWG        sync.WaitGroup
+	closed           bool
 }
 
 // EntryIdentity formats the persisted identity of an entry under rootID.
 // Persisted identities exclude st_dev because network mounts allocate ephemeral
 // device numbers across remounts and host reboots.
-func EntryIdentity(rootID int64, ino uint64) string { return fmt.Sprintf("r%d:%d", rootID, ino) }
+func EntryIdentity(rootID int64, ino uint64) string {
+	var buf [32]byte
+	b := append(buf[:0], 'r')
+	b = strconv.AppendInt(b, rootID, 10)
+	b = append(b, ':')
+	b = strconv.AppendUint(b, ino, 10)
+	return string(b)
+}
 
 func crossDeviceIdentity(s domain.Snapshot) string { return fmt.Sprintf("xdev:%d:%d", s.Dev, s.Ino) }
 func runtimeIdentity(s domain.Snapshot) string     { return fmt.Sprintf("%d:%d", s.Dev, s.Ino) }
@@ -120,6 +130,33 @@ func New(ctx context.Context, db *storage.Store, paths []string, logger *slog.Lo
 		return nil, err
 	}
 	return l, nil
+}
+
+// SetDefaultBusy registers the production busy checker and its batch equivalent.
+// If a caller replaces Library.Busy (such as in tests), batch helpers fall back
+// to invoking Library.Busy per entry.
+func (l *Library) SetDefaultBusy(single func(context.Context, int64) bool, batch func(context.Context, []int64) []bool) {
+	l.Busy = single
+	l.defaultBusy = single
+	l.defaultBusyBatch = batch
+}
+
+func (l *Library) checkBusyBatch(ctx context.Context, ids []int64) []bool {
+	out := make([]bool, len(ids))
+	if l.Busy == nil || len(ids) == 0 {
+		return out
+	}
+	if l.defaultBusy != nil && l.defaultBusyBatch != nil &&
+		reflect.ValueOf(l.Busy).Pointer() == reflect.ValueOf(l.defaultBusy).Pointer() {
+		return l.defaultBusyBatch(ctx, ids)
+	}
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		out[i] = l.Busy(ctx, id)
+	}
+	return out
 }
 
 // Get returns entry id.

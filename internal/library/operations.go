@@ -281,8 +281,29 @@ func (l *Library) autoCommit(ctx context.Context, params autoCommitOptions) (Ope
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, err := l.Get(ctx, id)
-	if err != nil {
+	var (
+		e           Entry
+		parentChain []Entry
+		root        MediaRoot
+	)
+	if err := l.db.View(ctx, func(tx *sql.Tx) error {
+		loaded, err := getEntries(ctx, tx, []int64{id})
+		if err != nil {
+			return err
+		}
+		if len(loaded) == 0 {
+			return sql.ErrNoRows
+		}
+		e = loaded[0]
+		if retryOperation == 0 && e.Processed != "" {
+			return nil
+		}
+		if e.Parent > 0 {
+			parentChain, root, err = l.loadDirectoryChainTx(ctx, tx, e.Parent)
+			return err
+		}
+		return nil
+	}); err != nil {
 		return Operation{}, err
 	}
 	if retryOperation > 0 {
@@ -292,13 +313,32 @@ func (l *Library) autoCommit(ctx context.Context, params autoCommitOptions) (Ope
 	} else if e.Processed != "" {
 		return Operation{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonAlreadyProcessed, Message: "file is already processed"})
 	}
-	p, err := l.Path(ctx, id)
-	if err != nil {
-		return Operation{}, err
-	}
-	cur, err := domain.StatSnapshot(p)
-	if err != nil {
-		return Operation{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonSourceUnreadable, Message: "source file cannot be read after analysis"}).Wrap(err)
+	var p string
+	var cur domain.Snapshot
+	if e.Parent > 0 {
+		if e.Name == "" || e.Name == "." || e.Name == ".." || filepath.Base(e.Name) != e.Name || strings.ContainsAny(e.Name, "/\\") {
+			return Operation{}, errIllegalPath
+		}
+		dir, err := openScanDirectory(root, parentChain)
+		if err != nil {
+			return Operation{}, err
+		}
+		p = filepath.Join(dir.Name(), e.Name)
+		cur, err = directorySnapshot(dir, e.Name)
+		_ = dir.Close()
+		if err != nil {
+			return Operation{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonSourceUnreadable, Message: "source file cannot be read after analysis"}).Wrap(err)
+		}
+	} else {
+		var err error
+		p, err = l.Path(ctx, id)
+		if err != nil {
+			return Operation{}, err
+		}
+		cur, err = domain.StatSnapshot(p)
+		if err != nil {
+			return Operation{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonSourceUnreadable, Message: "source file cannot be read after analysis"}).Wrap(err)
+		}
 	}
 	if !cur.Same(snap) {
 		return Operation{}, domain.SourceChangedError(domain.SourceChange{Message: "source file changed during analysis", Stage: domain.StageBeforeRename, Path: p, Before: snap, After: cur})
@@ -337,17 +377,54 @@ type commitOptions struct {
 func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, error) {
 	e, name, source, key, undo, run, diagnostics := params.Entry, params.Name, params.Source, params.Key, params.Undo, params.Run, params.Diagnostics
 
-	if err := l.checkNumberingAvailable(ctx, e.ID); err != nil {
-		return Operation{}, err
-	}
 	if l.broken != nil {
 		return Operation{}, errHalted.Wrap(l.broken)
 	}
 	if key == "" || len(key) > 200 {
 		return Operation{}, domain.InvalidField("key", "invalid")
 	}
-	existing, er := l.operationByKey(ctx, key)
-	if er == nil {
+	if e.Parent == 0 || e.Kind == "symlink" || e.Kind == "other" {
+		return Operation{}, errProtectedEntry
+	}
+	if err := ValidName(name); err != nil {
+		return Operation{}, err
+	}
+
+	// Perform key lookup, pending-operation checks, and parent chain load in one
+	// read snapshot instead of five separate View transactions.
+	var (
+		existing    Operation
+		hasExisting bool
+		parentChain []Entry
+		root        MediaRoot
+	)
+	if err := l.db.View(ctx, func(tx *sql.Tx) error {
+		if err := checkNumberingAvailableTx(ctx, tx, e.ID); err != nil {
+			return err
+		}
+		op, er := scanOp(tx.QueryRowContext(ctx, "SELECT "+operationColumns+" FROM operations WHERE request_key=?", key))
+		if er == nil {
+			existing = op
+			hasExisting = true
+			return nil
+		}
+		if !errors.Is(er, sql.ErrNoRows) {
+			return er
+		}
+		var blocked int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE status IN ('prepared','review') AND entry=?", e.ID).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked > 0 {
+			return errPendingReview
+		}
+		var err error
+		parentChain, root, err = l.loadDirectoryChainTx(ctx, tx, e.Parent)
+		return err
+	}); err != nil {
+		return Operation{}, err
+	}
+	if hasExisting {
 		if existing.Entry != e.ID || existing.New != name {
 			return Operation{}, errOperationKey
 		}
@@ -356,29 +433,7 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 		}
 		return existing, nil
 	}
-	if !errors.Is(er, sql.ErrNoRows) {
-		return Operation{}, er
-	}
-	if e.Parent == 0 || e.Kind == "symlink" || e.Kind == "other" {
-		return Operation{}, errProtectedEntry
-	}
-	if err := ValidName(name); err != nil {
-		return Operation{}, err
-	}
-	var blocked int
-	if err := l.db.View(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM operations WHERE status IN ('prepared','review') AND entry=?", e.ID).Scan(&blocked)
-	}); err != nil {
-		return Operation{}, err
-	}
-	if blocked > 0 {
-		return Operation{}, errPendingReview
-	}
-	p, err := l.Path(ctx, e.ID)
-	if err != nil {
-		return Operation{}, err
-	}
-	dir, root, err := l.openDirectory(ctx, e.Parent)
+	dir, err := openScanDirectory(root, parentChain)
 	if err != nil {
 		return Operation{}, err
 	}
@@ -395,9 +450,11 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 	}
 	// Invalidate scans before journaling or moving, including uncertain outcomes.
 	l.indexEpoch.Add(1)
-	target := filepath.Join(filepath.Dir(p), name)
+	parentPath := dir.Name()
+	oldPath := filepath.Join(parentPath, e.Name)
+	target := filepath.Join(parentPath, name)
 	// Both paths share the verified absolute library root.
-	oldrel, _ := l.RelativePath(p)
+	oldrel, _ := l.RelativePath(oldPath)
 	newrel, _ := l.RelativePath(target)
 	var exchange domain.ModelDiagnostics
 	if len(diagnostics) > 0 {
@@ -410,8 +467,9 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 	// cancelling midway would leave the library halted for review.
 	ctx, cancel := storage.Detach(ctx)
 	defer cancel()
+	created := storage.Now()
 	res, err := storage.WriteValue(ctx, l.db, func(tx *sql.Tx) (sql.Result, error) {
-		return tx.ExecContext(ctx, "INSERT INTO operations(entry,parent,old_name,new_name,identity,size,mtime_ns,kind,source,status,undo_of,request_key,created,run,raw_request,raw_response) VALUES(?,?,?,?,?,?,?,?,?,'prepared',?,?,?,?,?,?)", e.ID, e.Parent, e.Name, name, e.Identity, snap.Size, stamp(snap), e.Kind, source, undo, key, storage.Now(), run, exchange.Request, exchange.Response)
+		return tx.ExecContext(ctx, "INSERT INTO operations(entry,parent,old_name,new_name,identity,size,mtime_ns,kind,source,status,undo_of,request_key,created,run,raw_request,raw_response) VALUES(?,?,?,?,?,?,?,?,?,'prepared',?,?,?,?,?,?)", e.ID, e.Parent, e.Name, name, e.Identity, snap.Size, stamp(snap), e.Kind, source, undo, key, created, run, exchange.Request, exchange.Response)
 	})
 	if err != nil {
 		return Operation{}, err
@@ -421,10 +479,23 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 		l.broken = err
 		return Operation{}, fmt.Errorf("read prepared operation ID: %w", err)
 	}
-	o, err := l.Operation(ctx, oid)
-	if err != nil {
-		l.broken = err
-		return o, err
+	o := Operation{
+		ID:          oid,
+		Entry:       e.ID,
+		Parent:      e.Parent,
+		Old:         e.Name,
+		New:         name,
+		Identity:    e.Identity,
+		Size:        snap.Size,
+		ModifiedNS:  stamp(snap),
+		Kind:        e.Kind,
+		Source:      source,
+		Status:      "prepared",
+		UndoOf:      undo,
+		Created:     created,
+		Run:         run,
+		RawRequest:  exchange.Request,
+		RawResponse: exchange.Response,
 	}
 	// Journaling can block long enough for another process to replace the leaf.
 	// Retain prepared evidence on any mismatch; recovery must inspect both names.
@@ -449,10 +520,12 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 			return o, domain.Fail(domain.KindInternal, domain.Failure{Reason: domain.ReasonRenameSyncFailed, Message: "renamed, but syncing the directory failed; restart to review"}).Wrap(de)
 		}
 	}
-	if _, err = l.Path(ctx, e.Parent); err != nil {
+	verifyParent, _, err := l.openDirectory(ctx, e.Parent)
+	if err != nil {
 		l.broken = err
 		return o, domain.Fail(domain.KindInternal, domain.Failure{Reason: domain.ReasonRenameParentChanged, Message: "renamed, but the parent directory changed; restart to review"}).Wrap(err)
 	}
+	_ = verifyParent.Close()
 	if err = root.verifyOperationFile(dir, name, o); err != nil {
 		l.broken = err
 		return o, domain.Fail(domain.KindInternal, domain.Failure{Reason: domain.ReasonRenameResultChanged, Message: "renamed file identity or content changed; restart to review"}).Wrap(err)
@@ -463,6 +536,17 @@ func (l *Library) commit(ctx context.Context, params commitOptions) (Operation, 
 	}
 	o.Status = "committed"
 	return o, nil
+}
+
+func checkNumberingAvailableTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	var pending bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM image_numberings WHERE status IN ('running','rollback','review'))").Scan(&pending); err != nil {
+		return err
+	}
+	if !pending {
+		return nil
+	}
+	return checkPendingNumbering(ctx, tx, id)
 }
 
 func (r MediaRoot) verifyOperationFile(dir *os.File, name string, o Operation) error {
@@ -483,15 +567,12 @@ func (l *Library) finish(ctx context.Context, o Operation, oldrel, newrel string
 		}
 		// Revalidate after database writes as well: they can wait on storage while
 		// another process changes the renamed leaf. Roll back the success journal.
-		dir, root, err := l.openDirectory(ctx, o.Parent)
+		dir, root, err := l.openDirectoryTx(ctx, tx, o.Parent)
 		if err != nil {
 			return err
 		}
 		defer dir.Close()
 		if err = root.verifyOperationFile(dir, o.New, o); err != nil {
-			return err
-		}
-		if _, err = l.Path(ctx, o.Parent); err != nil {
 			return err
 		}
 		return nil

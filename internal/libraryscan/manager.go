@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -506,7 +508,8 @@ func (m *Manager) run(ctx context.Context, targets, excluded []int64) {
 				fatal = true
 			}
 		}()
-		scan = scanner.ScanDirectory
+		fatal = m.runParallel(ctx, targets, excluded, scanner)
+		return
 	}
 	for _, target := range targets {
 		skip, err := m.excluded(ctx, target, excluded)
@@ -598,4 +601,157 @@ func (m *Manager) excluded(ctx context.Context, id int64, excluded []int64) (boo
 		id = e.Parent
 	}
 	return false, nil
+}
+
+type parallelScanTask struct {
+	id     int64
+	rootID int64
+	depth  int
+}
+
+func (m *Manager) runParallel(ctx context.Context, targets, excluded []int64, scanner *library.DirectoryScanner) bool {
+	excludedSet := make(map[int64]bool, len(excluded))
+	for _, id := range excluded {
+		excludedSet[id] = true
+	}
+	initial := make([]parallelScanTask, 0, len(targets))
+	checkedRoots := make(map[int64]bool, 4)
+	for _, target := range targets {
+		if ctx.Err() != nil {
+			return false
+		}
+		skip, err := m.excluded(ctx, target, excluded)
+		if err != nil {
+			m.addError(ctx, target, err)
+			continue
+		}
+		if skip {
+			continue
+		}
+		rootID, err := m.library.RootID(ctx, target)
+		if err != nil {
+			m.addError(ctx, target, err)
+			continue
+		}
+		if !checkedRoots[rootID] {
+			if _, err := m.library.Path(ctx, rootID); err != nil {
+				m.addError(ctx, rootID, err)
+				return true
+			}
+			checkedRoots[rootID] = true
+		}
+		initial = append(initial, parallelScanTask{id: target, rootID: rootID, depth: 0})
+	}
+	if len(initial) == 0 {
+		return false
+	}
+
+	roundCtx, cancelRound := context.WithCancel(ctx)
+	defer cancelRound()
+
+	var (
+		queueMu    sync.Mutex
+		queueCond  = sync.NewCond(&queueMu)
+		queue      = initial
+		inFlight   int
+		stopFatal  atomic.Bool
+		lastPathAt atomic.Int64
+	)
+	stopWake := context.AfterFunc(roundCtx, func() {
+		queueMu.Lock()
+		queueCond.Broadcast()
+		queueMu.Unlock()
+	})
+	defer stopWake()
+
+	workers := min(max(runtime.GOMAXPROCS(0), 8), 16)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for {
+				queueMu.Lock()
+				for len(queue) == 0 && inFlight > 0 && roundCtx.Err() == nil && !stopFatal.Load() {
+					queueCond.Wait()
+				}
+				if roundCtx.Err() != nil || stopFatal.Load() || (len(queue) == 0 && inFlight == 0) {
+					queueCond.Broadcast()
+					queueMu.Unlock()
+					return
+				}
+				task := queue[len(queue)-1]
+				queue = queue[:len(queue)-1]
+				inFlight++
+				queueMu.Unlock()
+
+				res, ok, fatal := m.scanOneParallel(roundCtx, task.id, task.rootID, scanner.ScanDirectory, &lastPathAt)
+
+				queueMu.Lock()
+				inFlight--
+				if fatal {
+					stopFatal.Store(true)
+					cancelRound()
+				} else if ok && roundCtx.Err() == nil {
+					for _, child := range res.Directories {
+						if task.depth+1 >= 1024 {
+							m.addError(roundCtx, child, domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonScanTooDeep, Message: "directory tree deeper than 1024 levels"}))
+							continue
+						}
+						if excludedSet[child] {
+							continue
+						}
+						queue = append(queue, parallelScanTask{id: child, rootID: task.rootID, depth: task.depth + 1})
+					}
+				}
+				queueCond.Broadcast()
+				queueMu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return stopFatal.Load()
+}
+
+func (m *Manager) scanOneParallel(ctx context.Context, id, rootID int64, scan func(context.Context, int64) (library.ScanDirectoryResult, error), lastPathAt *atomic.Int64) (library.ScanDirectoryResult, bool, bool) {
+	if ctx.Err() != nil {
+		return library.ScanDirectoryResult{}, false, false
+	}
+	nowNS := time.Now().UnixNano()
+	prev := lastPathAt.Load()
+	if nowNS-prev >= int64(50*time.Millisecond) && lastPathAt.CompareAndSwap(prev, nowNS) {
+		path := m.library.DisplayPath(ctx, id)
+		m.mu.Lock()
+		m.status.CurrentPath = path
+		m.mu.Unlock()
+	}
+	result, err := scan(ctx, id)
+	if errors.Is(err, library.ErrDirectoryScanChanged) && ctx.Err() == nil {
+		if _, rootErr := m.library.Path(ctx, rootID); rootErr == nil && ctx.Err() == nil {
+			firstErr := err
+			result, err = scan(ctx, id)
+			if err != nil {
+				err = fmt.Errorf("retried scan: %w; first scan: %w", err, firstErr)
+			}
+		}
+	}
+	if err != nil && ctx.Err() != nil {
+		return library.ScanDirectoryResult{}, false, false
+	}
+	if err != nil {
+		m.addError(ctx, id, err)
+		if _, rootErr := m.library.Path(ctx, rootID); rootErr != nil {
+			if id != rootID {
+				m.addError(ctx, rootID, rootErr)
+			}
+			return library.ScanDirectoryResult{}, false, true
+		}
+		return library.ScanDirectoryResult{}, false, id == rootID
+	}
+	m.mu.Lock()
+	m.status.Directories++
+	m.status.Files += result.Files
+	m.status.Added += result.Added
+	m.status.Changed += result.Changed
+	m.status.Removed += result.Removed
+	m.mu.Unlock()
+	return result, true, false
 }

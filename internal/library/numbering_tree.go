@@ -20,70 +20,122 @@ type DirectoryNumbering struct {
 // directory, including ones never visited in the UI. Parent-first order keeps
 // parent fingerprints valid while applying batches (renaming in a child changes
 // that child's directory mtime).
-func (l *Library) PreviewNumberingTreeWithProgress(ctx context.Context, parent int64, settings domain.NumberingSettings, progress func(int64, int, int)) ([]DirectoryNumbering, error) {
+func (l *Library) PreviewNumberingTreeWithProgress(ctx context.Context, parent int64, settings domain.NumberingSettings, progress func(int64, int, int)) (result []DirectoryNumbering, err error) {
 	visited, files := 0, 0
 	if err := domain.ValidateNumberingSettings(settings); err != nil {
 		return nil, err
 	}
-	result := []DirectoryNumbering{}
-	pending := []int64{parent}
-	for len(pending) > 0 {
-		id := pending[0]
-		pending = pending[1:]
+	scanner, err := l.NewDirectoryScanner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, scanner.Close()) }()
+
+	result = []DirectoryNumbering{}
+	level := []int64{parent}
+	for len(level) > 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if progress != nil {
-			progress(id, visited, files)
+		// Refresh every directory in this BFS level concurrently using the shared
+		// scanner; parent-first order is preserved across levels and within results.
+		type scannedLevelDir struct {
+			id       int64
+			rel      string
+			children []int64
+			hasMedia bool
 		}
-		if err := l.Refresh(ctx, id); err != nil {
-			return nil, err
-		}
-		path, err := l.Path(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		rel, err := l.RelativePath(path)
-		if err != nil {
-			return nil, err
-		}
-		hasMedia := false
-		err = l.db.View(ctx, func(tx *sql.Tx) (err error) {
-			rows, err := tx.QueryContext(ctx, `SELECT e.id,e.kind,e.name,COALESCE((SELECT source FROM marks m WHERE m.identity=e.identity AND m.size=e.size AND m.mtime_ns=e.mtime_ns),'') FROM entries e WHERE e.parent=? AND e.present=1 ORDER BY e.name COLLATE NATURAL_NAME,e.id`, id)
+		scanned := make([]scannedLevelDir, len(level))
+		if err := runParallel(ctx, len(level), func(i int) error {
+			id := level[i]
+			if _, err := scanner.ScanDirectory(ctx, id); err != nil {
+				return err
+			}
+			path, err := l.Path(ctx, id)
 			if err != nil {
 				return err
 			}
-			defer func() { err = errors.Join(err, rows.Close()) }()
-			for rows.Next() {
-				var child int64
-				var kind, name, processed string
-				if err = rows.Scan(&child, &kind, &name, &processed); err != nil {
+			rel, err := l.RelativePath(path)
+			if err != nil {
+				return err
+			}
+			var children []int64
+			hasMedia := false
+			err = l.db.View(ctx, func(tx *sql.Tx) (err error) {
+				rows, err := tx.QueryContext(ctx, `SELECT e.id,e.kind,e.name,COALESCE((SELECT source FROM marks m WHERE m.identity=e.identity AND m.size=e.size AND m.mtime_ns=e.mtime_ns),'') FROM entries e WHERE e.parent=? AND e.present=1 ORDER BY e.name COLLATE NATURAL_NAME,e.id`, id)
+				if err != nil {
 					return err
 				}
-				if kind == "directory" {
-					pending = append(pending, child)
-				} else if kind == "file" && (IsImage(name) || IsAudio(name)) && processed != "marked" {
-					hasMedia = true
+				defer func() { err = errors.Join(err, rows.Close()) }()
+				for rows.Next() {
+					var child int64
+					var kind, name, processed string
+					if err = rows.Scan(&child, &kind, &name, &processed); err != nil {
+						return err
+					}
+					if kind == "directory" {
+						children = append(children, child)
+					} else if kind == "file" && (IsImage(name) || IsAudio(name)) && processed != "marked" {
+						hasMedia = true
+					}
 				}
+				return rows.Err()
+			})
+			if err != nil {
+				return err
 			}
-			return rows.Err()
-		})
-		if err != nil {
+			scanned[i] = scannedLevelDir{id: id, rel: rel, children: children, hasMedia: hasMedia}
+			return nil
+		}); err != nil {
 			return nil, err
 		}
-		visited++
-		if !hasMedia {
-			continue
+
+		// Preview all directories with media in this BFS level concurrently (safe
+		// because previews are read-only on disk and share Savepoint Group Commit),
+		// then append in deterministic parent-first order.
+		var mediaIndices []int
+		for idx, item := range scanned {
+			if item.hasMedia {
+				mediaIndices = append(mediaIndices, idx)
+			}
 		}
-		b, err := l.PreviewNumbering(ctx, NumberingRequest{Parent: id, Media: "mixed", Sort: "name_asc", Settings: settings})
-		if err != nil {
-			return nil, inDirectory(err, rel)
+		previews := make([]Numbering, len(scanned))
+		if len(mediaIndices) > 0 {
+			if err := runParallel(ctx, len(mediaIndices), func(k int) error {
+				idx := mediaIndices[k]
+				item := scanned[idx]
+				b, err := l.PreviewNumbering(ctx, NumberingRequest{Parent: item.id, Media: "mixed", Sort: "name_asc", Settings: settings})
+				if err != nil {
+					return inDirectory(err, item.rel)
+				}
+				previews[idx] = b
+				return nil
+			}); err != nil {
+				return nil, err
+			}
 		}
-		result = append(result, DirectoryNumbering{Numbering: b, Path: rel})
-		files += b.Total
-		if progress != nil {
-			progress(id, visited, files)
+
+		var nextLevel []int64
+		for idx, item := range scanned {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if progress != nil {
+				progress(item.id, visited, files)
+			}
+			nextLevel = append(nextLevel, item.children...)
+			visited++
+			if !item.hasMedia {
+				continue
+			}
+			b := previews[idx]
+			result = append(result, DirectoryNumbering{Numbering: b, Path: item.rel})
+			files += b.Total
+			if progress != nil {
+				progress(item.id, visited, files)
+			}
 		}
+		level = nextLevel
 	}
 	return result, nil
 }

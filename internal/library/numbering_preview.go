@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,10 +40,10 @@ func (l *Library) PreviewNumbering(ctx context.Context, req NumberingRequest) (N
 	if err != nil {
 		return Numbering{}, err
 	}
-	if err := l.lockNumbering(ctx); err != nil {
+	if err := l.rlockScan(ctx); err != nil {
 		return Numbering{}, err
 	}
-	defer l.mu.Unlock()
+	defer l.mu.RUnlock()
 	// Scan publication holds the same mutex. A queued scan or its pending flag cleanup
 	// does not invalidate the complete index and disk checks below.
 	m, err := mediaOf(media)
@@ -79,10 +80,11 @@ func (l *Library) PreviewNumbering(ctx context.Context, req NumberingRequest) (N
 	if err != nil {
 		return Numbering{}, err
 	}
-	before, err := directoryFingerprint(ctx, root, path)
+	beforeSnap, err := captureNumberingSnapshot(ctx, root, path)
 	if err != nil {
 		return Numbering{}, err
 	}
+	beforeEntries := beforeSnap.Entries
 	value, sortBy := directoryOrder(sortBy)
 	order := "ASC"
 	if strings.HasSuffix(sortBy, "_desc") {
@@ -93,6 +95,9 @@ func (l *Library) PreviewNumbering(ctx context.Context, req NumberingRequest) (N
 		selected bool
 	}
 	var candidates []candidate
+	var entriesByID map[int64]Entry
+	// Load ordered candidate IDs and all live file entries+marks for parent in
+	// one read snapshot instead of issuing an N+1 Get query per file.
 	err = l.db.View(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT entry,instr(lower(name),lower(?))>0 AND (`+statusFilter+`) FROM directory_items WHERE dir=? AND generation=(SELECT generation FROM directory_state WHERE dir=?) AND kind='file' ORDER BY `+value+` `+order+`,name COLLATE NATURAL_NAME `+order+`,entry `+order, query, parent, parent)
 		if err != nil {
@@ -103,28 +108,52 @@ func (l *Library) PreviewNumbering(ctx context.Context, req NumberingRequest) (N
 			err := rows.Scan(&c.id, &c.selected)
 			return c, err
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		eRows, err := tx.QueryContext(ctx, `SELECT e.id,e.parent,e.name,e.kind,e.identity,e.size,e.mtime_ns,e.version,
+		 `+entryProcessedSQL+`
+		 FROM entries e WHERE e.parent=? AND e.present=1 AND e.kind='file'`, parent)
+		if err != nil {
+			return err
+		}
+		loaded, err := storage.CollectRows(eRows, func(rows *sql.Rows) (e Entry, err error) {
+			err = rows.Scan(&e.ID, &e.Parent, &e.Name, &e.Kind, &e.Identity, &e.Size, &e.ModifiedNS, &e.Version, &e.Processed)
+			return e, err
+		})
+		if err != nil {
+			return err
+		}
+		entriesByID = make(map[int64]Entry, len(loaded))
+		for _, e := range loaded {
+			entriesByID[e.ID] = e
+		}
+		return nil
 	})
 	if err != nil {
 		return Numbering{}, err
 	}
+	beforeByName := make(map[string]numberingEntrySnapshot, len(beforeEntries))
+	for _, entry := range beforeEntries {
+		beforeByName[entry.Name] = entry
+	}
 	var selected, outside, peers []Entry
-	indexed := map[string]bool{}
+	indexed := make(map[string]bool, len(candidates))
 	for _, c := range candidates {
 		if err := ctx.Err(); err != nil {
 			return Numbering{}, err
 		}
-		e, err := l.Get(ctx, c.id)
-		if err != nil {
-			return Numbering{}, err
+		e, ok := entriesByID[c.id]
+		if !ok {
+			return Numbering{}, sql.ErrNoRows
 		}
 		sameClass := m.match(e.Name)
 		if !sameClass && !(settings.Shared && peer.match(e.Name)) {
 			continue
 		}
 		if sameClass {
-			item := NumberingItem{Identity: e.Identity, Size: e.Size, ModifiedNS: e.ModifiedNS}
-			if !numberingMatch(root, filepath.Join(path, e.Name), item) {
+			obs, ok := beforeByName[e.Name]
+			if !ok || obs.Type != regularFileTypeString || obs.Identity != e.Identity || obs.Size != e.Size || obs.ModifiedNS != e.ModifiedNS {
 				return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingMediaChanged, Message: "a file changed; refresh the directory", Details: map[string]any{"media": m.value}})
 			}
 		}
@@ -138,34 +167,34 @@ func (l *Library) PreviewNumbering(ctx context.Context, req NumberingRequest) (N
 			outside = append(outside, e)
 		}
 	}
-	err = scanNumberingDirectory(ctx, path, func(e os.DirEntry) error {
-		if !e.Type().IsRegular() || indexed[e.Name()] {
-			return nil
+	for _, entry := range beforeEntries {
+		if entry.Type != regularFileTypeString || indexed[entry.Name] {
+			continue
 		}
-		if m.match(e.Name()) || (settings.Shared && peer.match(e.Name())) {
-			return domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingIndexIncomplete, Message: "the index is incomplete; refresh the directory", Details: map[string]any{"media": m.value}})
+		if m.match(entry.Name) || (settings.Shared && peer.match(entry.Name)) {
+			return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingIndexIncomplete, Message: "the index is incomplete; refresh the directory", Details: map[string]any{"media": m.value}})
 		}
-		return nil
-	})
+	}
+	afterSnap, err := captureNumberingSnapshot(ctx, root, path)
 	if err != nil {
 		return Numbering{}, err
 	}
-	after, err := directoryFingerprint(ctx, root, path)
-	if err != nil {
-		return Numbering{}, err
-	}
-	if before != after {
+	if beforeSnap.Hash != afterSnap.Hash || !slices.Equal(beforeSnap.Entries, afterSnap.Entries) {
 		return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonDirectoryChanged, Message: "directory changed; preview again"})
 	}
 	if len(selected) == 0 {
 		return Numbering{}, domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonNumberingNothingSelected, Message: "no file to number in the current filter", Details: map[string]any{"media": m.value}})
 	}
+	encodedBefore, err := json.Marshal(beforeSnap)
+	if err != nil {
+		return Numbering{}, err
+	}
 	items := numberingNames(numberingNamesOptions{Selected: selected, Outside: outside, Peers: peers, Rules: rules, PeerPrefix: peerRules.Prefix})
 	if media == "mixed" {
 		items = mixedNumberingNames(selected, outside, settings)
 	}
-	b := Numbering{ID: numberingToken(), Parent: parent, Created: storage.Now(), Status: "preview", Fingerprint: before, Media: m.value, Items: items}
-	return l.saveNumberingPreview(ctx, b, root, path)
+	b := Numbering{ID: numberingToken(), Parent: parent, Created: storage.Now(), Status: "preview", Fingerprint: string(encodedBefore), Media: m.value, Items: items}
+	return l.saveNumberingPreviewWithEntries(ctx, b, root, path, afterSnap.Entries)
 }
 
 // Resolve an occupied target using only names returned by ReadDir. Looking up a
@@ -239,8 +268,12 @@ func numberingConflict(params numberingConflictOptions) error {
 }
 
 func (l *Library) saveNumberingPreview(ctx context.Context, b Numbering, root MediaRoot, path string) (Numbering, error) {
-	changed := map[string]NumberingItem{}
-	identities := map[string]bool{}
+	return l.saveNumberingPreviewWithEntries(ctx, b, root, path, nil)
+}
+
+func (l *Library) saveNumberingPreviewWithEntries(ctx context.Context, b Numbering, root MediaRoot, path string, observed []numberingEntrySnapshot) (Numbering, error) {
+	changed := make(map[string]NumberingItem, len(b.Items))
+	identities := make(map[string]bool, len(b.Items))
 	for _, i := range b.Items {
 		if err := ctx.Err(); err != nil {
 			return Numbering{}, err
@@ -257,20 +290,32 @@ func (l *Library) saveNumberingPreview(ctx context.Context, b Numbering, root Me
 			b.Changed++
 		}
 	}
-	names := map[string][]string{}
-	err := scanNumberingDirectory(ctx, path, func(entry os.DirEntry) error {
-		key := strings.ToLower(entry.Name())
-		names[key] = append(names[key], entry.Name())
-		return nil
-	})
-	if err != nil {
-		return Numbering{}, err
+	names := make(map[string][]string, max(len(observed), len(b.Items)))
+	var observedByName map[string]numberingEntrySnapshot
+	if observed != nil {
+		observedByName = make(map[string]numberingEntrySnapshot, len(observed))
+		for _, entry := range observed {
+			key := strings.ToLower(entry.Name)
+			names[key] = append(names[key], entry.Name)
+			observedByName[entry.Name] = entry
+		}
+	} else {
+		err := scanNumberingDirectory(ctx, path, func(entry os.DirEntry) error {
+			key := strings.ToLower(entry.Name())
+			names[key] = append(names[key], entry.Name())
+			return nil
+		})
+		if err != nil {
+			return Numbering{}, err
+		}
 	}
 	for _, candidates := range names {
 		if err := ctx.Err(); err != nil {
 			return Numbering{}, err
 		}
-		slices.Sort(candidates)
+		if len(candidates) > 1 {
+			slices.Sort(candidates)
+		}
 	}
 	for idx := range b.Items {
 		if err := ctx.Err(); err != nil {
@@ -279,8 +324,10 @@ func (l *Library) saveNumberingPreview(ctx context.Context, b Numbering, root Me
 		i := &b.Items[idx]
 		i.Current = i.Old
 		i.Temp = ".video-rename-" + b.ID + fmt.Sprintf("-%d.tmp", idx)
-		if _, err := os.Lstat(filepath.Join(path, i.Temp)); !errors.Is(err, fs.ErrNotExist) {
-			return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingTempConflict, Message: "temporary name conflict; preview again"})
+		if len(names[strings.ToLower(i.Temp)]) > 0 {
+			if _, err := os.Lstat(filepath.Join(path, i.Temp)); !errors.Is(err, fs.ErrNotExist) {
+				return Numbering{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonNumberingTempConflict, Message: "temporary name conflict; preview again"})
+			}
 		}
 		if i.Old == i.New {
 			continue
@@ -294,6 +341,11 @@ func (l *Library) saveNumberingPreview(ctx context.Context, b Numbering, root Me
 		actual := candidates[0]
 		if slices.Contains(candidates, i.New) {
 			actual = i.New
+		}
+		if observedByName != nil && moves {
+			if obs, ok := observedByName[actual]; ok && obs.Type == regularFileTypeString && obs.Identity == moving.Identity && obs.Size == moving.Size && obs.ModifiedNS == moving.ModifiedNS {
+				continue
+			}
 		}
 		// Inspect the real entry, never the not-yet-created lowercase alias.
 		target, err := os.Lstat(filepath.Join(path, actual))
@@ -314,8 +366,15 @@ func (l *Library) saveNumberingPreview(ctx context.Context, b Numbering, root Me
 		if _, err = tx.ExecContext(ctx, "INSERT INTO image_numberings(id,parent,status,created,fingerprint,undo_of,media) VALUES(?,?,?,?,?,?,?)", b.ID, b.Parent, b.Status, b.Created, b.Fingerprint, b.UndoOf, b.Media); err != nil {
 			return Numbering{}, err
 		}
-		for idx, i := range b.Items {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO image_numbering_items(batch,position,entry,version,identity,size,mtime_ns,old_name,new_name,temp_name,current_name,undo_of) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, b.ID, idx, i.Entry, i.Version, i.Identity, i.Size, i.ModifiedNS, i.Old, i.New, i.Temp, i.Current, i.UndoOf); err != nil {
+		for start := 0; start < len(b.Items); start += sqlMultiInsertChunk {
+			end := min(start+sqlMultiInsertChunk, len(b.Items))
+			chunk := b.Items[start:end]
+			query := buildMultiInsertSQL("INSERT INTO image_numbering_items(batch,position,entry,version,identity,size,mtime_ns,old_name,new_name,temp_name,current_name,undo_of) VALUES", "(?,?,?,?,?,?,?,?,?,?,?,?)", len(chunk))
+			args := make([]any, 0, len(chunk)*12)
+			for offset, i := range chunk {
+				args = append(args, b.ID, start+offset, i.Entry, i.Version, i.Identity, i.Size, i.ModifiedNS, i.Old, i.New, i.Temp, i.Current, i.UndoOf)
+			}
+			if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 				return Numbering{}, err
 			}
 		}

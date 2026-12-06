@@ -11,6 +11,7 @@ import (
 
 	"video-rename/internal/config"
 	"video-rename/internal/domain"
+	"video-rename/internal/library"
 	"video-rename/internal/model"
 	"video-rename/internal/sampling"
 	"video-rename/internal/storage"
@@ -138,8 +139,16 @@ func (m *Manager) Execute(parent context.Context, id int64) {
 			return
 		}
 	}
+	var scanner *library.DirectoryScanner
+	defer func() {
+		if scanner != nil {
+			if closeErr := scanner.Close(); closeErr != nil {
+				m.logger.Error("run_scanner_close_failed", "run_id", id, "error", closeErr)
+			}
+		}
+	}()
 	for _, target := range r.Targets {
-		if err = m.scan(ctx, r, target); err != nil {
+		if err = m.scanWithScanner(ctx, r, target, &scanner); err != nil {
 			if ctx.Err() != nil {
 				break
 			}

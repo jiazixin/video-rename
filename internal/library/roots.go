@@ -28,11 +28,19 @@ type MediaRoot struct {
 func (l *Library) MediaRoots() []MediaRoot { return slices.Clone(l.roots) }
 
 func (r MediaRoot) matches(s domain.Snapshot, identity string) bool {
-	return s.Dev == r.dev && EntryIdentity(r.ID, s.Ino) == identity
+	if s.Dev != r.dev {
+		return false
+	}
+	rootID, ino, ok := parseEntryIdentity(identity)
+	return ok && rootID == r.ID && ino == s.Ino
 }
 
 func (r MediaRoot) matchesRoot(s domain.Snapshot, identity string) bool {
-	return s.Dev == r.dev && s.Ino == r.ino && EntryIdentity(r.ID, s.Ino) == identity
+	if s.Dev != r.dev || s.Ino != r.ino {
+		return false
+	}
+	rootID, ino, ok := parseEntryIdentity(identity)
+	return ok && rootID == r.ID && ino == s.Ino
 }
 
 func (r MediaRoot) entryIdentity(s domain.Snapshot) (string, bool) {

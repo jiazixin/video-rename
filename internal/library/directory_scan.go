@@ -92,11 +92,15 @@ func (l *Library) ScanDirectory(ctx context.Context, id int64) (ScanDirectoryRes
 // DirectoryScanner reuses one bounded, disposable SQLite stage for a recursive
 // round. Directory evidence and the index baseline are captured afresh on every
 // call; no filesystem or epoch evidence is cached between directories.
-// mu serializes scans and protects the stage's lifetime.
+// rwMu allows concurrent in-memory scans while Close waits for in-flight work;
+// stageMu serializes SQLite stage spillover; orphansMu guards orphansByParent.
 type DirectoryScanner struct {
-	library *Library
-	stage   *storage.ScanStore
-	mu      sync.Mutex
+	library         *Library
+	stage           *storage.ScanStore
+	rwMu            sync.RWMutex
+	stageMu         sync.Mutex
+	orphansMu       sync.Mutex
+	orphansByParent map[int64][]scanOrphan
 }
 
 // NewDirectoryScanner creates a scanner that indexes directories in a private
@@ -106,16 +110,17 @@ func (l *Library) NewDirectoryScanner(ctx context.Context) (*DirectoryScanner, e
 	if err != nil {
 		return nil, err
 	}
-	if err = l.captureScanOrphans(ctx, stage); err != nil {
+	orphansByParent, err := l.captureScanOrphansWithMap(ctx, stage)
+	if err != nil {
 		return nil, errors.Join(err, stage.Close())
 	}
-	return &DirectoryScanner{library: l, stage: stage}, nil
+	return &DirectoryScanner{library: l, stage: stage, orphansByParent: orphansByParent}, nil
 }
 
 // Close waits for an in-flight directory before removing the local stage.
 func (s *DirectoryScanner) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.rwMu.Lock()
+	defer s.rwMu.Unlock()
 	if s.stage == nil {
 		return nil
 	}
@@ -135,8 +140,8 @@ func (s *DirectoryScanner) scanDirectory(ctx context.Context, id int64, timing *
 	clock := startScanClock(timing)
 	defer clock.stop()
 	clock.enter(scanLockWait)
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.rwMu.RLock()
+	defer s.rwMu.RUnlock()
 	clock.enter(scanPrepare)
 	if err := ctx.Err(); err != nil {
 		return ScanDirectoryResult{}, err
@@ -144,15 +149,41 @@ func (s *DirectoryScanner) scanDirectory(ctx context.Context, id int64, timing *
 	if s.stage == nil {
 		return ScanDirectoryResult{}, errors.New("directory scan staging is closed")
 	}
-	// A failed or cancelled directory may have left local observations. Reset
-	// all three tables before capturing any evidence for the next directory.
-	if err := s.stage.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM baseline; DELETE FROM snapshot; DELETE FROM verification")
-		return err
-	}); err != nil {
-		return ScanDirectoryResult{}, err
+	s.orphansMu.Lock()
+	orphans := slices.Clone(s.orphansByParent[id])
+	s.orphansMu.Unlock()
+	res, err := s.library.scanDirectoryFast(ctx, scanDirectoryFastOptions{
+		ID:           id,
+		Read:         func(dir *os.File, n int) ([]os.DirEntry, error) { return dir.ReadDir(n) },
+		Inspect:      scanPinnedDirectoryEntry,
+		InlineStat:   true,
+		Clock:        clock,
+		KnownOrphans: true,
+		Orphans:      orphans,
+		SpillFallback: func(ctx context.Context) (ScanDirectoryResult, error) {
+			s.stageMu.Lock()
+			defer s.stageMu.Unlock()
+			if err := s.stage.Write(ctx, func(tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, "DELETE FROM baseline; DELETE FROM snapshot; DELETE FROM verification")
+				return err
+			}); err != nil {
+				return ScanDirectoryResult{}, err
+			}
+			return s.library.scanDirectoryWithStage(ctx, scanDirectoryWithStageOptions{
+				ID:      id,
+				Stage:   s.stage,
+				Read:    func(dir *os.File, n int) ([]os.DirEntry, error) { return dir.ReadDir(n) },
+				Inspect: scanPinnedDirectoryEntry,
+				Clock:   clock,
+			})
+		},
+	})
+	if err == nil && len(orphans) > 0 {
+		s.orphansMu.Lock()
+		delete(s.orphansByParent, id)
+		s.orphansMu.Unlock()
 	}
-	return s.library.scanDirectoryWithStage(ctx, scanDirectoryWithStageOptions{ID: id, Stage: s.stage, Read: func(dir *os.File, n int) ([]os.DirEntry, error) { return dir.ReadDir(n) }, Inspect: scanPinnedDirectoryEntry, Clock: clock})
+	return res, err
 }
 
 func (l *Library) scanDirectory(ctx context.Context, id int64, read func(*os.File, int) ([]os.DirEntry, error)) (ScanDirectoryResult, error) {
@@ -160,15 +191,22 @@ func (l *Library) scanDirectory(ctx context.Context, id int64, read func(*os.Fil
 }
 
 func (l *Library) scanDirectoryWithMetadata(ctx context.Context, id int64, read func(*os.File, int) ([]os.DirEntry, error), inspect func(MediaRoot, *os.File, os.DirEntry) (scannedDirectoryEntry, error)) (result ScanDirectoryResult, err error) {
-	stage, err := newScanStage(ctx)
-	if err != nil {
-		return ScanDirectoryResult{}, err
-	}
-	defer func() { err = errors.Join(err, stage.Close()) }()
-	if err = l.captureScanOrphans(ctx, stage); err != nil {
-		return ScanDirectoryResult{}, err
-	}
-	return l.scanDirectoryWithStage(ctx, scanDirectoryWithStageOptions{ID: id, Stage: stage, Read: read, Inspect: inspect})
+	return l.scanDirectoryFast(ctx, scanDirectoryFastOptions{
+		ID:      id,
+		Read:    read,
+		Inspect: inspect,
+		SpillFallback: func(ctx context.Context) (res ScanDirectoryResult, spillErr error) {
+			stage, spillErr := newScanStage(ctx)
+			if spillErr != nil {
+				return ScanDirectoryResult{}, spillErr
+			}
+			defer func() { spillErr = errors.Join(spillErr, stage.Close()) }()
+			if spillErr = l.captureScanOrphans(ctx, stage); spillErr != nil {
+				return ScanDirectoryResult{}, spillErr
+			}
+			return l.scanDirectoryWithStage(ctx, scanDirectoryWithStageOptions{ID: id, Stage: stage, Read: read, Inspect: inspect})
+		},
+	})
 }
 
 // scanDirectoryWithStageOptions groups the inputs for scanDirectoryWithStage.
@@ -356,7 +394,13 @@ func newScanStage(ctx context.Context) (*storage.ScanStore, error) {
 // Capture them once per recursive round through the read pool, then seek the
 // temporary parent index instead of rescanning all entries for every directory.
 func (l *Library) captureScanOrphans(ctx context.Context, stage *storage.ScanStore) error {
-	return l.db.View(ctx, func(tx *sql.Tx) (err error) {
+	_, err := l.captureScanOrphansWithMap(ctx, stage)
+	return err
+}
+
+func (l *Library) captureScanOrphansWithMap(ctx context.Context, stage *storage.ScanStore) (map[int64][]scanOrphan, error) {
+	var byParent map[int64][]scanOrphan
+	err := l.db.View(ctx, func(tx *sql.Tx) (err error) {
 		rows, err := tx.QueryContext(ctx, `SELECT e.id,e.parent,e.observed FROM entries e
 	 WHERE e.present=0 AND e.observed GLOB 'directory-scan:*'
 	 AND NOT EXISTS(SELECT 1 FROM directory_items i WHERE i.dir=e.parent AND i.entry=e.id)`)
@@ -389,6 +433,10 @@ func (l *Library) captureScanOrphans(ctx context.Context, stage *storage.ScanSto
 			if err = rows.Scan(&item.entry, &item.parent, &item.observed); err != nil {
 				return err
 			}
+			if byParent == nil {
+				byParent = make(map[int64][]scanOrphan)
+			}
+			byParent[item.parent] = append(byParent[item.parent], item)
 			batch = append(batch, item)
 			if len(batch) == refreshPageSize {
 				if err = flush(); err != nil {
@@ -404,6 +452,7 @@ func (l *Library) captureScanOrphans(ctx context.Context, stage *storage.ScanSto
 		}
 		return nil
 	})
+	return byParent, err
 }
 
 func (l *Library) captureScanBaseline(ctx context.Context, id int64, stage *storage.ScanStore, clock *scanClock) (baseline scanBaseline, err error) {
