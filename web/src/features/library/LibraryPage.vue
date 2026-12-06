@@ -1106,16 +1106,21 @@
               void load();
             " /></div
       ></div>
-      <div ref="headerScroll" class="library-table-header" @scroll="syncTableScroll">
-        <table class="file-table" :style="{ width: headerWidth ? `${headerWidth}px` : undefined }">
-          <colgroup
-            ><col
-              v-for="(width, index) in headerColumns"
-              :key="index"
-              :style="{ width: `${width}px` }"
-          /></colgroup>
-          <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
-        </table>
+      <div class="library-header-backdrop">
+        <div ref="headerScroll" class="library-table-header" @scroll="syncTableScroll">
+          <table
+            class="file-table"
+            :style="{ width: headerWidth ? `${headerWidth}px` : undefined }"
+          >
+            <colgroup
+              ><col
+                v-for="(width, index) in headerColumns"
+                :key="index"
+                :style="{ width: `${width}px` }"
+            /></colgroup>
+            <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
+          </table>
+        </div>
       </div>
     </div>
     <div class="file-panel library-file-rows">
@@ -1292,10 +1297,10 @@
             ></tbody
           ></table
         >
-        <div v-if="!page?.items.length && !error && !page?.error" class="empty" role="status"
-          ><Folder :size="35" /><h3>{{ emptyTitle }}</h3
-          ><p>{{ emptyHint }}</p></div
-        ></div
+      </div>
+      <div v-if="!page?.items.length && !error && !page?.error" class="empty" role="status"
+        ><Folder :size="35" /><h3>{{ emptyTitle }}</h3
+        ><p>{{ emptyHint }}</p></div
       >
     </div>
     <div class="page-footnote"
@@ -1504,12 +1509,23 @@
     margin: 0;
     white-space: nowrap;
   }
-  .library-table-header {
+  /* The square backing masks scrolling rows outside the rounded header corners. */
+  .library-header-backdrop {
     position: absolute;
     top: 100%;
     left: 0;
     right: 0;
     background: var(--workspace-canvas);
+  }
+  .library-table-header,
+  .library-file-rows {
+    border: var(--space-1) solid var(--library-tray-border);
+    border-radius: var(--radius-16);
+    background: var(--library-tray);
+  }
+  .library-table-header {
+    border-radius: var(--radius-16) var(--radius-16) 0 0;
+    border-bottom-color: var(--library-header-divider);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1524,24 +1540,32 @@
   .library-table-header .file-table :deep(th) {
     width: auto;
   }
-  .library-table-header :deep(th:last-child) {
-    text-align: right;
+  .library-file-rows {
+    overflow: hidden;
   }
   .library-file-rows .file-table {
     border-collapse: separate;
-    border-spacing: 0 var(--space-6);
+    border-spacing: 0 var(--space-7);
+    /* Remove the table's leading row gap so both theads start at the same edge. */
+    margin-top: calc(-1 * var(--space-7));
   }
   .library-file-rows :deep(thead) {
     visibility: hidden;
   }
   .library-table-header,
   .library-file-rows .table-scroll {
-    padding-inline: var(--space-4);
+    padding-inline: var(--space-8);
+  }
+  .file-table :deep(th:not(.selection-cell)) {
+    padding-inline: var(--space-14);
   }
   .file-table :deep(th) {
-    padding-block: var(--space-6);
+    padding-block: var(--space-9);
     background: transparent;
     border: 0;
+    color: var(--library-header-ink);
+    font-size: var(--font-size-12);
+    font-weight: var(--font-weight-600);
   }
   .library-directory-overview .panel-toolbar {
     padding: var(--space-4) var(--space-4) var(--space-18);
@@ -1609,9 +1633,10 @@
     background: var(--palette-e3f2e9);
   }
   .library-file-rows .empty {
+    margin: 0 var(--space-8) var(--space-7);
     border-radius: var(--radius-12);
     background: var(--palette-ffffff);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-library-row);
   }
   @media (max-width: 800px) {
     .library-page .page-heading {
@@ -1658,7 +1683,7 @@
       min-height: var(--control-touch-area);
     }
     .file-table :deep(th) {
-      padding-block: 0;
+      padding-block: var(--space-4);
     }
     .library-file-rows {
       --row-action-size: var(--control-touch-area);
@@ -1728,24 +1753,27 @@
   .file-table tbody tr {
     border-radius: var(--radius-12);
     background: var(--palette-ffffff);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-library-row);
     transition: box-shadow var(--motion-hover) linear;
   }
   .file-table tbody tr:hover {
     background: var(--palette-fafcfb);
-    box-shadow: var(--shadow-card-hover);
+    box-shadow: var(--shadow-library-row-hover);
   }
   .file-table tbody tr.is-selected {
-    background: var(--palette-f0f7f4);
+    background: var(--palette-dceee5);
   }
   .file-table tbody tr.return-anchor {
-    background: var(--palette-e3f2e9);
-    box-shadow: var(--shadow-13), var(--shadow-card);
+    background: var(--palette-d4e6db);
+    box-shadow: var(--shadow-13), var(--shadow-library-row);
   }
   .file-table tbody td {
     padding-block: var(--space-14);
     border: 0;
     background: transparent;
+  }
+  .file-table tbody td:not(.selection-cell) {
+    padding-inline: var(--space-14);
   }
   .file-table tr:is(.is-selected, .return-anchor) :deep(.subtle) {
     color: var(--steel);
@@ -1850,7 +1878,7 @@
     overflow-wrap: anywhere;
   }
   .file-table {
-    min-width: 1120px;
+    min-width: 1020px;
   }
   .file-table .contents-cell {
     min-width: 76px;

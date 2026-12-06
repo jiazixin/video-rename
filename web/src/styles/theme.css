@@ -14,6 +14,11 @@
   --surface: #f7f8f9;
   --workspace-canvas: #f7f8f8;
   --sidebar-bg: #f2f4f3;
+  --library-tray: #edf2ef;
+  --library-tray-border: #e1e8e4;
+  --library-header-divider: #dce5e0;
+  --library-header-ink: #46534d;
+  --library-row-border: #e5ece8;
   /* Buttons: white secondary plus tinted families; colors match the status badges. */
   --control-line: #dce0e3;
   --control-line-hover: #c3ccc6;

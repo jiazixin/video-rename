@@ -1,13 +1,18 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { bodyRows, settleAnimations } from './support'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import type { Page as DirectoryPage } from '../src/app/contracts'
+import { bodyRows, defined, settleAnimations } from './support'
 
-async function openDirectory(page: Page) {
+async function openLibrary(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const login = await page.request.post('/api/auth/login', {
     data: { username: 'admin', password: 'test-password-123' }
   })
   expect(login.ok()).toBe(true)
   await page.goto('/library')
+}
+
+async function openDirectory(page: Page) {
+  await openLibrary(page)
   await page.getByRole('button', { name: '返回定位测试', exact: true }).click()
   await expect(bodyRows(page)).toHaveCount(100)
   await settleAnimations(page)
@@ -15,12 +20,9 @@ async function openDirectory(page: Page) {
 
 // Sample the painted padding across every column. A shadow on each cell leaves
 // different pixels at the joins, even when the computed backgrounds all match.
-async function rowFill(row: Locator) {
-  await row.evaluate((el) => {
-    el.scrollIntoView({ block: 'center' })
-  })
-  const png = await row.screenshot({ scale: 'css' })
-  const sample = await row.page().evaluate(async (base64) => {
+async function paintSamples(surface: Locator) {
+  const png = await surface.screenshot({ scale: 'css' })
+  return surface.page().evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
     const canvas = document.createElement('canvas')
@@ -35,13 +37,29 @@ async function rowFill(row: Locator) {
     for (let x = 14; x < canvas.width - 14; x++) {
       colors.add(Array.from(pixels.subarray(x * 4, x * 4 + 3)).join(','))
     }
+    const pixel = (x: number, y: number) =>
+      Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3))
     return {
       colors: [...colors],
-      corner: Array.from(context.getImageData(0, 0, 1, 1).data.subarray(0, 3)).join(',')
+      corners: [pixel(0, 0), pixel(canvas.width - 1, 0)]
     }
   }, png.toString('base64'))
+}
+
+async function rowFill(row: Locator) {
+  await row.evaluate((el) => {
+    el.scrollIntoView({ block: 'center' })
+  })
+  const sample = await paintSamples(row)
   expect(sample.colors, 'continuous fill across all cell boundaries').toHaveLength(1)
-  expect(sample.colors, 'rounded corner exposes the canvas').not.toContain(sample.corner)
+  for (const corner of sample.corners) {
+    expect(sample.colors, 'rounded corner exposes the tray').not.toContain(corner.join(','))
+    // The soft outer shadow can tint the tray by a few levels at the corner.
+    const tray = [237, 242, 239]
+    const darkening = tray.map((channel, i) => channel - defined(corner[i]))
+    expect(Math.min(...darkening)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...darkening)).toBeLessThan(12)
+  }
   return sample.colors[0]
 }
 
@@ -68,53 +86,207 @@ test('行卡在静止、悬停、多选和返回定位时各列无接缝', async
   expect(new Set(['255,255,255', hover, selected, anchor]).size).toBe(4)
 })
 
-test('各断点的吸顶区域遮住滚动行，横向滚动后列边界对齐', async ({ page }) => {
-  await openDirectory(page)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
-  for (const width of [1150, 800, 600]) {
+// The hidden thead drives the visible one even when the directory has no rows.
+async function expectAligned(page: Page, columns: number, atTop = false) {
+  const header = page.locator('.library-table-header th')
+  await expect(header).toHaveCount(columns)
+  await expect
+    .poll(() =>
+      header.evaluateAll((heads, checkTop) => {
+        const table = document.querySelector<HTMLTableElement>('.library-file-rows table')
+        const sizing = table?.tHead?.rows[0]?.cells
+        const cells = table?.tBodies[0]?.rows[0]?.cells
+        if (sizing?.length !== heads.length || (cells && cells.length !== heads.length))
+          return Infinity
+        return Math.max(
+          ...heads.map((head, i) => {
+            const visible = head.getBoundingClientRect()
+            const placeholder = sizing[i]?.getBoundingClientRect()
+            if (!placeholder) return Infinity
+            const body = cells?.[i]?.getBoundingClientRect() ?? placeholder
+            return Math.max(
+              Math.abs(visible.left - placeholder.left),
+              Math.abs(visible.right - placeholder.right),
+              Math.abs(visible.left - body.left),
+              Math.abs(visible.right - body.right),
+              Math.abs(visible.height - placeholder.height),
+              checkTop ? Math.abs(visible.top - placeholder.top) : 0
+            )
+          })
+        )
+      }, atTop)
+    )
+    .toBeLessThan(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+}
+
+async function expectSortPill(page: Page) {
+  const band = page.locator('.library-table-header')
+  const pill = band.locator('th:is([aria-sort="ascending"], [aria-sort="descending"]) button')
+  await expect(pill).toHaveCount(1)
+  await expect(pill).toHaveClass(/is-active/)
+  await expect(pill).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(pill).toHaveCSS('color', 'rgb(40, 116, 82)')
+  await expect(pill).toHaveCSS('font-weight', '600')
+  await expect(pill).toHaveCSS('font-size', '12px')
+  await expect(pill).not.toHaveCSS('box-shadow', 'none')
+  const outside = await band.getByRole('button').evaluateAll((buttons) =>
+    buttons
+      .filter((button) => {
+        const box = button.getBoundingClientRect()
+        const cell = button.closest('th')?.getBoundingClientRect()
+        const label = button.querySelector('span')?.getBoundingClientRect()
+        const icon = button.querySelector('svg')?.getBoundingClientRect()
+        if (!cell || !label || !icon) return true
+        return (
+          box.left < cell.left ||
+          box.right > cell.right ||
+          label.left < box.left ||
+          icon.left < label.right ||
+          icon.right > box.right ||
+          icon.top < box.top ||
+          icon.bottom > box.bottom ||
+          icon.top >= label.bottom ||
+          icon.bottom <= label.top
+        )
+      })
+      .map((button) => button.textContent)
+  )
+  expect(outside, 'sort labels and icons fit on one line inside their buttons and cells').toEqual(
+    []
+  )
+}
+
+for (const width of [1920, 1440, 1150, 800, 600, 390]) {
+  test(`吸顶遮挡、排序胶囊和双表头对齐（${width}px）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
+    await openDirectory(page)
+    const controls = page.locator('.library-fixed-controls')
+    const backing = page.locator('.library-header-backdrop')
+    const band = page.locator('.library-table-header')
+    const scroller = page.locator('.library-file-rows .table-scroll')
+    const canvas = 'rgb(247, 248, 248)'
+    await expect(controls).toHaveCSS('background-color', canvas)
+    await expect(backing).toHaveCSS('background-color', canvas)
+    await expect(band).toHaveCSS('background-color', 'rgb(237, 242, 239)')
+    await expect(page.locator('.library-file-rows')).toHaveCSS(
+      'background-color',
+      'rgb(237, 242, 239)'
+    )
+    await expect(band).toHaveCSS('border-bottom-color', 'rgb(220, 229, 224)')
+    for (const multi of [false, true]) {
+      if (multi) await page.getByRole('button', { name: '多选', exact: true }).click()
+      await page.evaluate(() => {
+        window.scrollTo(0, 0)
+      })
+      await expectAligned(page, multi ? 8 : 7, true)
+      await expectSortPill(page)
+      const headerBox = defined(await band.boundingBox())
+      const first = defined(await bodyRows(page).first().boundingBox())
+      expect(first.y - headerBox.y - headerBox.height).toBeCloseTo(6, 0)
+      if (width >= 1440) {
+        expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      }
+      await scroller.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth
+      })
+      if (width <= 1150) expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+      await expectAligned(page, multi ? 8 : 7)
+      await band.evaluate((el) => {
+        el.scrollLeft = 0
+      })
+      await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBe(0)
+    }
+
+    await page.mouse.move(0, 0)
     await page.evaluate(() => {
       window.scrollTo(0, 1200)
     })
-    const controls = page.locator('.library-fixed-controls')
-    const header = page.locator('.library-table-header')
-    const canvas = 'rgb(247, 248, 248)'
-    await expect(controls).toHaveCSS('background-color', canvas)
-    await expect(header).toHaveCSS('background-color', canvas)
     await expect.poll(() => controls.evaluate((el) => el.getBoundingClientRect().top)).toBe(0)
-    await page.locator('.library-file-rows .table-scroll').evaluate((el) => {
-      el.scrollLeft = el.scrollWidth
+    const corners = (await paintSamples(backing)).corners
+    expect(corners, 'both rounded corners have an opaque canvas backing').toEqual([
+      [247, 248, 248],
+      [247, 248, 248]
+    ])
+    // Moving the rows by a fraction of a row height must leave every sticky pixel unchanged.
+    const controlPixels = await controls.screenshot()
+    const headerPixels = await backing.screenshot()
+    await page.evaluate(() => {
+      window.scrollBy(0, 29)
     })
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const columns = document.querySelectorAll('.library-table-header th')
-          const cells = document.querySelectorAll('.library-file-rows tbody tr:first-child td')
-          return Math.max(
-            ...Array.from(columns, (column, index) => {
-              const header = column.getBoundingClientRect()
-              const cell = cells[index]?.getBoundingClientRect()
-              if (!cell) return Infinity
-              return Math.max(
-                Math.abs(header.left - cell.left),
-                Math.abs(header.right - cell.right)
-              )
-            })
-          )
-        })
-      )
-      .toBeLessThan(1)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    if (width === 600) {
-      const undersized = await controls.locator('button, input').evaluateAll((elements) =>
+    expect((await controls.screenshot()).equals(controlPixels)).toBe(true)
+    expect((await backing.screenshot()).equals(headerPixels)).toBe(true)
+    if (width <= 600) {
+      const small = await controls.locator('button, input').evaluateAll((elements) =>
         elements
           .filter((el) => {
-            const { width, height } = el.getBoundingClientRect()
-            return width > 0 && height > 0 && Math.min(width, height) < 44
+            const box = el.getBoundingClientRect()
+            return box.width > 0 && box.height > 0 && Math.min(box.width, box.height) < 44
           })
           .map((el) => el.getAttribute('aria-label') || el.textContent)
       )
-      expect(undersized).toEqual([])
+      expect(small).toEqual([])
     }
+  })
+}
+
+test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
+  const name = '长文件名'.repeat(18) + '.mp4'
+  await page.route('**/api/directories/1/entries?*', async (route) => {
+    const response = await route.fetch()
+    const data = (await response.json()) as DirectoryPage
+    const entry = data.items.find((item) => item.name === 'VID_20260920_001.mp4')
+    if (entry) entry.name = name
+    await route.fulfill({ response, json: data })
+  })
+  await openLibrary(page)
+  const file = page.getByRole('button', { name: `双击或按 Enter 重命名 ${name}`, exact: true })
+  await expect(file).toBeVisible()
+  const sort = page.getByRole('button', { name: '切换文件修改时间排序' })
+  await sort.focus()
+  await sort.press('Enter')
+  await expect(sort).toBeFocused()
+  await expect(sort).toHaveClass(/is-active/)
+  await expectSortPill(page)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(file).toHaveCSS('text-overflow', 'ellipsis')
+    expect(await file.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    await file.press('Enter')
+    const editor = page.getByRole('textbox', { name: `编辑 ${name}`, exact: true })
+    await expect(editor).toBeFocused()
+    await expectAligned(page, 7)
+    await editor.press('Escape')
+    await expect(file).toBeVisible()
+    await expectAligned(page, 7)
   }
+})
+
+test('窄屏目录读取失败后可重试，空状态在托盘内保持可见', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openDirectory(page)
+  const failRead = (route: Route) => route.fulfill({ status: 403, json: {} })
+  await page.route('**/api/directories/*/entries?*', failRead)
+  await page.getByRole('button', { name: '目录_000', exact: true }).click()
+  const error = page.getByRole('alert')
+  await expect(error).toContainText('没有权限执行此操作')
+  await expect(page.getByText('这里还没有内容')).toHaveCount(0)
+  await expectAligned(page, 7)
+  await page.unroute('**/api/directories/*/entries?*', failRead)
+  await error.getByRole('button', { name: '重试' }).click()
+  const empty = page
+    .getByRole('status')
+    .filter({ has: page.getByRole('heading', { name: '这里还没有内容' }) })
+  await expect(empty).toBeVisible()
+  await page.locator('.library-file-rows .table-scroll').evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  await expectAligned(page, 7)
+  const card = defined(await empty.boundingBox())
+  const tray = defined(await page.locator('.library-file-rows').boundingBox())
+  const header = defined(await page.locator('.library-table-header').boundingBox())
+  expect(card.x).toBeGreaterThan(tray.x)
+  expect(card.x + card.width).toBeLessThan(tray.x + tray.width)
+  expect(card.y - header.y - header.height).toBeCloseTo(6, 0)
+  expect(card.y + card.height).toBeLessThan(tray.y + tray.height)
 })

@@ -274,14 +274,18 @@
   justify-content: flex-start;
 }
 .file-table .table-sort {
-  position: relative;
   margin-inline: auto;
+  padding-inline: var(--space-8);
+  gap: var(--space-4);
+  border-radius: var(--radius-pill);
+  color: inherit;
+  font: inherit;
 }
-.file-table .table-sort > svg {
-  position: absolute;
-  left: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
+.file-table .table-sort.is-active,
+.file-table .table-sort.is-active:hover {
+  background: var(--palette-ffffff);
+  color: var(--tone-green-ink);
+  box-shadow: var(--shadow-card);
 }
 .file-table .filename-cell .table-sort {
   margin-inline: 0;

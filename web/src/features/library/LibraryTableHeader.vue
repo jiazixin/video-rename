@@ -18,9 +18,10 @@
   ];
   const sortable = (field: string) =>
     ['name', 'size', 'status', 'mtime', 'renamed'].includes(field);
+  const isActive = (field: string) => sort.startsWith(field + '_');
   function ariaSort(field: string) {
     if (!sortable(field)) return undefined;
-    if (!sort.startsWith(field + '_')) return 'none';
+    if (!isActive(field)) return 'none';
     return sort.endsWith('_desc') ? 'descending' : 'ascending';
   }
 </script>
@@ -40,11 +41,12 @@
         <button
           v-if="sortable(column.field)"
           class="table-sort"
+          :class="{ 'is-active': isActive(column.field) }"
           :aria-label="`切换${column.label}排序`"
           @click="emit('sort', column.field)"
           ><span
             >{{ column.label
-            }}<template v-if="sort.startsWith(column.field + '_')">
+            }}<template v-if="isActive(column.field)">
               · {{ sort.endsWith('_desc') ? '降序' : '升序' }}</template
             ></span
           ><ArrowDownUp :size="12"

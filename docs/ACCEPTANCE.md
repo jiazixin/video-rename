@@ -1,27 +1,22 @@
-# 文件目录方案 D 验收（2026-12-06）
+# 文件目录方案 A 验收（2026-12-06）
 
-本机环境为 macOS arm64、Node.js 26.14.0、Go 1.27.4、Playwright Chromium。所有前端、后端与浏览器测试均使用隔离临时目录、合成媒体与本地假模型，未触碰用户配置、真实媒体或外部模型服务。
-
-## 变更要点
-
-- **文件目录无框悬浮胶囊行（方案 D）**：工作区画布统一为 `#f7f8f8`，侧栏为 `#f2f4f3` 且移除右侧硬边框；移除文件目录概况、筛选、分页、表头与外层面板之间的全部通栏横线与外框；目录切换采用胶囊轨道，概况、筛选与分页控件采用无框白卡轻阴影，批量操作区采用浅绿圆角浮条。
-- **单层无缝行卡**：每条记录由 `<tbody> <tr>` 本身绘制 12px 圆角、底色与整行阴影（行间距 6px），不使用 `<tr>` 伪元素也不给单个 `<td>` 投射阴影，避免匿名表格列导致的列错位以及悬停时的列间竖线分栏。
-- **吸顶与窄屏兼容**：吸顶控制栏与可见表头使用不透明画布底色，提升表头列宽重置选择器优先级避免与 `library.css` 末列定宽规则冲突，补齐 600px 窄屏表头排序按钮 44×44 触控尺寸。
-- **回归测试**：新增单元测试 `web/src/features/library/LibraryPage.test.ts`（加载/失败/空目录状态区分）及端到端测试 `web/e2e/library-rows.spec.ts`（静止/悬停/勾选/返回定位像素级无缝采样，及 1150/800/600px 吸顶遮罩、列边界对齐、溢出与触控尺寸验证）。
+本次核对以 `b848812` 为基线，在 macOS arm64、Node.js 26.14.0、Go 1.27.4、Playwright Chromium 上执行。所有测试使用隔离临时目录、合成媒体与本地假模型，未触碰用户配置、真实媒体或外部模型服务。视觉约定见[当前设计](DESIGN.md#当前-ui-约定文件目录行卡)，上一版结果见[方案 D 历史验收](archive/2026-12-06-library-floating-rows-acceptance.md)。
 
 ## 本机执行结果
 
-| 命令 | 本机结果 |
+| 命令 | 结果 |
 | --- | --- |
 | `npm --prefix web run format:check` | 通过 |
-| `npm --prefix web run lint` | ESLint、Stylelint 均通过（0 errors / 0 warnings） |
+| `npm --prefix web run lint` | ESLint、Stylelint 通过（0 errors / 0 warnings） |
 | `npm --prefix web run typecheck` | 通过 |
-| `npm --prefix web run test` | 23 个测试文件、77 项单元测试全部通过 |
+| `npm --prefix web run test` | 23 个测试文件、78 项单元测试全部通过（含当前排序列、键盘切换升降序、多选列、读取中/失败/重试与空目录） |
 | `npm --prefix web run build` | Vite 生产构建通过 |
-| `go build -o bin/video-rename ./cmd/video-rename` | 构建通过，嵌入本次前端产物 |
-| `npm --prefix web run test:e2e -- library-rows.spec.ts library-pagination.spec.ts library-status.spec.ts library-lifecycle.spec.ts multi-root-switcher.spec.ts accessibility.spec.ts control-hit-area.spec.ts inline-rename.spec.ts library-scan.spec.ts` | 9 个 E2E 文件、55 项用例全部通过（含 1440px/390px 无障碍 axe 零 serious/critical、24×24/44×44 触控面积、静止/悬停/多选/返回定位像素级无缝校验、吸顶与横向滚动 `< 1px` 列对齐） |
+| `go build -o bin/video-rename ./cmd/video-rename` | 构建通过，嵌入本次 Web 资源 |
+| `npm --prefix web run test:e2e -- e2e/library-rows.spec.ts e2e/accessibility.spec.ts e2e/control-hit-area.spec.ts e2e/inline-rename.spec.ts e2e/library-pagination.spec.ts e2e/library-status.spec.ts e2e/library-lifecycle.spec.ts e2e/multi-root-switcher.spec.ts e2e/library-scan.spec.ts` | 9 个 E2E 文件、62 项用例全部通过（含 1920/1440/1150/800/600/390px 六种视口吸顶圆角遮罩与双表头 `< 1px` 列对齐、1440px/1920px 默认与多选 8 列均无横向裁切、行卡四态像素级无缝校验、600px/390px 44px 触控尺寸、长文件名省略与内联重命名、失败重试与空状态托盘定位、1440px/390px axe 无障碍零 serious/critical 及 24×24 可点区校验） |
+
+从主题变量读取 sRGB 值并按相对亮度计算，表头文字与托盘的对比度为 7.12∶1，激活排序文字与白色胶囊的对比度为 5.66∶1。
 
 ## 实测视觉复核与未执行范围
 
-- 已在本地 Chromium 截取 1440px（悬停态、多选态、滚动吸顶态）与 600px 窄屏实测截图并逐项目视确认：无外框与通栏横线、悬停整行卡片无列间竖缝、吸顶遮罩不透底、列头对齐准确。
-- 本次改动仅涉及前端样式、布局与文档，未修改 Go 业务逻辑或数据库结构，故未运行 Go 后端全量竞态测试、交叉编译及跨平台目标环境实测。
+- 已在本地 Chromium 截取 1440px（默认 7 列悬停态、多选 8 列态、滚动吸顶态）与 390px 窄屏实测截图并逐项目视确认：柔和灰绿托盘（16px 圆角 + 柔边）完整包裹表头与行卡；1440px 下收敛表格最小宽度至 `1020px` 与单元格左右内边距至 `14px` 后，默认与多选态两侧 12px 圆角及「操作」列均无裁切；表头排序胶囊图标同排居中；吸顶圆角背后画布衬底完整遮挡滚动行。
+- 本次改动仅涉及前端样式、组件测试与文档，未修改 Go 业务逻辑或数据库结构，故未运行 Go 后端全量竞态测试、交叉编译及 Safari/Firefox/跨平台实机测试。

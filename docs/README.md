@@ -26,6 +26,7 @@
 
 | 记录 | 状态与范围 |
 | --- | --- |
+| [文件目录无框悬浮行验收（方案 D）](archive/2026-12-06-library-floating-rows-acceptance.md) | 历史验收，记录 2026-12-06 方案 D 无框悬浮行重构与回归结果，已由方案 A 替代 |
 | [持久化文件身份与重挂载兼容验收](archive/2026-11-23-file-identity-acceptance.md) | 历史验收，含数据库结构、文件身份、媒体根挂载和本机交叉编译验证 |
 | [多媒体目录与日志文件验收](archive/2026-11-18-multi-root-acceptance.md) | 历史验收，记录 2026-11-18 多媒体根与日志文件的本机验证范围 |
 | [删除视频与跨目录扫描](archive/2026-11-18-delete-scan-acceptance.md) | 历史验收，含跨目录删除与扫描交错的回归及 CIFS 文件身份现场记录 |
