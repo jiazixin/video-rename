@@ -221,7 +221,7 @@
         title="上一集"
         :disabled="switching"
         @click="emit('previous')"
-        ><ChevronLeft :size="30"
+        ><ChevronLeft :size="24"
       /></button>
       <button
         class="episode next"
@@ -229,7 +229,7 @@
         title="下一集"
         :disabled="switching"
         @click="emit('next')"
-        ><ChevronRight :size="30"
+        ><ChevronRight :size="24"
       /></button>
     </div>
     <div class="video-bar">
@@ -324,38 +324,39 @@
     background: var(--palette-ffffff);
     border: 0;
   }
-  /* Previous/next: full-height strips at the edges, dim until the pointer gets close. */
+  /* Previous/next: floating circular buttons at the edges, matching ImageViewer while keeping contrast over bright video frames. */
   .episode {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    width: clamp(48px, 7%, 96px);
+    top: 50%;
+    width: 44px;
+    height: 44px;
     padding: 0;
-    border: 0;
-    border-radius: 0;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-round);
+    transform: translateY(-50%);
     color: var(--stage-ink);
-    background: transparent;
-    opacity: 0.55;
+    background: var(--palette-rgba-0-0-0-0_45);
+    backdrop-filter: blur(6px);
+    opacity: 0.6;
     transition:
       opacity var(--motion-hover) linear,
-      background var(--motion-hover) linear;
+      background var(--motion-hover) linear,
+      border-color var(--motion-hover) linear;
   }
   .episode.previous {
-    left: 0;
+    left: 16px;
   }
   .episode.next {
-    right: 0;
+    right: 16px;
+  }
+  .video-stage:hover .episode:not(:disabled) {
+    opacity: 0.85;
   }
   .episode:hover:not(:disabled),
   .episode:focus-visible {
     opacity: 1;
-    border: 0;
-  }
-  .episode.previous:hover:not(:disabled) {
-    background: linear-gradient(to right, var(--palette-rgba-0-0-0-0_45), transparent);
-  }
-  .episode.next:hover:not(:disabled) {
-    background: linear-gradient(to left, var(--palette-rgba-0-0-0-0_45), transparent);
+    background: var(--palette-rgba-6-9-8-0_78);
+    border-color: var(--palette-rgba-255-255-255-0_22);
   }
   .episode:disabled {
     opacity: 0.25;
@@ -461,6 +462,18 @@
       display: none;
     }
   }
+  @media (max-width: 600px) {
+    .episode {
+      width: 38px;
+      height: 38px;
+    }
+    .episode.previous {
+      left: 8px;
+    }
+    .episode.next {
+      right: 8px;
+    }
+  }
   @media (max-width: 500px) {
     .video-bar {
       padding: var(--space-10);
@@ -477,6 +490,8 @@
   }
   @media (pointer: coarse) {
     .episode {
+      width: 44px;
+      height: 44px;
       opacity: 0.85;
     }
   }
