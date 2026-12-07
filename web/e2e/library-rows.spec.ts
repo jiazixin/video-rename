@@ -39,9 +39,18 @@ async function paintSamples(surface: Locator) {
     }
     const pixel = (x: number, y: number) =>
       Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3))
+    // Inset 2px from every corner sits >2px outside a 12px arc (distance 14.14px > 12px),
+    // so a sharp <tr> background cannot pass via subpixel edge rounding at (0, 0).
     return {
       colors: [...colors],
-      corners: [pixel(0, 0), pixel(canvas.width - 1, 0)]
+      corners: [pixel(0, 0), pixel(canvas.width - 1, 0)],
+      insetCorners: [
+        pixel(2, 2),
+        pixel(canvas.width - 3, 2),
+        pixel(2, canvas.height - 3),
+        pixel(canvas.width - 3, canvas.height - 3)
+      ],
+      leftEdge: pixel(2, Math.floor(canvas.height / 2))
     }
   }, png.toString('base64'))
 }
@@ -52,38 +61,41 @@ async function rowFill(row: Locator) {
   })
   const sample = await paintSamples(row)
   expect(sample.colors, 'continuous fill across all cell boundaries').toHaveLength(1)
-  for (const corner of sample.corners) {
+  for (const corner of [...sample.corners, ...sample.insetCorners]) {
     expect(sample.colors, 'rounded corner exposes the tray').not.toContain(corner.join(','))
-    // The soft outer shadow can tint the tray by a few levels at the corner.
+    // The soft outer shadow can darken the tray slightly at the corners, especially underneath.
     const tray = [237, 242, 239]
     const darkening = tray.map((channel, i) => channel - defined(corner[i]))
     expect(Math.min(...darkening)).toBeGreaterThanOrEqual(0)
-    expect(Math.max(...darkening)).toBeLessThan(12)
+    expect(Math.max(...darkening)).toBeLessThan(18)
+    expect(Math.max(...darkening) - Math.min(...darkening)).toBeLessThanOrEqual(4)
   }
-  return sample.colors[0]
+  return { fill: defined(sample.colors[0]), leftEdge: sample.leftEdge }
 }
 
-test('行卡在静止、悬停、多选和返回定位时各列无接缝', async ({ page }) => {
+test('行卡在静止、悬停、多选和返回定位时各列无接缝且四角圆角生效', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 })
   await openDirectory(page)
+  await page.mouse.move(0, 0)
+  expect((await rowFill(bodyRows(page).first())).fill).toBe('255,255,255')
   const name = '目录_035'
   const target = page.getByRole('button', { name, exact: true })
   const row = bodyRows(page).filter({ has: target })
-  await page.mouse.move(0, 0)
-  expect(await rowFill(row)).toBe('255,255,255')
+  expect((await rowFill(row)).fill).toBe('255,255,255')
   await row.hover()
-  const hover = await rowFill(row)
+  const hover = (await rowFill(row)).fill
   expect(hover).not.toBe('255,255,255')
   await page.getByRole('button', { name: '多选', exact: true }).click()
   await row.getByRole('checkbox').check()
-  const selected = await rowFill(row)
+  const selected = (await rowFill(row)).fill
   expect(selected).not.toBe(hover)
   await target.click()
   await expect(page.getByText('这里还没有内容', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '返回定位测试', exact: true }).click()
   await expect(row).toHaveClass(/return-anchor/)
   const anchor = await rowFill(row)
-  expect(new Set(['255,255,255', hover, selected, anchor]).size).toBe(4)
+  expect(anchor.leftEdge).toEqual([57, 131, 102])
+  expect(new Set(['255,255,255', hover, selected, anchor.fill]).size).toBe(4)
 })
 
 // The hidden thead drives the visible one even when the directory has no rows.

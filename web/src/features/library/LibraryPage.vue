@@ -1634,9 +1634,10 @@
   }
   .library-file-rows .empty {
     margin: 0 var(--space-8) var(--space-7);
+    border: var(--space-1) solid var(--library-row-border);
     border-radius: var(--radius-12);
     background: var(--palette-ffffff);
-    box-shadow: var(--shadow-library-row);
+    box-shadow: var(--shadow-card);
   }
   @media (max-width: 800px) {
     .library-page .page-heading {
@@ -1748,29 +1749,49 @@
     }
   }
 
-  /* Paint one rounded surface on the row itself so no pseudo-element becomes a table cell
-     and cells never cast seams across column boundaries. */
+  /* Paint fill, outer border and end radii on the cells because browsers do not clip
+     a <tr> background to its border-radius; keep the elevation shadow on <tr> so cell
+     boundaries never cast vertical seams. */
   .file-table tbody tr {
+    --row-bg: var(--palette-ffffff);
+    --row-border: var(--library-row-border);
     border-radius: var(--radius-12);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-library-row);
+    background: transparent;
+    box-shadow: var(--shadow-card);
     transition: box-shadow var(--motion-hover) linear;
   }
   .file-table tbody tr:hover {
-    background: var(--palette-fafcfb);
-    box-shadow: var(--shadow-library-row-hover);
+    --row-bg: var(--palette-fafcfb);
+    --row-border: var(--tone-green-line);
+    box-shadow: var(--shadow-card-hover);
   }
   .file-table tbody tr.is-selected {
-    background: var(--palette-dceee5);
+    --row-bg: var(--palette-dceee5);
   }
   .file-table tbody tr.return-anchor {
-    background: var(--palette-d4e6db);
-    box-shadow: var(--shadow-13), var(--shadow-library-row);
+    --row-bg: var(--palette-d4e6db);
+    --row-border: var(--library-row-border);
+    box-shadow: var(--shadow-card);
   }
   .file-table tbody td {
     padding-block: var(--space-14);
-    border: 0;
-    background: transparent;
+    border-block: var(--space-1) solid var(--row-border);
+    border-inline: 0;
+    background: var(--row-bg);
+    transition: border-color var(--motion-hover) linear;
+  }
+  .file-table tbody td:first-child {
+    border-inline-start: var(--space-1) solid var(--row-border);
+    border-start-start-radius: var(--radius-12);
+    border-end-start-radius: var(--radius-12);
+  }
+  .file-table tbody td:last-child {
+    border-inline-end: var(--space-1) solid var(--row-border);
+    border-start-end-radius: var(--radius-12);
+    border-end-end-radius: var(--radius-12);
+  }
+  .file-table tbody tr.return-anchor td:first-child {
+    box-shadow: var(--shadow-13);
   }
   .file-table tbody td:not(.selection-cell) {
     padding-inline: var(--space-14);
