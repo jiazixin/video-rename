@@ -1,22 +1,31 @@
-# 文件目录方案 A 验收（2026-12-06）
+# 文件目录方案 A 与播放器切集验收（2026-12-07）
 
-本次核对以 `b848812` 为基线，在 macOS arm64、Node.js 26.14.0、Go 1.27.4、Playwright Chromium 上执行。所有测试使用隔离临时目录、合成媒体与本地假模型，未触碰用户配置、真实媒体或外部模型服务。视觉约定见[当前设计](DESIGN.md#当前-ui-约定文件目录行卡)，上一版结果见[方案 D 历史验收](archive/2026-12-06-library-floating-rows-acceptance.md)。
+本次复核覆盖 `v1.1.16` 之后发现的四处前端回归。修复基于 `b7126da`，设计依据见[当前 UI 约定](DESIGN.md#当前-ui-约定文件目录行卡)，上一轮结果见[方案 A 首次验收](archive/2026-12-06-library-tray-acceptance.md)。
 
-## 本机执行结果
+## 四项回归
+
+| 场景 | 修复后的实测结果 |
+| --- | --- |
+| 手机横屏多选 | 600×360 和 844×390 的触屏视口滚动后，只有 54px 的表头吸顶，分别给记录留出 306px 和 336px。点击复选框可以选中，滚回批量栏仍保留勾选，退出多选正常。排序按钮至少 44×44px。 |
+| 手机竖屏返回目录 | 375×667 进入「目录_035」后返回父目录，原记录高亮，名称上沿约在 499px，位于吸顶区下沿 355px 以下。点击名称可再次进入该目录。 |
+| 桌面长名称和完整操作列 | 1440px 桌面同时显示长文件名、长目录名、120 万条视频的合成统计、还原和删除按钮。按文件修改时间排序后，普通与多选模式的托盘可见宽度和内容宽度均为 1102px，删除按钮距右边界 17px。三个引擎中表头与行的列边界均对齐。窄屏仍可在托盘内横向滚动。 |
+| 亮色视频上的切集箭头 | 合成纯白视频帧上，直接采样已渲染的箭头和紧邻底色。Chromium 桌面、触屏横屏和触屏竖屏的上、下一集对比度均为 4.28∶1，高于回归阈值 3∶1。触屏按钮保持 44×44px。 |
+
+## 自动化验证
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm --prefix web run format:check` | 通过 |
-| `npm --prefix web run lint` | ESLint、Stylelint 通过（0 errors / 0 warnings） |
-| `npm --prefix web run typecheck` | 通过 |
-| `npm --prefix web run test` | 23 个测试文件、78 项单元测试全部通过（含当前排序列、键盘切换升降序、多选列、读取中/失败/重试与空目录） |
-| `npm --prefix web run build` | Vite 生产构建通过 |
-| `go build -o bin/video-rename ./cmd/video-rename` | 构建通过，嵌入本次 Web 资源 |
-| `npm --prefix web run test:e2e -- e2e/library-rows.spec.ts e2e/accessibility.spec.ts e2e/control-hit-area.spec.ts e2e/inline-rename.spec.ts e2e/library-pagination.spec.ts e2e/library-status.spec.ts e2e/library-lifecycle.spec.ts e2e/multi-root-switcher.spec.ts e2e/library-scan.spec.ts` | 9 个 E2E 文件、62 项用例全部通过（含 1920/1440/1150/800/600/390px 六种视口吸顶圆角遮罩与双表头 `< 1px` 列对齐、1440px/1920px 默认与多选 8 列均无横向裁切、行卡四态像素级无缝校验、600px/390px 44px 触控尺寸、长文件名省略与内联重命名、失败重试与空状态托盘定位、1440px/390px axe 无障碍零 serious/critical 及 24×24 可点区校验） |
+| `npm --prefix web run format:check`、`npm --prefix web run lint`、`npm --prefix web run typecheck` | 格式、ESLint、Stylelint 和类型检查通过 |
+| `npm --prefix web run test` | 23 个文件，78 项单元测试通过 |
+| `npm --prefix web run build`、`go build -o bin/video-rename ./cmd/video-rename` | 生产资源及嵌入前端资源的本机 Go 二进制构建通过 |
+| [目录行卡回归](../web/e2e/library-rows.spec.ts)与[切集箭头回归](../web/e2e/video-switch-contrast.spec.ts) | 6 项定向用例通过，覆盖长名称、键盘排序与内联编辑、两种横屏尺寸、返回定位及亮色视频 |
+| `npm --prefix web run test:e2e` | Chromium 全量 216 项全部通过，一次连续运行用时 9.3 分钟 |
 
-从主题变量读取 sRGB 值并按相对亮度计算，表头文字与托盘的对比度为 7.12∶1，激活排序文字与白色胶囊的对比度为 5.66∶1。
+另行复跑了分组导航和目录统计两项已有用例。导航选中底色按方案 A 原稿核对为 `#d8ede6`。小目录保留两列两行且总宽度不足 80px，六位数及以上的统计改为单列，没有放宽原有的小目录宽度断言。
 
-## 实测视觉复核与未执行范围
+## 复核环境与边界
 
-- 已在本地 Chromium 截取 1440px（默认 7 列悬停态、多选 8 列态、滚动吸顶态）与 390px 窄屏实测截图并逐项目视确认：柔和灰绿托盘（16px 圆角 + 柔边）完整包裹表头与行卡；1440px 下收敛表格最小宽度至 `1020px` 与单元格左右内边距至 `14px` 后，默认与多选态两侧 12px 圆角及「操作」列均无裁切；表头排序胶囊图标同排居中；吸顶圆角背后画布衬底完整遮挡滚动行。
-- 本次改动仅涉及前端样式、组件测试与文档，未修改 Go 业务逻辑或数据库结构，故未运行 Go 后端全量竞态测试、交叉编译及 Safari/Firefox/跨平台实机测试。
+- macOS arm64、Node.js 26.14.0、Go 1.27.4。测试使用临时目录、数据库、合成媒体及本地假模型。百万级数字用于验证界面排版，未创建对应数量的文件。
+- Chromium、Firefox、WebKit 均复核了桌面列宽和返回定位。Chromium 与 WebKit 另按触屏模式检查横屏点选。Firefox 使用桌面引擎改变视口尺寸。
+- 在 iOS 18.6 的 iPhone SE（第三代）模拟器中，使用系统 WKWebView 加载本机生产构建，检查了 375×667 和旋转后的 667×375 两种布局。未使用实体手机，未单独验证 Safari 地址栏展开和收起。
+- 定向测试保存桌面操作列、横屏多选、竖屏返回与播放画面的 PNG 到 `web/test-results/`。本次未修改 Go 业务逻辑，未运行后端全量竞态测试及交叉编译。

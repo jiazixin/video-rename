@@ -600,7 +600,13 @@
     // layout position so completing that animation cannot move it off-center.
     const transform = listRoot.value ? getComputedStyle(listRoot.value).transform : 'none';
     const translation = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
-    return window.scrollY + rect.top + rect.height / 2 - translation - window.innerHeight / 2;
+    const viewport = window.innerHeight;
+    // A short viewport scrolls the controls away (display: contents); only its header remains.
+    const covered =
+      (fixedControls.value?.offsetHeight ?? 0) + (headerScroll.value?.offsetHeight ?? 0);
+    const center = viewport / 2;
+    const destination = center - rect.height / 2 >= covered ? center : (viewport + covered) / 2;
+    return window.scrollY + rect.top + rect.height / 2 - translation - destination;
   }
   async function restorePosition(request: number, result: Page) {
     const saved = pendingPosition;
@@ -1106,20 +1112,22 @@
               void load();
             " /></div
       ></div>
-      <div class="library-header-backdrop">
-        <div ref="headerScroll" class="library-table-header" @scroll="syncTableScroll">
-          <table
-            class="file-table"
-            :style="{ width: headerWidth ? `${headerWidth}px` : undefined }"
-          >
-            <colgroup
-              ><col
-                v-for="(width, index) in headerColumns"
-                :key="index"
-                :style="{ width: `${width}px` }"
-            /></colgroup>
-            <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
-          </table>
+      <div class="library-header-anchor">
+        <div class="library-header-backdrop">
+          <div ref="headerScroll" class="library-table-header" @scroll="syncTableScroll">
+            <table
+              class="file-table"
+              :style="{ width: headerWidth ? `${headerWidth}px` : undefined }"
+            >
+              <colgroup
+                ><col
+                  v-for="(width, index) in headerColumns"
+                  :key="index"
+                  :style="{ width: `${width}px` }"
+              /></colgroup>
+              <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -1509,13 +1517,27 @@
     margin: 0;
     white-space: nowrap;
   }
-  /* The square backing masks scrolling rows outside the rounded header corners. */
-  .library-header-backdrop {
+  .library-header-anchor {
     position: absolute;
     top: 100%;
     left: 0;
     right: 0;
+  }
+  /* The square backing masks scrolling rows outside the rounded header corners. */
+  .library-header-backdrop {
     background: var(--workspace-canvas);
+  }
+  @media (max-height: 500px) {
+    .library-fixed-controls {
+      display: contents;
+    }
+    .library-header-anchor {
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      /* The sizing thead already reserves the full header height. */
+      height: 0;
+    }
   }
   .library-table-header,
   .library-file-rows {
@@ -1557,7 +1579,7 @@
     padding-inline: var(--space-8);
   }
   .file-table :deep(th:not(.selection-cell)) {
-    padding-inline: var(--space-14);
+    padding-inline: var(--space-8);
   }
   .file-table :deep(th) {
     padding-block: var(--space-9);
@@ -1666,19 +1688,14 @@
       gap: var(--space-8);
     }
   }
-  @media (max-width: 600px) {
-    .directory-update-notice {
-      right: 16px;
-      bottom: max(16px, env(safe-area-inset-bottom));
-    }
-    .directory-update-content button {
-      min-height: 44px;
-    }
+  @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
     .directory-recursive-scan,
     .library-panel-controls .filterbar > button,
     .library-panel-controls .search-input input,
     .library-panel-controls :deep(.select-trigger),
     .library-panel-controls .batch-toolbar button,
+    .library-panel-controls :deep(.page-navigation button),
+    .library-panel-controls :deep(.page-jump input),
     .file-table :deep(.table-sort) {
       min-width: var(--control-touch-area);
       min-height: var(--control-touch-area);
@@ -1688,6 +1705,15 @@
     }
     .library-file-rows {
       --row-action-size: var(--control-touch-area);
+    }
+  }
+  @media (max-width: 600px) {
+    .directory-update-notice {
+      right: 16px;
+      bottom: max(16px, env(safe-area-inset-bottom));
+    }
+    .directory-update-content button {
+      min-height: 44px;
     }
     .library-page .page-heading h1 {
       font-size: var(--font-size-22);
@@ -1794,7 +1820,7 @@
     box-shadow: var(--shadow-13);
   }
   .file-table tbody td:not(.selection-cell) {
-    padding-inline: var(--space-14);
+    padding-inline: var(--space-8);
   }
   .file-table tr:is(.is-selected, .return-anchor) :deep(.subtle) {
     color: var(--steel);
@@ -1817,6 +1843,7 @@
     text-align: right;
   }
   .file-table .row-actions {
+    gap: var(--space-6);
     justify-content: flex-end;
   }
   .batch-delete-group {
@@ -1900,6 +1927,12 @@
   }
   .file-table {
     min-width: 1020px;
+  }
+  /* Let the name use the space left by the other columns. Neither a long label
+     nor its inline editor should set the minimum width of the whole table. */
+  .file-table .file-name {
+    contain: inline-size;
+    contain-intrinsic-inline-size: 120px;
   }
   .file-table .contents-cell {
     min-width: 76px;

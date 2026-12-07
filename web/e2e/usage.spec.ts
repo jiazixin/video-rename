@@ -172,7 +172,7 @@ test('分组导航独立入口、刷新与前进后退', async ({ page }) => {
   const sidebar = page.getByRole('complementary')
   await expect(sidebar).toHaveCSS('width', '256px')
   const active = nav.filter({ hasText: '文件目录' })
-  await expect(active).toHaveCSS('background-color', 'rgb(237, 246, 242)')
+  await expect(active).toHaveCSS('background-color', 'rgb(216, 237, 230)')
   const before = await active.boundingBox()
   await active.hover()
   expect(await active.boundingBox()).toEqual(before)

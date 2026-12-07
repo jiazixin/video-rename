@@ -244,11 +244,19 @@ for (const width of [1920, 1440, 1150, 800, 600, 390]) {
 
 test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
   const name = '长文件名'.repeat(18) + '.mp4'
+  const directoryName = '旅行素材归档'.repeat(10)
   await page.route('**/api/directories/1/entries?*', async (route) => {
     const response = await route.fetch()
     const data = (await response.json()) as DirectoryPage
     const entry = data.items.find((item) => item.name === 'VID_20260920_001.mp4')
     if (entry) entry.name = name
+    const directory = data.items.find((item) => item.kind === 'directory')
+    if (directory) {
+      directory.name = directoryName
+      directory.restore_id = 1
+      directory.progress = { total: 1_200_000, processed: 820_000, unknown: 1, active: 3 }
+      directory.contents = { directories: 2500, videos: 1_200_000, images: 21_000, audio: 1100 }
+    }
     await route.fulfill({ response, json: data })
   })
   await openLibrary(page)
@@ -260,6 +268,21 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
   await expect(sort).toBeFocused()
   await expect(sort).toHaveClass(/is-active/)
   await expectSortPill(page)
+  const scroller = page.locator('.library-file-rows .table-scroll')
+  for (const multi of [false, true]) {
+    if (multi) await page.getByRole('button', { name: '多选', exact: true }).click()
+    await expectAligned(page, multi ? 8 : 7)
+    expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const directory = bodyRows(page).filter({
+      has: page.getByRole('button', { name: directoryName, exact: true })
+    })
+    const actions = directory.getByRole('button', { name: /^删除 / })
+    const box = defined(await actions.boundingBox())
+    const tray = defined(await scroller.boundingBox())
+    expect(box.x + box.width).toBeLessThan(tray.x + tray.width)
+    if (multi) await page.screenshot({ path: 'test-results/library-desktop-actions.png' })
+  }
+  await page.getByRole('button', { name: '退出多选', exact: true }).click()
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(file).toHaveCSS('text-overflow', 'ellipsis')
@@ -301,4 +324,76 @@ test('窄屏目录读取失败后可重试，空状态在托盘内保持可见',
   expect(card.x + card.width).toBeLessThan(tray.x + tray.width)
   expect(card.y - header.y - header.height).toBeCloseTo(6, 0)
   expect(card.y + card.height).toBeLessThan(tray.y + tray.height)
+})
+
+test.describe('手机目录滚动', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  for (const width of [600, 844]) {
+    test(`横屏多选仍能在吸顶表头下点选记录（${width}px）`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 600 ? 360 : 390 })
+      await openDirectory(page)
+      await page.getByRole('button', { name: '多选', exact: true }).tap()
+      const target = page.getByRole('checkbox', { name: '选择 目录_035', exact: true })
+      await target.evaluate((el) => {
+        el.scrollIntoView({ block: 'center' })
+      })
+      await expect
+        .poll(() =>
+          page
+            .locator('.library-table-header')
+            .evaluate((el) => Math.abs(el.getBoundingClientRect().top))
+        )
+        .toBeLessThan(1)
+      await expectAligned(page, 8)
+      const sort = page.getByRole('button', { name: '切换名称排序', exact: true })
+      const pill = defined(await sort.boundingBox())
+      expect(Math.min(pill.width, pill.height)).toBeGreaterThanOrEqual(44)
+      expect(
+        await sort.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return el.contains(
+            document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          )
+        })
+      ).toBe(true)
+      const box = defined(await target.boundingBox())
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(target).toBeChecked()
+      await page.screenshot({ path: `test-results/library-landscape-${width}.png` })
+      const exit = page.getByRole('button', { name: '退出多选', exact: true })
+      await exit.scrollIntoViewIfNeeded()
+      await expect(exit).toBeInViewport()
+      await expect(target).toBeChecked()
+      await exit.tap()
+      await expect(target).toHaveCount(0)
+    })
+  }
+
+  test('竖屏返回父目录后定位名称可直接点按', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await openDirectory(page)
+    const target = page.getByRole('button', { name: '目录_035', exact: true })
+    await target.evaluate((el) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 540)
+    })
+    await target.tap()
+    await expect(page.getByRole('heading', { name: '这里还没有内容' })).toBeVisible()
+    await page.getByRole('button', { name: '返回定位测试', exact: true }).tap()
+    await expect(bodyRows(page).filter({ has: target })).toHaveClass(/return-anchor/)
+    await expect
+      .poll(() =>
+        target.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return el.contains(
+            document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          )
+        })
+      )
+      .toBe(true)
+    await page.screenshot({ path: 'test-results/library-portrait-anchor.png' })
+    const box = defined(await target.boundingBox())
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page.getByRole('heading', { name: '这里还没有内容' })).toBeVisible()
+  })
 })

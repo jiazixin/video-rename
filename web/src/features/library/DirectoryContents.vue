@@ -18,7 +18,10 @@
   <div
     v-if="contents"
     class="directory-contents"
-    :class="{ 'contents-inline': inline }"
+    :class="{
+      'contents-inline': inline,
+      'contents-stacked': !inline && Object.values(contents).some((count) => count >= 100_000)
+    }"
     role="list"
     :aria-label="inline ? '当前目录内容（仅直接子项）' : '目录内容（仅直接子项）'"
     title="最近完整索引的直接子项数量，包含全部分页，不受搜索和类型筛选影响"
@@ -48,6 +51,10 @@
     gap: var(--space-3) var(--space-12);
     max-width: 100%;
     vertical-align: middle;
+  }
+  /* A six-digit count plus its icon can fill a column on its own. */
+  .directory-contents.contents-stacked {
+    grid-template-columns: max-content;
   }
   .directory-contents.contents-inline {
     display: inline-flex;

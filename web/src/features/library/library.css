@@ -1,7 +1,7 @@
 .file-table {
   min-width: 820px;
 }
-.file-table th:first-child {
+.file-table th.filename-cell {
   width: 39%;
 }
 .file-table th:last-child {
@@ -194,7 +194,7 @@
   padding: var(--space-3);
 }
 @media (max-width: 1150px) {
-  .file-table th:first-child {
+  .file-table th.filename-cell {
     width: 32%;
   }
 }
@@ -308,6 +308,10 @@
 .directory-progress small {
   font-size: var(--font-size-10);
   white-space: nowrap;
+}
+.file-table .directory-progress small {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .file-panel > .directory-toolbar {
   display: flex;

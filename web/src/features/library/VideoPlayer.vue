@@ -335,11 +335,9 @@
     border-radius: var(--radius-round);
     transform: translateY(-50%);
     color: var(--stage-ink);
-    background: var(--palette-rgba-0-0-0-0_45);
+    background: var(--palette-rgba-0-0-0-0_55);
     backdrop-filter: blur(6px);
-    opacity: 0.6;
     transition:
-      opacity var(--motion-hover) linear,
       background var(--motion-hover) linear,
       border-color var(--motion-hover) linear;
   }
@@ -349,12 +347,8 @@
   .episode.next {
     right: 16px;
   }
-  .video-stage:hover .episode:not(:disabled) {
-    opacity: 0.85;
-  }
   .episode:hover:not(:disabled),
   .episode:focus-visible {
-    opacity: 1;
     background: var(--palette-rgba-6-9-8-0_78);
     border-color: var(--palette-rgba-255-255-255-0_22);
   }
@@ -492,7 +486,6 @@
     .episode {
       width: 44px;
       height: 44px;
-      opacity: 0.85;
     }
   }
 </style>
