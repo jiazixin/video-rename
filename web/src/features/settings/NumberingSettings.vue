@@ -1,22 +1,28 @@
 <script setup lang="ts">
+  import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
+  import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { vFormErrors, fieldErrors } from '../../app/form-errors';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
-  import { computed, onMounted, ref, watch } from 'vue';
-  import { Save, Images, Music2, Link2, Check, ArrowRight } from '@lucide/vue';
+  import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
+  import { Images, Music2, Link2, ArrowRight } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   const { api, formError, invalidFields } = useApi();
   const toast = useToast();
   type Rules = { padding: number; lowercase: boolean; prefix: string; compact: boolean };
   type Settings = { image: Rules; audio: Rules; shared: boolean };
   const form = ref<Settings>(),
-    saved = ref(''),
     loading = ref(true),
     saving = ref(false),
-    // error reports a failed load at the top; saveError sits beside the save button.
     error = ref(''),
     saveError = ref('');
-  const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== saved.value);
+  const { dirty, canSave, accept, discard } = useFormDraft(form, {
+    editor: useTemplateRef<HTMLFormElement>('editor'),
+    formError,
+    saveError,
+    isBusy: () => saving.value,
+    save
+  });
   const media = ref<'image' | 'audio'>('image');
   const mediaName = computed(() => (media.value === 'image' ? '图片' : '音频'));
   const rules = computed(() => form.value?.[media.value]);
@@ -40,12 +46,7 @@
     error.value = '';
     try {
       const state = await api<{ settings: Settings }>('/numbering/settings');
-      form.value = {
-        image: { ...state.settings.image },
-        audio: { ...state.settings.audio },
-        shared: state.settings.shared
-      };
-      saved.value = JSON.stringify(form.value);
+      accept(state.settings);
     } catch (e) {
       error.value = errorText(e);
     } finally {
@@ -53,7 +54,7 @@
     }
   }
   async function save() {
-    if (!form.value || saving.value) return;
+    if (!form.value || !canSave.value) return;
     for (const kind of ['image', 'audio'] as const) {
       const padding = form.value[kind].padding;
       if (!Number.isInteger(padding) || padding < 1 || padding > 9) {
@@ -67,12 +68,12 @@
     saving.value = true;
     saveError.value = '';
     try {
-      form.value = await api<Settings>('/numbering/settings', {
+      const result = await api<Settings>('/numbering/settings', {
         method: 'PUT',
         body: form.value,
         feedback: 'inline'
       });
-      saved.value = JSON.stringify(form.value);
+      accept(result);
       toast.show('编号规则已保存。之后的预览与编号使用新规则；已生成的批次和整批还原不受影响。');
     } catch (e) {
       saveError.value = errorText(e);
@@ -88,7 +89,15 @@
       >{{ error }}<button v-if="!form" @click="load">重新加载</button></div
     >
     <p v-if="loading" role="status">正在加载编号规则…</p>
-    <form v-else-if="form" v-form-errors="formError" @submit.prevent="save">
+    <form v-else-if="form" ref="editor" v-form-errors="formError" @submit.prevent="save">
+      <SettingsSaveBar
+        label="保存编号规则"
+        hint="统一保存两种类型的规则，仅用于之后的编号预览。"
+        :dirty="dirty"
+        :busy="saving"
+        :error="saveError"
+        @discard="discard"
+      />
       <fieldset :disabled="saving" class="numbering-fieldset">
         <div class="numbering-intro"
           ><div
@@ -214,18 +223,6 @@
           ></section
         >
       </fieldset>
-      <div v-if="saveError" class="notice error" role="alert">{{ saveError }}</div>
-      <footer class="numbering-footer"
-        ><div
-          ><span class="save-state" :class="{ dirty }" role="status"
-            ><i v-if="dirty" /><Check v-else :size="14" />{{
-              dirty ? '有未保存的修改' : '所有修改已保存'
-            }}</span
-          ><p>统一保存两种类型的规则，仅用于之后的编号预览。</p></div
-        ><button class="primary" :disabled="saving || !dirty"
-          ><Save :size="16" />{{ saving ? '正在保存…' : '保存编号规则' }}</button
-        ></footer
-      >
     </form>
   </section>
 </template>
@@ -252,8 +249,7 @@
     font-weight: var(--font-weight-600);
     letter-spacing: var(--tracking-negative-0-4);
   }
-  .numbering-intro p,
-  .numbering-footer p {
+  .numbering-intro p {
     font-size: var(--font-size-12);
     color: var(--steel);
     line-height: var(--line-height-1-7);
@@ -519,34 +515,6 @@
     color: var(--steel);
     line-height: var(--line-height-1-7);
   }
-  .numbering-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-20);
-    margin-top: var(--space-24);
-    padding: var(--space-20) 0;
-    border-top: 1px solid var(--line);
-  }
-  .save-state {
-    display: flex;
-    align-items: center;
-    gap: var(--space-7);
-    color: var(--palette-54715f);
-    font-size: var(--font-size-12);
-  }
-  .save-state.dirty {
-    color: var(--palette-80621f);
-  }
-  .save-state i {
-    width: 6px;
-    height: 6px;
-    background: currentColor;
-    border-radius: var(--radius-round);
-  }
-  .numbering-footer button {
-    flex-shrink: 0;
-  }
   .numbering-settings fieldset:disabled {
     opacity: 0.65;
   }
@@ -605,14 +573,6 @@
     }
     .shared-note {
       padding: 0 var(--space-18) var(--space-18);
-    }
-    .numbering-footer {
-      align-items: stretch;
-      flex-direction: column;
-      gap: var(--space-16);
-    }
-    .numbering-footer button {
-      width: 100%;
     }
   }
 </style>

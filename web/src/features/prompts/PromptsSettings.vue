@@ -1,49 +1,68 @@
 <script setup lang="ts">
+  import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
+  import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { vFormErrors } from '../../app/form-errors';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
-  import { computed, nextTick, onMounted, ref } from 'vue';
-  import { PenLine, Plus, RotateCcw, Save, Trash2, X } from '@lucide/vue';
+  import { formatCount } from '../../lib/format/number';
+  import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
+  import { PenLine, Plus, RotateCcw, Trash2, X } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import { formatTime } from '../../lib/format/date';
   import { type PromptProfile } from '../../app/contracts';
   import ModalDialog from '../../components/ModalDialog.vue';
   import ModalTransition from '../../components/ModalTransition.vue';
   import './prompts.css';
+  type PromptSettingsDraft = {
+    fixed_prompt: string;
+    failure_keywords: string[];
+  };
   const { api, formError } = useApi();
   const toast = useToast();
-  const fixed = ref(''),
-    savedFixed = ref(''),
+  const form = ref<PromptSettingsDraft>(),
     defaultFixed = ref(''),
+    defaultFailureKeywords = ref<string[]>([]),
     rows = ref<PromptProfile[]>([]),
     promptsLoaded = ref(false),
     loading = ref(true),
-    savingFixed = ref(false),
-    // error reports a failed load at the top; fixedError sits beside its save button.
+    savingSettings = ref(false),
     error = ref(''),
-    fixedError = ref('');
-  const dirtyFixed = computed(() => fixed.value !== savedFixed.value);
-  const failureKeywords = ref<string[]>([]),
-    savedFailureKeywords = ref<string[]>([]),
-    defaultFailureKeywords = ref<string[]>([]),
-    failureKeywordsLoaded = ref(false),
-    loadingFailureKeywords = ref(true),
-    savingFailureKeywords = ref(false),
-    failureKeywordsError = ref(''),
+    saveError = ref(''),
     keywordInput = ref(''),
     keywordInputError = ref(''),
     composingKeyword = ref(false),
     keywordInputElement = ref<HTMLInputElement>(),
     keywordListElement = ref<HTMLUListElement>();
+  const { dirty, canSave, accept, discard, saved } = useFormDraft(form, {
+    editor: useTemplateRef<HTMLFormElement>('editor'),
+    formError,
+    saveError,
+    isBusy: () => savingSettings.value,
+    save: saveSettings
+  });
+  const dirtyFixed = computed(
+    () => !!form.value && !!saved.value && form.value.fixed_prompt !== saved.value.fixed_prompt
+  );
   const dirtyFailureKeywords = computed(
-    () => JSON.stringify(failureKeywords.value) !== JSON.stringify(savedFailureKeywords.value)
+    () =>
+      !!form.value &&
+      !!saved.value &&
+      JSON.stringify(form.value.failure_keywords) !== JSON.stringify(saved.value.failure_keywords)
+  );
+  const changed = computed(() => [
+    ...(dirtyFixed.value ? ['固定提示词'] : []),
+    ...(dirtyFailureKeywords.value ? ['标题失败关键词'] : [])
+  ]);
+  const summary = computed(
+    () => `有 ${formatCount(changed.value.length)} 块配置未保存（${changed.value.join('、')}）`
   );
   const defaultFailureKeywordsSelected = computed(
-    () => JSON.stringify(failureKeywords.value) === JSON.stringify(defaultFailureKeywords.value)
-  );
-  const failureKeywordsBusy = computed(
     () =>
-      !failureKeywordsLoaded.value || loadingFailureKeywords.value || savingFailureKeywords.value
+      !!form.value &&
+      JSON.stringify(form.value.failure_keywords) === JSON.stringify(defaultFailureKeywords.value)
+  );
+  const settingsBusy = computed(
+    () => !promptsLoaded.value || loading.value || savingSettings.value
   );
   const editing = ref(false),
     saving = ref(false),
@@ -56,7 +75,6 @@
     deleting = ref(false);
   async function load(preserveDrafts = false) {
     loading.value = true;
-    loadingFailureKeywords.value = true;
     error.value = '';
     try {
       const page = await api<{
@@ -66,67 +84,95 @@
         default_failure_keywords: string[];
         prompts: PromptProfile[];
       }>('/prompts');
-      const loadedKeywords = [...page.failure_keywords];
-      const loadedDefaultKeywords = [...page.default_failure_keywords];
       if (!preserveDrafts || !promptsLoaded.value) {
-        fixed.value = page.fixed_prompt;
-        savedFixed.value = page.fixed_prompt;
-      }
-      if (!preserveDrafts || !failureKeywordsLoaded.value) {
-        failureKeywords.value = loadedKeywords;
-        savedFailureKeywords.value = [...loadedKeywords];
+        accept({
+          fixed_prompt: page.fixed_prompt,
+          failure_keywords: [...page.failure_keywords]
+        });
         keywordInput.value = '';
         keywordInputError.value = '';
-        failureKeywordsError.value = '';
       }
-      defaultFailureKeywords.value = loadedDefaultKeywords;
-      failureKeywordsLoaded.value = true;
       defaultFixed.value = page.default_fixed_prompt;
+      defaultFailureKeywords.value = [...page.default_failure_keywords];
       rows.value = page.prompts;
       promptsLoaded.value = true;
     } catch (e) {
       error.value = errorText(e);
     } finally {
       loading.value = false;
-      loadingFailureKeywords.value = false;
     }
   }
-  async function saveFixed() {
-    if (savingFixed.value || !dirtyFixed.value) return;
-    savingFixed.value = true;
-    fixedError.value = '';
+  function discardSettings() {
+    discard();
+    keywordInput.value = '';
+    keywordInputError.value = '';
+  }
+  async function saveSettings() {
+    if (!form.value || !saved.value || !canSave.value) return;
+    const saveFixedSection = dirtyFixed.value;
+    const saveKeywordsSection = dirtyFailureKeywords.value;
+    if (!saveFixedSection && !saveKeywordsSection) return;
+    savingSettings.value = true;
+    saveError.value = '';
+    let nextFixed = saved.value.fixed_prompt;
+    let nextKeywords = [...saved.value.failure_keywords];
+    let savedFixedOk = false;
     try {
-      const out = await api<{ fixed_prompt: string }>('/prompts/fixed', {
-        method: 'PUT',
-        feedback: 'inline',
-        body: {
-          fixed_prompt: fixed.value
-        }
-      });
-      fixed.value = out.fixed_prompt;
-      savedFixed.value = out.fixed_prompt;
-      toast.show('固定提示词已保存。之后创建的运行会把它附加在所选提示词末尾发送。');
+      if (saveFixedSection) {
+        const out = await api<{ fixed_prompt: string }>('/prompts/fixed', {
+          method: 'PUT',
+          feedback: 'inline',
+          body: { fixed_prompt: form.value.fixed_prompt }
+        });
+        nextFixed = out.fixed_prompt;
+        savedFixedOk = true;
+      }
+      if (saveKeywordsSection) {
+        const out = await api<{ failure_keywords: string[] }>('/prompts/failure-keywords', {
+          method: 'PUT',
+          feedback: 'inline',
+          body: { failure_keywords: [...form.value.failure_keywords] }
+        });
+        nextKeywords = [...out.failure_keywords];
+      }
+      accept({ fixed_prompt: nextFixed, failure_keywords: nextKeywords });
+      if (saveFixedSection && saveKeywordsSection)
+        toast.show('Prompt 配置已保存，对之后创建的批次生效。');
+      else if (saveFixedSection)
+        toast.show('固定提示词已保存。之后创建的运行会把它附加在所选提示词末尾发送。');
+      else toast.show('失败关键词已保存，对之后创建的批次生效。');
     } catch (e) {
-      fixedError.value = errorText(e);
+      if (savedFixedOk) {
+        form.value.fixed_prompt = nextFixed;
+        saved.value = { ...saved.value, fixed_prompt: nextFixed };
+      }
+      saveError.value = errorText(e);
     } finally {
-      savingFixed.value = false;
+      savingSettings.value = false;
     }
+  }
+  function restoreFixed() {
+    if (!form.value || settingsBusy.value) return;
+    form.value.fixed_prompt = defaultFixed.value;
+    saveError.value = '';
   }
   function addFailureKeyword() {
-    if (failureKeywordsBusy.value) return;
+    if (!form.value || settingsBusy.value) return;
     const keyword = keywordInput.value.trim();
     if (!keyword) {
       keywordInputError.value = '请输入关键词或完整句子，不能只包含空白。';
     } else if (Array.from(keyword).length > 200) {
       keywordInputError.value = '每条关键词或句子不能超过 200 个字符。';
     } else if (
-      failureKeywords.value.some((existing) => existing.toLowerCase() === keyword.toLowerCase())
+      form.value.failure_keywords.some(
+        (existing) => existing.toLowerCase() === keyword.toLowerCase()
+      )
     ) {
       keywordInputError.value = '这个关键词已存在，英文不区分大小写。';
-    } else if (failureKeywords.value.length >= 100) {
+    } else if (form.value.failure_keywords.length >= 100) {
       keywordInputError.value = '最多添加 100 条关键词，请先删除不需要的关键词。';
     } else {
-      failureKeywords.value = [...failureKeywords.value, keyword];
+      form.value.failure_keywords = [...form.value.failure_keywords, keyword];
       keywordInput.value = '';
       keywordInputError.value = '';
     }
@@ -138,8 +184,8 @@
     addFailureKeyword();
   }
   async function removeFailureKeyword(index: number) {
-    if (failureKeywordsBusy.value) return;
-    failureKeywords.value = failureKeywords.value.filter((_, i) => i !== index);
+    if (!form.value || settingsBusy.value) return;
+    form.value.failure_keywords = form.value.failure_keywords.filter((_, i) => i !== index);
     keywordInputError.value = '';
     await nextTick();
     const buttons = keywordListElement.value?.querySelectorAll<HTMLButtonElement>('button');
@@ -147,32 +193,11 @@
     else keywordInputElement.value?.focus();
   }
   function restoreFailureKeywords() {
-    if (failureKeywordsBusy.value) return;
-    failureKeywords.value = [...defaultFailureKeywords.value];
+    if (!form.value || settingsBusy.value) return;
+    form.value.failure_keywords = [...defaultFailureKeywords.value];
     keywordInput.value = '';
     keywordInputError.value = '';
-    failureKeywordsError.value = '';
-  }
-  async function saveFailureKeywords() {
-    if (failureKeywordsBusy.value || !dirtyFailureKeywords.value) return;
-    savingFailureKeywords.value = true;
-    failureKeywordsError.value = '';
-    try {
-      const out = await api<{ failure_keywords: string[] }>('/prompts/failure-keywords', {
-        method: 'PUT',
-        feedback: 'inline',
-        body: {
-          failure_keywords: [...failureKeywords.value]
-        }
-      });
-      failureKeywords.value = [...out.failure_keywords];
-      savedFailureKeywords.value = [...out.failure_keywords];
-      toast.show('失败关键词已保存，对之后创建的批次生效。');
-    } catch (e) {
-      failureKeywordsError.value = errorText(e);
-    } finally {
-      savingFailureKeywords.value = false;
-    }
+    saveError.value = '';
   }
   function open(p?: PromptProfile) {
     formError.value = undefined;
@@ -225,137 +250,146 @@
   onMounted(load);
 </script>
 <template>
-  <section v-form-errors="formError" class="prompts-page">
+  <section class="prompts-page">
     <div v-if="error" class="notice error" role="alert"
       >{{ error }}<button @click="load(true)">重试</button></div
     >
-    <p v-if="loading" role="status">正在加载提示词…</p>
-    <template v-else-if="promptsLoaded">
-      <section class="panel processing-card prompts-fixed-card"
-        ><div><h2>固定提示词</h2><p class="help">自动附加到命名提示词末尾，统一输出格式。</p></div>
-        <div class="prompts-fixed-controls">
-          <textarea
-            v-model="fixed"
-            name="fixed_prompt"
-            aria-label="固定提示词"
-            :disabled="savingFixed"
-            rows="9"
-            maxlength="16000"
-            required
-          /><div v-if="fixedError" class="notice error" role="alert">{{ fixedError }}</div
-          ><footer class="processing-footer"
-            ><p class="help">保存后对新批次生效；恢复默认后也需保存。</p
-            ><div class="prompts-fixed-actions"
-              ><button
-                type="button"
-                :disabled="savingFixed || fixed === defaultFixed"
-                @click="fixed = defaultFixed"
-                ><RotateCcw :size="16" />恢复默认</button
-              ><button class="primary" :disabled="savingFixed || !dirtyFixed" @click="saveFixed"
-                ><Save :size="16" />{{ savingFixed ? '正在保存…' : '保存固定提示词' }}</button
-              ></div
-            ></footer
-          ></div
-        ></section
+    <p v-if="loading && !promptsLoaded" role="status">正在加载提示词…</p>
+    <template v-else-if="promptsLoaded && form">
+      <form
+        ref="editor"
+        v-form-errors="editing ? undefined : formError"
+        @submit.prevent="saveSettings"
       >
-      <section
-        class="panel processing-card prompts-failure-card"
-        aria-labelledby="failure-keywords-heading"
-        ><div
-          ><h2 id="failure-keywords-heading">标题失败关键词</h2
-          ><p class="help">生成标题包含任意一条关键词或句子，就判定命名失败；英文不区分大小写。</p
-          ><p class="help">普通标题也可能包含这些词，若出现误判，可删除对应关键词。</p></div
-        >
-        <div
-          class="prompts-failure-controls"
-          :aria-busy="loadingFailureKeywords || savingFailureKeywords"
-          ><div
-            v-if="failureKeywordsError"
-            class="notice error failure-keywords-error"
-            role="alert"
-            >{{ failureKeywordsError }}</div
-          ><template v-if="failureKeywordsLoaded"
-            ><div class="failure-keyword-summary"
-              ><span class="subtle">已添加 {{ failureKeywords.length }} / 100 条</span
-              ><span v-if="dirtyFailureKeywords" class="failure-keywords-dirty" role="status"
-                >有未保存的修改</span
+        <SettingsSaveBar
+          label="保存Prompt配置"
+          hint="保存后对新批次生效，已有批次沿用创建时的设置；恢复默认后也需保存。"
+          :dirty="dirty"
+          :busy="savingSettings"
+          :error="saveError"
+          :summary="summary"
+          @discard="discardSettings"
+        />
+        <fieldset :disabled="savingSettings" class="prompts-settings-fieldset">
+          <section
+            class="panel processing-card prompts-fixed-card"
+            :class="{ modified: dirtyFixed }"
+            ><div
+              ><div class="card-eyebrow"
+                ><span class="eyebrow">01 · 固定规则</span
+                ><span v-if="dirtyFixed" class="modified-badge">未保存</span></div
+              ><h2>固定提示词</h2><p class="help">自动附加到命名提示词末尾，统一输出格式。</p></div
+            >
+            <div class="prompts-fixed-controls">
+              <textarea
+                v-model="form.fixed_prompt"
+                name="fixed_prompt"
+                aria-label="固定提示词"
+                :disabled="savingSettings"
+                rows="9"
+                maxlength="16000"
+                required
+              /><footer class="processing-footer"
+                ><p class="help">恢复默认只更新草稿，确认后点击顶部保存。</p
+                ><div class="prompts-fixed-actions"
+                  ><button
+                    type="button"
+                    :disabled="savingSettings || form.fixed_prompt === defaultFixed"
+                    @click="restoreFixed"
+                    ><RotateCcw :size="16" aria-hidden="true" />恢复默认</button
+                  ></div
+                ></footer
               ></div
-            ><ul
-              v-if="failureKeywords.length"
-              ref="keywordListElement"
-              class="failure-keywords-list"
-              aria-label="失败关键词列表"
-              ><li
-                v-for="(keyword, index) in failureKeywords"
-                :key="keyword"
-                class="failure-keyword"
-                ><span>{{ keyword }}</span
-                ><button
-                  type="button"
-                  class="failure-keyword-remove"
-                  :aria-label="`删除失败关键词 ${keyword}`"
-                  :disabled="failureKeywordsBusy"
-                  @click="removeFailureKeyword(index)"
-                  ><X :size="14" aria-hidden="true" /></button></li></ul
-            ><p v-else class="help failure-keywords-empty" role="status">{{
-              dirtyFailureKeywords
-                ? '当前草稿没有关键词，保存后将不检查失败关键词。'
-                : '未设置失败关键词，当前不检查失败关键词。'
-            }}</p></template
-          ><div class="failure-keyword-add"
-            ><label for="failure-keyword-input"
-              >新增失败关键词<input
-                id="failure-keyword-input"
-                ref="keywordInputElement"
-                v-model="keywordInput"
-                name="failure_keywords"
-                aria-label="新增失败关键词"
-                :aria-invalid="!!keywordInputError"
-                :aria-describedby="
-                  keywordInputError
-                    ? 'failure-keyword-help failure-keyword-error'
-                    : 'failure-keyword-help'
-                "
-                :disabled="failureKeywordsBusy"
-                placeholder="输入一个词或完整句子"
-                @input="keywordInputError = ''"
-                @compositionstart="composingKeyword = true"
-                @compositionend="composingKeyword = false"
-                @keydown.enter="addFailureKeywordOnEnter" /></label
-            ><button type="button" :disabled="failureKeywordsBusy" @click="addFailureKeyword"
-              ><Plus :size="16" aria-hidden="true" />添加关键词</button
-            ></div
-          ><p id="failure-keyword-help" class="help failure-keyword-help"
-            >每次添加一条，支持完整句子和 Enter 添加；每条 1–200 个字符，最多 100 条。</p
-          ><p
-            v-if="keywordInputError"
-            id="failure-keyword-error"
-            class="error-text failure-keyword-input-error"
-            role="alert"
-            >{{ keywordInputError }}</p
-          ><footer class="processing-footer"
-            ><p class="help">保存后对新批次生效，已有批次使用创建时的设置；恢复默认后也需保存。</p
-            ><div class="prompts-failure-actions"
-              ><button
-                type="button"
-                aria-label="恢复默认失败关键词"
-                :disabled="failureKeywordsBusy || defaultFailureKeywordsSelected"
-                @click="restoreFailureKeywords"
-                ><RotateCcw :size="16" aria-hidden="true" />恢复默认</button
-              ><button
-                type="button"
-                class="primary"
-                aria-label="保存失败关键词"
-                :disabled="failureKeywordsBusy || !dirtyFailureKeywords"
-                @click="saveFailureKeywords"
-                ><Save :size="16" aria-hidden="true" />{{
-                  savingFailureKeywords ? '正在保存…' : '保存失败关键词'
-                }}</button
+            ></section
+          >
+          <section
+            class="panel processing-card prompts-failure-card"
+            :class="{ modified: dirtyFailureKeywords }"
+            aria-labelledby="failure-keywords-heading"
+            ><div
+              ><div class="card-eyebrow"
+                ><span class="eyebrow">02 · 失败拦截</span
+                ><span v-if="dirtyFailureKeywords" class="modified-badge">未保存</span></div
+              ><h2 id="failure-keywords-heading">标题失败关键词</h2
+              ><p class="help"
+                >生成标题包含任意一条关键词或句子，就判定命名失败；英文不区分大小写。</p
+              ><p class="help">普通标题也可能包含这些词，若出现误判，可删除对应关键词。</p></div
+            >
+            <div class="prompts-failure-controls" :aria-busy="settingsBusy"
+              ><div class="failure-keyword-summary"
+                ><span class="subtle">已添加 {{ form.failure_keywords.length }} / 100 条</span
+                ><span v-if="dirtyFailureKeywords" class="failure-keywords-dirty" role="status"
+                  >有未保存的修改</span
+                ></div
+              ><ul
+                v-if="form.failure_keywords.length"
+                ref="keywordListElement"
+                class="failure-keywords-list"
+                aria-label="失败关键词列表"
+                ><li
+                  v-for="(keyword, index) in form.failure_keywords"
+                  :key="keyword"
+                  class="failure-keyword"
+                  ><span>{{ keyword }}</span
+                  ><button
+                    type="button"
+                    class="failure-keyword-remove"
+                    :aria-label="`删除失败关键词 ${keyword}`"
+                    :disabled="settingsBusy"
+                    @click="removeFailureKeyword(index)"
+                    ><X :size="14" aria-hidden="true" /></button></li></ul
+              ><p v-else class="help failure-keywords-empty" role="status">{{
+                dirtyFailureKeywords
+                  ? '当前草稿没有关键词，保存后将不检查失败关键词。'
+                  : '未设置失败关键词，当前不检查失败关键词。'
+              }}</p
+              ><div class="failure-keyword-add"
+                ><label for="failure-keyword-input"
+                  >新增失败关键词<input
+                    id="failure-keyword-input"
+                    ref="keywordInputElement"
+                    v-model="keywordInput"
+                    name="failure_keywords"
+                    aria-label="新增失败关键词"
+                    :aria-invalid="!!keywordInputError"
+                    :aria-describedby="
+                      keywordInputError
+                        ? 'failure-keyword-help failure-keyword-error'
+                        : 'failure-keyword-help'
+                    "
+                    :disabled="settingsBusy"
+                    placeholder="输入一个词或完整句子"
+                    @input="keywordInputError = ''"
+                    @compositionstart="composingKeyword = true"
+                    @compositionend="composingKeyword = false"
+                    @keydown.enter="addFailureKeywordOnEnter" /></label
+                ><button type="button" :disabled="settingsBusy" @click="addFailureKeyword"
+                  ><Plus :size="16" aria-hidden="true" />添加关键词</button
+                ></div
+              ><p id="failure-keyword-help" class="help failure-keyword-help"
+                >每次添加一条，支持完整句子和 Enter 添加；每条 1–200 个字符，最多 100 条。</p
+              ><p
+                v-if="keywordInputError"
+                id="failure-keyword-error"
+                class="error-text failure-keyword-input-error"
+                role="alert"
+                >{{ keywordInputError }}</p
+              ><footer class="processing-footer"
+                ><p class="help">恢复默认只更新草稿，确认后点击顶部保存。</p
+                ><div class="prompts-failure-actions"
+                  ><button
+                    type="button"
+                    aria-label="恢复默认失败关键词"
+                    :disabled="settingsBusy || defaultFailureKeywordsSelected"
+                    @click="restoreFailureKeywords"
+                    ><RotateCcw :size="16" aria-hidden="true" />恢复默认</button
+                  ></div
+                ></footer
               ></div
-            ></footer
-          ></div
-        ></section
-      >
+            ></section
+          >
+        </fieldset>
+      </form>
       <section class="panel prompts-library"
         ><header class="prompts-library-head"
           ><div><h2>提示词库</h2><p class="help">在模型配置中选择使用，修改后对新批次生效。</p></div
@@ -380,7 +414,7 @@
                   ><Trash2 :size="15" />删除</button
                 ></div
               ></header
-            ><p class="prompt-body">{{ p.body }}</p></article
+            ><p class="prompt-body" tabindex="0">{{ p.body }}</p></article
           ></div
         >
         <p v-else class="help">暂无提示词，点击“新增提示词”创建。</p></section

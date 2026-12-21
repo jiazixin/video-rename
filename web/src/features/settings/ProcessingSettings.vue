@@ -1,10 +1,12 @@
 <script setup lang="ts">
+  import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
+  import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { vFormErrors } from '../../app/form-errors';
-  import { formatDecimal } from '../../lib/format/number';
+  import { formatCount, formatDecimal } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
-  import { computed, onMounted, ref } from 'vue';
-  import { RefreshCw, Save, Trash2, CircleHelp } from '@lucide/vue';
+  import { computed, onMounted, ref, useTemplateRef } from 'vue';
+  import { RefreshCw, Trash2, CircleHelp } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import { type ModelProfile } from '../../app/contracts';
   import ModalDialog from '../../components/ModalDialog.vue';
@@ -31,10 +33,8 @@
   };
   const form = ref<Settings>(),
     state = ref<State>(),
-    saved = ref(''),
     loading = ref(true),
     saving = ref(false),
-    // error reports a failed load at the top; saveError sits beside the save button.
     error = ref(''),
     saveError = ref('');
   const retryHelp = ref('');
@@ -49,7 +49,38 @@
     { value: 1, label: '小时' },
     { value: 24, label: '天' }
   ];
-  const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== saved.value);
+  const { dirty, canSave, accept, discard, saved } = useFormDraft(form, {
+    editor: useTemplateRef<HTMLFormElement>('editor'),
+    formError,
+    saveError,
+    isBusy: () => saving.value || clearing.value,
+    save
+  });
+  const groups = [
+    { name: '批次调度', keys: ['running_batch_limit', 'waiting_batch_limit'] },
+    { name: '并发抽帧', keys: ['extract_workers'] },
+    { name: '失败自动重试', keys: ['retry_enabled', 'retry_count', 'fallback_model_id'] },
+    { name: '文件稳定性检查', keys: ['stability_seconds'] },
+    {
+      name: '缓存管理',
+      keys: ['cache_gb', 'success_cache_mode', 'success_cache_hours', 'idle_cache_hours']
+    }
+  ] satisfies { name: string; keys: (keyof Settings)[] }[];
+  const changed = computed(() =>
+    groups
+      .filter(({ keys }) => keys.some((key) => form.value?.[key] !== saved.value?.[key]))
+      .map(({ name }) => name)
+  );
+  const summary = computed(
+    () => `有 ${formatCount(changed.value.length)} 块配置未保存（${changed.value.join('、')}）`
+  );
+  let savedSuccessUnit = 24,
+    savedIdleUnit = 24;
+  function resetProcessing() {
+    discard();
+    successUnit.value = savedSuccessUnit;
+    idleUnit.value = savedIdleUnit;
+  }
   const usage = computed(() =>
     Math.min(
       100,
@@ -127,10 +158,12 @@
     error.value = '';
     try {
       state.value = await api<State>('/system/settings');
-      form.value = { ...state.value.settings };
-      successUnit.value = form.value.success_cache_hours % 24 === 0 ? 24 : 1;
-      idleUnit.value = form.value.idle_cache_hours % 24 === 0 ? 24 : 1;
-      saved.value = JSON.stringify(form.value);
+      const settings = state.value.settings;
+      savedSuccessUnit = settings.success_cache_hours % 24 === 0 ? 24 : 1;
+      savedIdleUnit = settings.idle_cache_hours % 24 === 0 ? 24 : 1;
+      successUnit.value = savedSuccessUnit;
+      idleUnit.value = savedIdleUnit;
+      accept(settings);
     } catch (e) {
       error.value = errorText(e);
     } finally {
@@ -146,16 +179,18 @@
     }
   }
   async function save() {
-    if (!form.value || saving.value) return;
+    if (!form.value || !canSave.value) return;
     saving.value = true;
     saveError.value = '';
     try {
-      form.value = await api<Settings>('/system/settings', {
+      const result = await api<Settings>('/system/settings', {
         method: 'PUT',
         body: form.value,
         feedback: 'inline'
       });
-      saved.value = JSON.stringify(form.value);
+      accept(result);
+      savedSuccessUnit = successUnit.value;
+      savedIdleUnit = idleUnit.value;
       await refresh();
       toast.show('设置已保存。批次上限用于后续调度与提交，重试规则用于新批次，缓存规则立即生效。');
     } catch (e) {
@@ -199,12 +234,23 @@
       >{{ error }}<button v-if="!form" @click="load">重新加载</button></div
     >
     <p v-if="loading" role="status">正在加载设置…</p>
-    <form v-else-if="form && state" v-form-errors="formError" @submit.prevent="save">
+    <form v-else-if="form && state" ref="editor" v-form-errors="formError" @submit.prevent="save">
+      <SettingsSaveBar
+        label="保存系统设置"
+        hint="保存后缓存规则立即生效，已到期的闲置缓存会被清理。"
+        :dirty="dirty"
+        :busy="saving || clearing"
+        :error="saveError"
+        :summary="summary"
+        @discard="resetProcessing"
+      />
       <fieldset :disabled="saving || clearing" class="processing-fieldset">
-        <section class="panel processing-card"
+        <section class="panel processing-card" :class="{ modified: changed.includes('批次调度') }"
           ><div
-            ><span class="eyebrow">01 · 批次</span><h2>批次调度</h2
-            ><p class="help">分别控制同时启动的批次与等待队列容量。</p
+            ><div class="card-eyebrow"
+              ><span class="eyebrow">01 · 批次</span
+              ><span v-if="changed.includes('批次调度')" class="modified-badge">未保存</span></div
+            ><h2>批次调度</h2><p class="help">分别控制同时启动的批次与等待队列容量。</p
             ><p class="help"
               >保存后用于后续调度与提交。降低上限保留已有批次，等待批次按提交顺序启动。</p
             ></div
@@ -240,10 +286,12 @@
             ></div
           ></section
         >
-        <section class="panel processing-card"
+        <section class="panel processing-card" :class="{ modified: changed.includes('并发抽帧') }"
           ><div
-            ><span class="eyebrow">02 · 处理</span><h2>并发抽帧</h2
-            ><p class="help">模型生成标题时，继续为后续视频准备截图。</p></div
+            ><div class="card-eyebrow"
+              ><span class="eyebrow">02 · 处理</span
+              ><span v-if="changed.includes('并发抽帧')" class="modified-badge">未保存</span></div
+            ><h2>并发抽帧</h2><p class="help">模型生成标题时，继续为后续视频准备截图。</p></div
           ><label
             >同时抽帧的视频数<input
               v-model.number="form.extract_workers"
@@ -259,9 +307,16 @@
             ></label
           ></section
         >
-        <section class="panel processing-card retry-card"
+        <section
+          class="panel processing-card retry-card"
+          :class="{ modified: changed.includes('失败自动重试') }"
           ><div
-            ><span class="eyebrow">03 · 重试</span><h2>失败自动重试</h2
+            ><div class="card-eyebrow"
+              ><span class="eyebrow">03 · 重试</span
+              ><span v-if="changed.includes('失败自动重试')" class="modified-badge"
+                >未保存</span
+              ></div
+            ><h2>失败自动重试</h2
             ><p class="help">复用已准备的截图重新请求模型，最后一次重试可交给兜底模型。</p
             ><p class="help"
               >重试规则和模型配置在新批次创建时固定。抽帧、文件操作失败与用户取消不会触发模型重试。</p
@@ -351,9 +406,16 @@
             ></div
           ></section
         >
-        <section class="panel processing-card"
+        <section
+          class="panel processing-card"
+          :class="{ modified: changed.includes('文件稳定性检查') }"
           ><div
-            ><span class="eyebrow">04 · 文件保护</span><h2>文件稳定性检查</h2
+            ><div class="card-eyebrow"
+              ><span class="eyebrow">04 · 文件保护</span
+              ><span v-if="changed.includes('文件稳定性检查')" class="modified-badge"
+                >未保存</span
+              ></div
+            ><h2>文件稳定性检查</h2
             ><p class="help">扫描后等待一段时间，再核对文件是否仍在写入。</p></div
           ><label
             >稳定性等待时长（秒）<input
@@ -370,9 +432,12 @@
             ></label
           ></section
         >
-        <section class="panel processing-card"
+        <section class="panel processing-card" :class="{ modified: changed.includes('缓存管理') }"
           ><div
-            ><span class="eyebrow">05 · 缓存</span><h2>缓存管理</h2
+            ><div class="card-eyebrow"
+              ><span class="eyebrow">05 · 缓存</span
+              ><span v-if="changed.includes('缓存管理')" class="modified-badge">未保存</span></div
+            ><h2>缓存管理</h2
             ><p class="help">保留截图可供还原后重新命名，切换模型或提示词仍可复用。</p
             ><p class="help"
               >成功后清理和闲置清理分别判断，先到期的规则生效。容量不足时仍会优先清理闲置旧截图。</p
@@ -463,48 +528,40 @@
           ></section
         >
       </fieldset>
-      <section class="panel processing-cache" aria-label="缓存状态"
-        ><header
-          ><h2>缓存状态</h2
-          ><div class="cache-actions"
-            ><button
-              type="button"
-              class="cache-clear"
-              :disabled="clearing || saving"
-              @click="askClear"
-              ><Trash2 :size="15" />{{ clearing ? '正在清理…' : '清空缓存' }}</button
-            ><button type="button" :disabled="clearing" @click="refresh"
-              ><RefreshCw :size="15" />刷新状态</button
-            ></div
-          ></header
-        ><div class="cache-usage"
-          ><strong
-            >{{ gb(state.cache.used_bytes) }}
-            <small>/ {{ state.settings.cache_gb }} GB</small></strong
-          ><span
-            >{{ state.cache.entries }} 个视频 · 抽帧预留
-            {{ gb(state.cache.reserved_bytes) }} GB</span
-          ></div
-        ><progress :value="usage" max="100" aria-label="截图缓存容量使用比例" /><dl
-          ><dt>缓存目录</dt><dd>{{ state.cache.path }}</dd
-          ><dt>当前清理规则</dt
-          ><dd
-            >{{
-              cacheSummary
-            }}容量不足时优先清理闲置旧截图；使用中的截图保留，新抽帧等待空间释放。</dd
-          ></dl
-        ><p class="help"
-          >目录位置由配置文件中的 cache_dir 指定，修改后重启服务。自动清理每分钟检查一次。</p
-        ></section
-      >
-      <div v-if="saveError" class="notice error" role="alert">{{ saveError }}</div>
-      <footer class="processing-footer"
-        ><p class="help">保存后缓存规则立即生效，已到期的闲置缓存会被清理。</p
-        ><button class="primary" :disabled="saving || clearing || !dirty"
-          ><Save :size="16" />{{ saving ? '正在保存…' : '保存系统设置' }}</button
-        ></footer
-      >
     </form>
+    <section v-if="form && state" class="panel processing-cache" aria-label="缓存状态"
+      ><header
+        ><h2>缓存状态</h2
+        ><div class="cache-actions"
+          ><button
+            type="button"
+            class="cache-clear"
+            :disabled="clearing || saving"
+            @click="askClear"
+            ><Trash2 :size="15" />{{ clearing ? '正在清理…' : '清空缓存' }}</button
+          ><button type="button" :disabled="clearing" @click="refresh"
+            ><RefreshCw :size="15" />刷新状态</button
+          ></div
+        ></header
+      ><div class="cache-usage"
+        ><strong
+          >{{ gb(state.cache.used_bytes) }}
+          <small>/ {{ state.settings.cache_gb }} GB</small></strong
+        ><span
+          >{{ state.cache.entries }} 个视频 · 抽帧预留 {{ gb(state.cache.reserved_bytes) }} GB</span
+        ></div
+      ><progress :value="usage" max="100" aria-label="截图缓存容量使用比例" /><dl
+        ><dt>缓存目录</dt><dd>{{ state.cache.path }}</dd
+        ><dt>当前清理规则</dt
+        ><dd
+          >{{
+            cacheSummary
+          }}容量不足时优先清理闲置旧截图；使用中的截图保留，新抽帧等待空间释放。</dd
+        ></dl
+      ><p class="help"
+        >目录位置由配置文件中的 cache_dir 指定，修改后重启服务。自动清理每分钟检查一次。</p
+      ></section
+    >
     <ModalTransition
       ><ModalDialog
         v-if="clearDialog"
@@ -525,6 +582,28 @@
   </section>
 </template>
 <style scoped>
+  /* Keep the sticky containing block as tall as the cache status below the form. */
+  .processing-settings > form {
+    display: contents;
+  }
+  .processing-card.modified {
+    border-color: var(--palette-bcd7cb);
+  }
+  .card-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: 20px;
+  }
+  .modified-badge {
+    padding: var(--space-2) var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--tone-green-bg);
+    color: var(--tone-green-ink);
+    font-size: var(--font-size-11);
+    font-weight: var(--font-weight-500);
+    line-height: var(--line-height-1-4);
+  }
   button.cache-clear {
     color: var(--tone-red-ink);
     background: var(--tone-red-bg);

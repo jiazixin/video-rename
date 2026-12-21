@@ -19,9 +19,11 @@ function removeKeyword(page: Page, keyword: string) {
 test('失败关键词增删、空列表、恢复默认与真实持久化', async ({ page }) => {
   await login(page)
   const input = page.getByLabel('新增失败关键词', { exact: true })
-  const save = page.getByRole('button', { name: '保存失败关键词', exact: true })
+  const fixed = page.getByLabel('固定提示词', { exact: true })
+  const save = page.getByRole('button', { name: '保存Prompt配置', exact: true })
   const restore = page.getByRole('button', { name: '恢复默认失败关键词', exact: true })
   await expect(page.getByRole('heading', { name: '标题失败关键词', exact: true })).toBeVisible()
+  const originalFixed = await fixed.inputValue()
   try {
     for (const keyword of defaults) await expect(removeKeyword(page, keyword)).toBeVisible()
     await expect(save).toBeDisabled()
@@ -33,7 +35,7 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
     await removeKeyword(page, '拒绝').click()
 
     // Prompt library refreshes must preserve both unsaved settings drafts.
-    await page.getByLabel('固定提示词', { exact: true }).fill('未保存的固定提示词草稿')
+    await fixed.fill('未保存的固定提示词草稿')
     await page.getByRole('button', { name: '新增提示词', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '新增提示词', exact: true })
     await dialog.getByLabel('提示词名称', { exact: true }).fill('失败关键词草稿测试')
@@ -42,14 +44,14 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
     await expect(dialog).toHaveCount(0)
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await expect(removeKeyword(page, '拒绝')).toHaveCount(0)
-    await expect(page.getByLabel('固定提示词', { exact: true })).toHaveValue(
-      '未保存的固定提示词草稿'
-    )
+    await expect(fixed).toHaveValue('未保存的固定提示词草稿')
     await page.getByRole('button', { name: '删除提示词 失败关键词草稿测试', exact: true }).click()
     await page.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await expect(removeKeyword(page, '拒绝')).toHaveCount(0)
 
+    // Restore fixed prompt so saving here commits only failure keywords.
+    await fixed.fill(originalFixed)
     await save.click()
     await expect(toasts(page).first()).toContainText('失败关键词已保存')
     await expect(save).toBeDisabled()
@@ -130,7 +132,7 @@ for (const width of [320, 390, 1440]) {
     })
     await login(page)
     const input = page.getByLabel('新增失败关键词', { exact: true })
-    const save = page.getByRole('button', { name: '保存失败关键词', exact: true })
+    const save = page.getByRole('button', { name: '保存Prompt配置', exact: true })
     await expect(removeKeyword(page, longKeyword)).toBeVisible()
     await input.fill('SoRrY')
     await input.press('Enter')
@@ -203,7 +205,7 @@ test('失败关键词加载失败时禁止空草稿保存，重试后恢复', as
   await login(page)
   await expect(page.getByRole('alert').first()).toContainText('服务暂时无法完成请求')
   await expect(page.getByLabel('新增失败关键词', { exact: true })).toHaveCount(0)
-  const save = page.getByRole('button', { name: '保存失败关键词', exact: true })
+  const save = page.getByRole('button', { name: '保存Prompt配置', exact: true })
   if (await save.count()) await expect(save).toBeDisabled()
   expect(writes).toBe(0)
   failLoad = false

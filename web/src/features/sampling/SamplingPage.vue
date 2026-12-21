@@ -1,9 +1,11 @@
 <script setup lang="ts">
+  import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
+  import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { vFormErrors, fieldErrors } from '../../app/form-errors';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
-  import { computed, onMounted, ref } from 'vue';
-  import { Plus, Save, Trash2 } from '@lucide/vue';
+  import { computed, onMounted, ref, useTemplateRef } from 'vue';
+  import { Plus, Trash2 } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import SelectField from '../../components/SelectField.vue';
   import './sampling.css';
@@ -23,10 +25,8 @@
   const form = ref<Settings>(),
     loading = ref(true),
     saving = ref(false),
-    // error reports a failed load at the top; saveError sits beside the save button.
     error = ref(''),
-    saveError = ref(''),
-    saved = ref('');
+    saveError = ref('');
   const startPercent = computed({
     get: () => Number(((form.value?.sampling.skip_start_ratio || 0) * 100).toFixed(8)),
     set: (v: number) => {
@@ -50,13 +50,18 @@
       form.value?.sampling.strategy !== 'duration' ||
       invalidPaths.value.some((path) => path.startsWith('sampling.size_rules'))
   );
-  const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== saved.value);
+  const { dirty, canSave, accept, discard } = useFormDraft(form, {
+    editor: useTemplateRef<HTMLFormElement>('editor'),
+    formError,
+    saveError,
+    isBusy: () => saving.value,
+    save
+  });
   async function load() {
     loading.value = true;
     error.value = '';
     try {
-      form.value = await api<Settings>('/sampling');
-      saved.value = JSON.stringify(form.value);
+      accept(await api<Settings>('/sampling'));
     } catch (e) {
       error.value = errorText(e);
     } finally {
@@ -77,7 +82,7 @@
     rules.splice(rules.length - 1, 0, { max_mib: (rules.at(-2)?.max_mib || 0) + 1024, frames: 12 });
   }
   async function save() {
-    if (!form.value || saving.value) return;
+    if (!form.value || !canSave.value) return;
     saveError.value = '';
     if (startPercent.value + endPercent.value >= 100) {
       saveError.value = errorText(
@@ -92,8 +97,7 @@
         body: form.value,
         feedback: 'inline'
       });
-      form.value = result;
-      saved.value = JSON.stringify(result);
+      accept(result);
       toast.show('设置已保存，将用于新建任务。');
     } catch (e) {
       saveError.value = errorText(e);
@@ -127,7 +131,15 @@
       >{{ error }}<button v-if="!form" @click="load">重新加载</button></div
     >
     <p v-if="loading" role="status">正在加载设置…</p>
-    <form v-else-if="form" v-form-errors="formError" @submit.prevent="save">
+    <form v-else-if="form" ref="editor" v-form-errors="formError" @submit.prevent="save">
+      <SettingsSaveBar
+        label="保存抽帧设置"
+        hint="保存后用于新建任务，已创建任务继续使用原参数。"
+        :dirty="dirty"
+        :busy="saving"
+        :error="saveError"
+        @discard="discard"
+      />
       <fieldset :disabled="saving" class="sampling-fieldset">
         <div class="sampling-grid">
           <section class="panel sampling-card"
@@ -297,15 +309,6 @@
           /></div>
         </section>
       </fieldset>
-      <div v-if="saveError" class="notice error" role="alert">{{ saveError }}</div>
-      <footer class="sampling-footer"
-        ><div
-          ><strong>{{ dirty ? '有未保存的修改' : '设置已同步' }}</strong
-          ><p class="help">保存后用于新建任务，已创建任务继续使用原参数。</p></div
-        ><button class="primary" :disabled="saving || !dirty"
-          ><Save :size="16" />{{ saving ? '正在保存…' : '保存抽帧设置' }}</button
-        ></footer
-      >
     </form>
   </section>
 </template>

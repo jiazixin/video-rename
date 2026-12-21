@@ -72,22 +72,6 @@
   font-size: var(--font-size-13);
   color: var(--steel);
 }
-.sampling-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-20);
-  padding: var(--space-10) 0 var(--space-24);
-}
-.sampling-footer strong {
-  font-size: var(--font-size-13);
-}
-.sampling-footer p {
-  margin: var(--space-6) 0 0;
-}
-.sampling-footer button {
-  white-space: nowrap;
-}
 @media (max-width: 760px) {
   .sampling-grid {
     grid-template-columns: 1fr;
@@ -100,10 +84,6 @@
   .sampling-rule-row {
     grid-template-columns: minmax(0, 1fr) 76px 30px;
     gap: var(--space-8);
-  }
-  .sampling-footer {
-    align-items: stretch;
-    flex-direction: column;
   }
   .sampling-rules header {
     flex-wrap: wrap;

@@ -58,6 +58,35 @@
 .prompts-page {
   min-width: 0;
 }
+/* Keep the sticky containing block spanning the prompt library below the form. */
+.prompts-page > form {
+  display: contents;
+}
+.prompts-settings-fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.prompts-fixed-card.modified,
+.prompts-failure-card.modified {
+  border-color: var(--palette-bcd7cb);
+}
+.prompts-page .card-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 20px;
+}
+.prompts-page .modified-badge {
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--tone-green-bg);
+  color: var(--tone-green-ink);
+  font-size: var(--font-size-11);
+  font-weight: var(--font-weight-500);
+  line-height: var(--line-height-1-4);
+}
 .prompts-fixed-card,
 .prompts-failure-card {
   grid-template-columns: minmax(200px, 1fr) minmax(0, 2.2fr);

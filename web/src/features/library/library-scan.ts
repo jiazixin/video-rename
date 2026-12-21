@@ -14,6 +14,7 @@ export function useLibraryScan(onPoll?: (signal: AbortSignal) => Promise<void>) 
   const state = ref<LibraryScanState>(),
     error = ref(''),
     actionError = ref(''),
+    saveError = ref(''),
     submitting = ref(false)
   const scanning = computed(() =>
     ['scanning', 'cancelling'].includes(state.value?.status.status || '')
@@ -89,7 +90,7 @@ export function useLibraryScan(onPoll?: (signal: AbortSignal) => Promise<void>) 
   async function save(settings: LibraryScanSettings) {
     if (submitting.value) return
     submitting.value = true
-    actionError.value = ''
+    saveError.value = ''
     try {
       const saved = await api<LibraryScanSettings>('/library/scan/settings', {
         method: 'PUT',
@@ -100,7 +101,7 @@ export function useLibraryScan(onPoll?: (signal: AbortSignal) => Promise<void>) 
       void refresh()
       return saved
     } catch (e) {
-      actionError.value = errorText(e)
+      saveError.value = errorText(e)
     } finally {
       submitting.value = false
     }
@@ -111,6 +112,7 @@ export function useLibraryScan(onPoll?: (signal: AbortSignal) => Promise<void>) 
     state,
     error,
     actionError,
+    saveError,
     submitting,
     scanning,
     refresh,

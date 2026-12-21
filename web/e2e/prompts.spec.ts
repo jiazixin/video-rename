@@ -25,6 +25,10 @@ test('固定提示词与提示词库的新增、编辑、引用保护和持久�
     await expect(page.getByRole('heading', { name: '下拉绑定提示词', exact: true })).toBeVisible()
     await expect(fixed).toHaveValue('尚未保存的固定提示词草稿')
     await page.getByRole('button', { name: '模型配置', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: '有未保存的修改' })
+      .getByRole('button', { name: '放弃并切换' })
+      .click()
     await page.getByRole('button', { name: '新增配置', exact: true }).click()
     await page.getByLabel('配置名称', { exact: true }).fill('下拉测试配置')
     await page.getByLabel('服务 URL', { exact: true }).fill('http://127.0.0.1:9/v1')
@@ -55,7 +59,7 @@ test('固定提示词与提示词库的新增、编辑、引用保护和持久�
     await page.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(page.getByRole('heading', { name: '下拉绑定提示词', exact: true })).toHaveCount(0)
     await fixed.fill('测试固定约束：只输出一行。')
-    await page.getByRole('button', { name: '保存固定提示词', exact: true }).click()
+    await page.getByRole('button', { name: '保存Prompt配置', exact: true }).click()
     await expect(toasts(page).first()).toContainText('固定提示词已保存')
     await expect(page.getByRole('main').getByText('固定提示词已保存')).toHaveCount(0)
     await expect(page.locator('.toast-stack').filter({ has: toasts(page) })).toHaveCSS(
@@ -67,7 +71,7 @@ test('固定提示词与提示词库的新增、编辑、引用保护和持久�
     await page.getByRole('button', { name: '恢复默认', exact: true }).click()
     await expect(fixed).toHaveValue(original)
     await expect(fixed).toHaveValue(/只回复“命名失败”四个字/)
-    await expect(page.getByRole('button', { name: '保存固定提示词', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '保存Prompt配置', exact: true })).toBeEnabled()
     await page.setViewportSize({ width: 390, height: 844 })
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -76,7 +80,7 @@ test('固定提示词与提示词库的新增、编辑、引用保护和持久�
   } finally {
     await page.goto('/settings/prompts')
     if (original) await fixed.fill(original)
-    const save = page.getByRole('button', { name: '保存固定提示词', exact: true })
+    const save = page.getByRole('button', { name: '保存Prompt配置', exact: true })
     if (await save.isEnabled()) await save.click()
     await expect(save).toBeDisabled()
   }

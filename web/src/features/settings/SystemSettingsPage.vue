@@ -11,7 +11,11 @@
   import NumberingSettings from './NumberingSettings.vue';
   import ProcessingSettings from './ProcessingSettings.vue';
   import { LibraryScanSettings } from '../library';
-  import { useRouter } from 'vue-router';
+  import { nextTick, onScopeDispose, provide, shallowRef } from 'vue';
+  import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
+  import ModalDialog from '../../components/ModalDialog.vue';
+  import ModalTransition from '../../components/ModalTransition.vue';
+  import { activeDraftKey, type FormDraft } from '../../lib/forms/use-form-draft';
   import { ModelsPage } from '../models';
   import { PromptsSettings } from '../prompts';
   import { SamplingPage } from '../sampling';
@@ -30,6 +34,36 @@
     { id: 'notifications', label: '通知设置', icon: Bell }
   ];
   const router = useRouter();
+  const draft = shallowRef<FormDraft>();
+  provide(activeDraftKey, draft);
+  type Choice = 'stay' | 'discard' | 'save';
+  const pending = shallowRef<(choice: Choice) => void>();
+  function choose(choice: Choice) {
+    pending.value?.(choice);
+    pending.value = undefined;
+  }
+  async function confirmLeave() {
+    const current = draft.value;
+    if (!current?.dirty.value) return true;
+    if (
+      current.isBusy() ||
+      pending.value ||
+      document.querySelector('[role="dialog"][aria-modal="true"]:not([inert] *)')
+    )
+      return false;
+    const choice = await new Promise<Choice>((resolve) => {
+      pending.value = resolve;
+    });
+    if (choice !== 'save') return choice === 'discard';
+    // Close the dialog and release its focus trap before validating the form.
+    await nextTick();
+    return current.saveBeforeLeaving();
+  }
+  onBeforeRouteLeave(confirmLeave);
+  onBeforeRouteUpdate((to) => (to.params.tab || 'processing') === tab || confirmLeave());
+  onScopeDispose(() => {
+    choose('stay');
+  });
   function select(id: string) {
     void router.push(`/settings/${id}`);
   }
@@ -57,7 +91,34 @@
         v-else-if="tab === 'prompts'" /><ModelsPage
         v-else-if="tab === 'models'"
         @changed="$emit('changed')" /><SamplingPage
-        v-else-if="tab === 'sampling'" /><NotificationsPage
-        v-else-if="tab === 'notifications'" /></Transition
-  ></section>
+        v-else-if="tab === 'sampling'" /><NotificationsPage v-else-if="tab === 'notifications'"
+    /></Transition>
+    <ModalTransition>
+      <ModalDialog v-if="pending" title="有未保存的修改" @close="choose('stay')">
+        <p>切换后将丢失当前页面的修改。要先保存吗？</p>
+        <div class="modal-actions leave-actions">
+          <button type="button" @click="choose('stay')">继续编辑</button>
+          <button type="button" class="danger-button" @click="choose('discard')">放弃并切换</button>
+          <button
+            type="button"
+            class="primary"
+            :disabled="!draft?.canSave.value"
+            @click="choose('save')"
+            >保存并切换</button
+          >
+        </div>
+      </ModalDialog>
+    </ModalTransition>
+  </section>
 </template>
+<style scoped>
+  .leave-actions {
+    flex-wrap: wrap;
+  }
+  @media (max-width: 600px) {
+    .leave-actions > button {
+      flex: 1 1 auto;
+      min-height: var(--control-touch-area);
+    }
+  }
+</style>

@@ -183,16 +183,6 @@
 .system-settings .sampling-rule-row {
   grid-template-columns: minmax(0, 1fr) minmax(100px, 0.4fr) 36px;
 }
-.system-settings :is(.sampling-footer) {
-  margin-top: var(--space-20);
-  padding: var(--space-18) var(--space-22);
-  border: 1px solid var(--palette-dfe6e1);
-  border-radius: var(--radius-12);
-  background: var(--palette-f6f9f7);
-}
-.system-settings :is(.sampling-footer) .help {
-  margin: 0;
-}
 .system-settings .model-toolbar {
   align-items: center;
   justify-content: space-between;
@@ -359,10 +349,6 @@
   }
   .system-settings .model-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .system-settings .sampling-footer {
-    padding: var(--space-16);
-    gap: var(--space-14);
   }
   .system-settings .model-card,
   .system-settings .notification-card {
