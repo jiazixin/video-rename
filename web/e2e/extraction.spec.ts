@@ -54,7 +54,9 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     const extract = page
       .getByRole('group', { name: '当前目录操作' })
       .getByRole('button', { name: '抽帧当前目录', exact: true })
-    expect(await extract.evaluate((el) => el.nextElementSibling?.textContent.trim())).toBe('重命名')
+    expect(await extract.evaluate((el) => el.nextElementSibling?.textContent.trim())).toBe(
+      '自动命名整个目录'
+    )
     // A visible search filter must not restrict a directory extraction.
     await page.getByLabel('搜索当前目录').fill('prepared')
     await expect(bodyRows(page)).toHaveCount(1)
@@ -93,12 +95,12 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
       '全选',
       '反选',
       '清空',
-      '删除',
       '抽帧',
-      '命名',
+      '自动命名所选项',
       '标记已处理',
       '取消标记',
-      '还原'
+      '还原',
+      '删除'
     ])
     await page.getByLabel('选择 prepared.mp4', { exact: true }).check()
     await page
@@ -355,8 +357,9 @@ test('抽帧历史独立分页、无批次、窄屏与清除', async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await page.screenshot({ path: 'test-results/extraction-history-mobile.png', fullPage: true })
-  await page.getByRole('button', { name: '清除记录', exact: true }).click()
-  await page.getByRole('button', { name: '确认清除', exact: true }).click()
+  await page.getByRole('button', { name: '清除全部抽帧记录', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('成功 51 条 · 失败 1 条')
+  await page.getByRole('button', { name: '清除全部已结束记录（52 条）', exact: true }).click()
   await expect(success).toContainText('暂无抽帧成功记录')
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await expect(failure).toContainText('暂无抽帧失败记录')

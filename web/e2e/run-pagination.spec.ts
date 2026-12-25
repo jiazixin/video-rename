@@ -57,6 +57,7 @@ test('运行记录分类分页、条数、刷新和窄屏', async ({ page }) => 
   await pager.scrollIntoViewIfNeeded()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await page.screenshot({ path: 'test-results/run-pagination-mobile.png' })
+  await page.getByRole('button', { name: /更多筛选/ }).click()
   await page.getByRole('combobox', { name: '任务类型', exact: true }).click()
   await page.getByRole('option', { name: '抽帧', exact: true }).click()
   await expect(pager).toContainText('共 0 个批次')

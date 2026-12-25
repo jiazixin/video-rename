@@ -58,12 +58,12 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列右�
     '全选',
     '反选',
     '清空',
-    '删除',
     '抽帧',
-    '命名',
+    '自动命名所选项',
     '标记已处理',
     '取消标记',
-    '还原'
+    '还原',
+    '删除'
   ])
   await expect(toolbar.locator('.batch-delete-group .batch-divider')).toHaveCount(2)
   expect(await remove.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
@@ -93,6 +93,7 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列右�
   await toolbar.scrollIntoViewIfNeeded()
   await page.screenshot({ path: 'test-results/batch-delete-mobile.png' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await toolbar.getByRole('button', { name: '批量操作', exact: true }).click()
   await remove.click()
   await dialog.getByRole('button', { name: '确认永久删除', exact: true }).click()
   await expect(dialog).toHaveCount(0)

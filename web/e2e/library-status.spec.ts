@@ -126,7 +126,9 @@ async function fixture({
 }
 
 const rows = (page: Page) => bodyRows(page)
-const names = (page: Page) => rows(page).getByRole('rowheader')
+// The narrow row header also shows a status badge. Compare the name buttons in row order.
+const names = (page: Page) =>
+  rows(page).getByRole('rowheader').getByRole('button').filter({ hasText: /\S/ })
 
 async function select(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click()
@@ -260,6 +262,7 @@ test('处理状态表头按状态分组及自然名称双向排序，进入目�
   await expect(names(page)).toHaveText(['a-folder10', 'a-folder2', 'a-a10.mp4', 'a-a2.mp4'])
 
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: /^筛选.*2$/ }).click()
   const filter = page.getByRole('combobox', { name: '处理状态筛选', exact: true })
   await filter.focus()
   await filter.press('Enter')

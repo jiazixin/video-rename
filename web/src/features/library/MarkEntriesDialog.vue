@@ -27,7 +27,13 @@
         >已选择 {{ entries.length }} 个目标<span v-if="entries.length === 1"
           >：{{ entries[0]?.name || '整个媒体库' }}</span
         >。</p
-      ><p v-if="entries.some((e) => e.kind === 'directory')"
+      ><details v-if="entries.length > 1"
+        ><summary>查看所选目标</summary
+        ><ul class="target-names"
+          ><li v-for="entry in entries" :key="entry.id">{{ entry.name }}</li></ul
+        ></details
+      >
+      <p v-if="entries.some((e) => e.kind === 'directory')"
         >包含所选目录及所有子目录中的现有视频、图片和音频；以后新增的文件不受影响。</p
       ><p>{{
         value

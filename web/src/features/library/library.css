@@ -376,3 +376,11 @@
   border-color: var(--tone-red-line);
   filter: saturate(1.35) brightness(0.97);
 }
+
+.target-names {
+  max-height: 180px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-left: var(--space-20);
+  font-size: var(--font-size-13);
+}

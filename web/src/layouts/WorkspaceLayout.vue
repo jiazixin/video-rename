@@ -1,7 +1,10 @@
 <script setup lang="ts">
+  import ModalTransition from '../components/ModalTransition.vue';
+  import ModalDialog from '../components/ModalDialog.vue';
   import { RouterLink } from 'vue-router';
   import { errorText } from '../app/errors';
   import {
+    Menu,
     Settings2,
     FolderOpen,
     ScrollText,
@@ -14,7 +17,13 @@
   } from '@lucide/vue';
   import { api, session, setSession } from '../app/api';
   import { computed, ref } from 'vue';
-  const { page, model, ready } = defineProps<{ page: string; model: string; ready: boolean }>();
+  const expanded = ref(false);
+  const { page, model, ready, unconfigured } = defineProps<{
+    unconfigured: boolean;
+    page: string;
+    model: string;
+    ready: boolean;
+  }>();
   const emit = defineEmits<{ navigate: [page: string] }>();
   const error = ref('');
   const groups = [
@@ -42,7 +51,12 @@
     },
     { label: '系统', items: [{ id: 'settings', name: '系统设置', icon: Settings2 }] }
   ];
-  const modelLabel = computed(() => model.split(/[\\/]/).filter(Boolean).at(-1) || '未连接');
+  const modelLabel = computed(() => model.split(/[\\/]/).filter(Boolean).at(-1) || '自动命名可用');
+  const unavailableLabel = computed(() => (unconfigured ? '尚未配置模型' : '自动命名不可用'));
+  function go(id: string) {
+    expanded.value = false;
+    emit('navigate', id);
+  }
   async function logout() {
     try {
       await api<unknown>('/auth/logout', { method: 'POST', body: {} });
@@ -59,6 +73,13 @@
         ><span class="brand-mark"><img src="/logo.png" alt="" width="40" height="40" /></span
         ><span>video-rename</span></RouterLink
       >
+      <button
+        class="nav-toggle"
+        aria-label="展开导航"
+        :aria-expanded="expanded"
+        @click="expanded = true"
+        ><Menu :size="20"
+      /></button>
       <nav aria-label="主导航">
         <div
           v-for="group in groups"
@@ -86,7 +107,7 @@
           ><div class="model-name"
             ><i class="signal" :class="{ off: !ready }" /><strong
               :title="ready ? model : '自动命名暂不可用'"
-              >{{ ready ? modelLabel : '模型未连接' }}</strong
+              >{{ ready ? modelLabel : unavailableLabel }}</strong
             ></div
           ><button class="model-settings" @click="emit('navigate', 'settings/models')">{{
             ready ? '管理模型' : '配置模型'
@@ -102,6 +123,22 @@
         ><p v-if="error" class="error">{{ error }}</p>
       </div>
     </aside>
+    <ModalTransition
+      ><ModalDialog v-if="expanded" title="导航" @close="expanded = false">
+        <nav class="navigation-list" aria-label="页面导航">
+          <template v-for="group in groups" :key="group.label">
+            <button
+              v-for="item in group.items"
+              :key="item.id"
+              :aria-current="page === item.id ? 'page' : undefined"
+              @click="go(item.id)"
+              ><component :is="item.icon" :size="18" />{{ item.name }}</button
+            >
+          </template>
+          <button @click="go('settings/models')"><Settings2 :size="18" />模型配置</button>
+        </nav></ModalDialog
+      ></ModalTransition
+    >
     <div class="workspace-main"
       ><main class="page-main"><slot /></main
     ></div>
@@ -568,6 +605,30 @@
     }
     .sidebar .account .icon-btn {
       margin: 0;
+    }
+  }
+  .nav-toggle {
+    display: none;
+  }
+  .navigation-list {
+    display: grid;
+    gap: var(--space-6);
+  }
+  .navigation-list button {
+    min-height: var(--control-touch-area);
+    justify-content: flex-start;
+  }
+  .navigation-list [aria-current] {
+    background: var(--tone-green-bg);
+    color: var(--tone-green-ink);
+  }
+  @media (max-width: 800px) {
+    .sidebar .nav-toggle {
+      display: inline-flex;
+      flex: none;
+      min-height: var(--control-touch-area);
+      margin-bottom: var(--space-8);
+      padding: 0;
     }
   }
 </style>

@@ -36,7 +36,7 @@
       :aria-label="`${type.label}：${formatCount(contents[type.key])}`"
     >
       <component :is="type.icon" :size="14" aria-hidden="true" />
-      <span v-if="inline">{{ type.label }}</span>
+      <span v-if="inline">{{ type.key === 'videos' ? '本层视频' : type.label }}</span>
       <strong>{{ formatCount(contents[type.key]) }}</strong>
     </span>
   </div>
@@ -58,7 +58,7 @@
   }
   .directory-contents.contents-inline {
     display: inline-flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: var(--space-12);
   }
   .contents-inline .content-stat {

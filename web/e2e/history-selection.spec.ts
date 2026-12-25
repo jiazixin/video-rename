@@ -463,3 +463,25 @@ test('重试提交失败保留弹窗、选择和模型，修正后可重试', as
   await expect(dialog).toHaveCount(0)
   expect(calls).toBe(2)
 })
+
+test('运行记录刷新失败保留上次读取的页码和勾选，重试后恢复', async ({ page }) => {
+  await openHistory({ page })
+  await page.getByRole('button', { name: '下一页运行记录', exact: true }).click()
+  await expect(page).toHaveURL(/page=2/)
+  await page.getByRole('button', { name: '多选', exact: true }).click()
+  const checkbox = page.getByRole('checkbox', { name: '选择记录 10', exact: true })
+  await checkbox.check()
+  await page.route(
+    '**/api/logs?*',
+    (route) => route.fulfill({ status: 500, json: { error: { code: 'internal' } } }),
+    { times: 1 }
+  )
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('上次更新于')
+  await expect(checkbox).toBeChecked()
+  await expect(page).toHaveURL(/page=2/)
+  await page.getByRole('alert').getByRole('button', { name: '重试' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(checkbox).toBeChecked()
+  await expect(page).toHaveURL(/page=2/)
+})

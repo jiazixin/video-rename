@@ -17,6 +17,7 @@
     lifetime.abort();
     systemController?.abort();
   });
+  const statusError = ref('');
   const loading = ref(true),
     system = ref<{ model: string; ready: boolean; problem?: ServerRecord }>({
       model: '',
@@ -56,14 +57,21 @@
       systemController = controller;
       try {
         const result = await api<typeof system.value>('/system', { signal: controller.signal });
-        if (!controller.signal.aborted) system.value = result;
-      } catch {
-        // Without the status the workspace still opens; the pages report their own failures.
+        if (!controller.signal.aborted) {
+          system.value = result;
+          statusError.value = '';
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          statusError.value = errorText(e);
+          system.value = { model: '', ready: false };
+        }
       } finally {
         if (systemController === controller) systemController = undefined;
       }
     } else {
       system.value = { model: '', ready: false };
+      statusError.value = '';
     }
   }
   onMounted(async () => {
@@ -114,10 +122,21 @@
     v-else
     :page="activePage"
     :model="system.model"
+    :unconfigured="system.problem?.code === 'no_ready_model'"
     :ready="system.ready"
     @navigate="navigate"
-    ><div v-if="system.problem" class="notice error"
-      >{{ errorText(system.problem) }}。文件浏览和手动改名仍可使用。</div
+    ><template v-if="activePage === 'library' || activePage === 'plans'">
+      <div v-if="statusError" class="notice error" role="alert"
+        >自动命名状态读取失败。{{ statusError }}<button @click="loadSystem">重试</button></div
+      >
+      <div v-else-if="system.problem?.code === 'no_ready_model'" class="setup-note"
+        >自动命名尚未配置<RouterLink to="/settings/models">去配置</RouterLink></div
+      >
+      <div v-else-if="system.problem" class="notice error" role="alert"
+        >{{ errorText(system.problem) }}。浏览和手动改名仍可用。<button @click="loadSystem"
+          >重试</button
+        ></div
+      > </template
     ><RouterView v-slot="{ Component, route: page }"
       ><Transition name="page" mode="out-in" @before-leave="retirePage" @before-enter="restorePage"
         ><KeepAlive include="LibraryPage"
@@ -131,6 +150,25 @@
 </template>
 
 <style scoped>
+  .setup-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    font-size: var(--font-size-12);
+    color: var(--steel);
+    margin-bottom: var(--space-8);
+  }
+  .setup-note a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-hit-area);
+    color: var(--tone-green-ink);
+  }
+  @media (max-width: 600px) {
+    .setup-note a {
+      min-height: var(--control-touch-area);
+    }
+  }
   :global(.page-enter-active) {
     transition:
       opacity var(--motion-enter) linear,

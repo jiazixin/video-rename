@@ -2,7 +2,7 @@
   import { statusNames } from '../../app/labels';
   import { type Entry } from '../../app/contracts';
   import StatusBadge from '../../components/StatusBadge.vue';
-  const { entry } = defineProps<{ entry: Entry }>();
+  const { entry, overview } = defineProps<{ entry: Entry; overview?: boolean }>();
   function directoryStatus(e: Entry) {
     if (e.task_status) return statusNames[e.task_status] || e.task_status;
     const p = e.progress;
@@ -23,8 +23,12 @@
   <span class="directory-progress" title="包含子目录，按最近扫描的视频统计"
     ><StatusBadge :status="directoryTone(entry)">{{ directoryStatus(entry) }}</StatusBadge
     ><small v-if="entry.progress?.total" class="subtle"
-      >已处理 {{ entry.progress.processed }} / {{ entry.progress.total
-      }}{{ entry.progress.unknown ? ' · 已发现' : '' }}</small
+      ><template v-if="overview">含子目录 · </template
+      ><template v-if="entry.progress.unknown"
+        >已发现 {{ entry.progress.total }}，已处理 {{ entry.progress.processed }}</template
+      ><template v-else
+        >已处理 {{ entry.progress.processed }} / {{ entry.progress.total }}</template
+      ></small
     ><small v-if="entry.progress?.active" class="subtle"
       >{{ entry.progress.active }} 个处理中</small
     ></span

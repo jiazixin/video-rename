@@ -285,8 +285,10 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
   await page.getByRole('button', { name: '退出多选', exact: true }).click()
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(file).toHaveCSS('text-overflow', 'ellipsis')
-    expect(await file.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    const prefix = file.locator('.split-name > span:first-child')
+    await expect(prefix).toHaveCSS('text-overflow', 'ellipsis')
+    expect(await prefix.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    await expect(file.locator('.split-name > span:last-child')).toContainText('.mp4')
     await file.press('Enter')
     const editor = page.getByRole('textbox', { name: `编辑 ${name}`, exact: true })
     await expect(editor).toBeFocused()

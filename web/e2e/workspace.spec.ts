@@ -211,9 +211,9 @@ test('真实 FFmpeg 抽帧、测试模型、自动命名与再次跳过', async 
   expect(defaultResponse.ok()).toBeTruthy()
   await page.getByRole('button', { name: '自动命名测试', exact: true }).click()
   await expect(page.getByText('clip.mp4', { exact: true })).toBeVisible({ timeout: 10000 })
-  await page.getByRole('button', { name: '重命名当前目录', exact: true }).click()
+  await page.getByRole('button', { name: '自动命名整个目录', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '模型配置' })).toHaveText('默认视频命名')
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await page.getByRole('button', { name: '批次记录', exact: true }).click()
   await expect(page.getByRole('article').first().getByText('已完成', { exact: true })).toBeVisible({
     timeout: 65000
@@ -248,8 +248,8 @@ test('真实 FFmpeg 抽帧、测试模型、自动命名与再次跳过', async 
   await expect(page.getByText('山间晨雾与日出.mp4', { exact: true })).toBeVisible({
     timeout: 10000
   })
-  await page.getByRole('button', { name: '重命名当前目录', exact: true }).click()
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '自动命名整个目录', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await page.getByRole('button', { name: '批次记录', exact: true }).click()
   await expect(page.getByRole('article').first()).toContainText('已完成', { timeout: 10000 })
   await expect(
@@ -263,9 +263,9 @@ test('真实 FFmpeg 抽帧、测试模型、自动命名与再次跳过', async 
   await page.getByRole('button', { name: '还原 山间晨雾与日出.mp4', exact: true }).click()
   await page.getByRole('button', { name: '确认还原', exact: true }).click()
   await expect(page.getByRole('button', { name: '自动命名 clip.mp4', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: '重命名当前目录', exact: true }).click()
+  await page.getByRole('button', { name: '自动命名整个目录', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '模型配置' })).toHaveText('默认视频命名')
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await page.getByRole('button', { name: '批次记录', exact: true }).click()
   await expect(page.getByRole('article').first().getByText('已完成', { exact: true })).toBeVisible({
     timeout: 65000
@@ -341,8 +341,8 @@ test('取消运行必须确认，继续运行和关闭均不提交取消', async
   await login(page)
   await page.getByRole('button', { name: '取消测试', exact: true }).click()
   await expect(page.getByText('pending.mp4', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '重命名当前目录', exact: true }).click()
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '自动命名整个目录', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await page.getByRole('button', { name: '批次记录', exact: true }).click()
   let cancellations = 0
   page.on('request', (request) => {
@@ -503,8 +503,8 @@ test('多选命名入队后不等待慢速状态查询', async ({ page }) => {
     await route.continue()
   })
   try {
-    await page.getByRole('button', { name: '命名', exact: true }).click()
-    await page.getByRole('button', { name: '重命名', exact: true }).click()
+    await page.getByRole('button', { name: '自动命名所选项', exact: true }).click()
+    await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
     await queryStarted
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(
@@ -577,7 +577,7 @@ for (const count of [1, 2])
       for (let i = 1; i <= count; i++)
         await page.getByLabel(`选择 片段_000${i}.mp4`, { exact: true }).check()
       await started
-      await page.getByRole('button', { name: '命名', exact: true }).click()
+      await page.getByRole('button', { name: '自动命名所选项', exact: true }).click()
       const refreshed = page.waitForResponse((r) =>
         r.url().includes(`/api/directories/${directory}/entries?`)
       )
@@ -588,7 +588,7 @@ for (const count of [1, 2])
       await expect(bodyRows(page).first()).toContainText('片段_0001.mp4')
       await expect(bodyRows(page).getByRole('checkbox', { checked: true })).toHaveCount(count)
       const updated = page.waitForResponse((r) => r.url().includes('/api/entries/status?'))
-      await page.getByRole('button', { name: '重命名', exact: true }).click()
+      await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
       await updated
       await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
         `已选 ${count} 项`
@@ -624,8 +624,8 @@ test('弹窗锁滚动、多选反选、批量还原和视频播放', async ({ pa
       await route.fulfill({ json: { id: 999 } })
     } else await route.continue()
   })
-  await page.getByRole('button', { name: '命名', exact: true }).click()
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '自动命名所选项', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await expect(
     page.getByRole('status').filter({ hasText: '重命名批次 #999 已加入队列' })
   ).toBeVisible()
@@ -1262,7 +1262,9 @@ test('清除已选和全部历史不影响还原', async ({ page }) => {
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await expect(page.getByRole('group', { name: '失败诊断' }).first()).toBeVisible()
   await page.getByRole('button', { name: '清除记录', exact: true }).click()
-  await page.getByRole('button', { name: '确认清除', exact: true }).click()
+  await expect(page.getByRole('button', { name: '确认清除', exact: true })).toBeDisabled()
+  await page.getByRole('radio', { name: /当前分类的全部/ }).check()
+  await page.getByRole('button', { name: /清除全部失败记录（\d+ 条）/ }).click()
   await expect(page.getByRole('heading', { name: '没有失败记录', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
   await page.getByRole('button', { name: '还原 清除保留测试.mp4', exact: true }).click()
@@ -1416,7 +1418,7 @@ test('自动命名原位更新且不重载目录列表', async ({ page }) => {
     })
   })
   await page.getByRole('button', { name: '自动命名 片段_0000.mp4', exact: true }).click()
-  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  await page.getByRole('button', { name: '开始自动命名', exact: true }).click()
   await expect(bodyRows(page).first()).toContainText('最后排序的新名称.mp4', {
     timeout: 10000
   })
@@ -1483,6 +1485,10 @@ test('计划与批次独立、来源筛选及目录选择处理状态', async ({
   await expect(batches).toContainText('#801')
   await expect(batches).toContainText('#802')
   await page.setViewportSize({ width: 390, height: 844 })
+  const moreFilters = page.getByRole('button', { name: '更多筛选 （1）', exact: true })
+  await expect(moreFilters).toHaveAttribute('aria-expanded', 'false')
+  await moreFilters.click()
+  await expect(source).toHaveText('计划触发')
   await source.click()
   await page.getByRole('option', { name: '手动运行', exact: true }).click()
   await expect(batches).toContainText('#803')
@@ -2123,7 +2129,7 @@ test('目录内容在进入索引后显示直接子项数量', async ({ page }) 
   await page.getByRole('button', { name: '音频编号测试', exact: true }).click()
   await expect(page.getByRole('list', { name: /^当前目录内容/ }).getByRole('listitem')).toHaveText([
     '子目录0',
-    '视频1',
+    '本层视频1',
     '图片1',
     '音频3'
   ])
@@ -2136,7 +2142,7 @@ test('目录内容在进入索引后显示直接子项数量', async ({ page }) 
   await expect(bodyRows(page)).toHaveCount(1)
   await expect(page.getByRole('list', { name: /^当前目录内容/ }).getByRole('listitem')).toHaveText([
     '子目录0',
-    '视频1',
+    '本层视频1',
     '图片1',
     '音频3'
   ])
@@ -2163,13 +2169,14 @@ test('目录内容在进入索引后显示直接子项数量', async ({ page }) 
   ).toBeLessThan(80)
   await expect(page.getByRole('group', { name: '当前目录操作' }).getByRole('button')).toHaveText([
     '抽帧',
-    '重命名',
+    '自动命名整个目录',
     '编号',
     '标记',
     '取消标记'
   ])
   await page.screenshot({ path: 'test-results/library-contents.png', animations: 'disabled' })
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '目录操作', exact: true }).click()
   const heading = await page.getByRole('group', { name: '当前目录操作' }).boundingBox()
   expect(defined(heading).x + defined(heading).width).toBeLessThanOrEqual(390)
   await page.screenshot({
@@ -2443,12 +2450,12 @@ for (const task of ['rename', 'extract'])
       await route.fulfill({ json: { id: 987654 } })
     })
     await toolbar
-      .getByRole('button', { name: task === 'rename' ? '命名' : '抽帧', exact: true })
+      .getByRole('button', { name: task === 'rename' ? '自动命名所选项' : '抽帧', exact: true })
       .click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('230 个条目，创建一个批次')
     await dialog
-      .getByRole('button', { name: task === 'rename' ? '重命名' : '抽帧', exact: true })
+      .getByRole('button', { name: task === 'rename' ? '开始自动命名' : '抽帧', exact: true })
       .click()
     await expect(dialog).toHaveCount(0)
     expect(requests).toHaveLength(1)

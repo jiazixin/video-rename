@@ -306,8 +306,21 @@
       settingDefault.value = false;
     }
   }
+  const confirmDiscard = ref(false);
   function close() {
     if (saving.value) return;
+    if (
+      apiKey.value ||
+      clearKey.value ||
+      JSON.stringify(form) !== JSON.stringify(initial(selected.value))
+    ) {
+      confirmDiscard.value = true;
+      return;
+    }
+    discard();
+  }
+  function discard() {
+    confirmDiscard.value = false;
     detectController?.abort();
     probeController?.abort();
     editing.value = false;
@@ -745,6 +758,19 @@
         ></ModalDialog
       ></ModalTransition
     >
+    <ModalTransition
+      ><ModalDialog
+        v-if="confirmDiscard"
+        title="放弃模型配置修改？"
+        @close="confirmDiscard = false"
+      >
+        <p>尚未保存的配置和本次输入的密钥将丢失。</p>
+        <div class="modal-actions">
+          <button @click="confirmDiscard = false">继续编辑</button>
+          <button class="cancel-run" @click="discard">放弃修改</button>
+        </div>
+      </ModalDialog>
+    </ModalTransition>
     <ModalTransition
       ><ModalDialog
         v-if="deleteTarget"

@@ -14,7 +14,7 @@
   const previous = document.activeElement as HTMLElement | null;
   function keys(e: KeyboardEvent) {
     const topDialog = Array.from(
-      document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+      document.querySelectorAll('.modal-backdrop:not([inert]) > [role="dialog"][aria-modal="true"]')
     ).at(-1);
     if (topDialog !== panel.value) return;
     if (e.key === 'Escape') {

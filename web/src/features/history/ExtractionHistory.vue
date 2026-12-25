@@ -2,6 +2,9 @@
   import { useRouteState, queryText, queryChoice, queryInteger } from '../../app/use-route-state';
 
   import './history.css';
+  import ClearRecordsDialog from './ClearRecordsDialog.vue';
+  import { formatTime } from '../../lib/format/date';
+
   import { errorText } from '../../app/errors';
   import PageNavigation from '../../components/PageNavigation.vue';
   import { useToast } from '../../app/use-toast';
@@ -100,9 +103,10 @@
   watch(selected, (value) => {
     selectedID.value = value?.id ?? 0;
   });
-  const clearOpen = ref(false),
-    clearing = ref(false),
-    clearError = ref('');
+  const clearOpen = ref(false);
+  const lastRead = ref('');
+  const lastQuery = ref('');
+
   let seq = 0,
     detailSeq = 0,
     controller: AbortController | undefined,
@@ -130,7 +134,6 @@
     controller?.abort();
     controller = new AbortController();
     busy.value = true;
-    error.value = '';
     try {
       const params = new URLSearchParams({
         limit: String(limit.value),
@@ -141,11 +144,16 @@
         to: to.value ? new Date(to.value + 'T23:59:59.999').toISOString() : ''
       });
       if (run.value) params.set('run', run.value);
+      if (lastQuery.value !== params.toString()) lastRead.value = '';
       const [data, ids] = await Promise.all([
         api<Report>(`/extractions?${params}`, { signal: controller.signal }),
         apiItems<number>('/logs/batches?category=extraction', { signal: controller.signal })
       ]);
       if (n === seq) {
+        lastRead.value = formatTime(new Date());
+        lastQuery.value = params.toString();
+
+        error.value = '';
         report.value = data;
         const selectedRow = data[category.value].items.find((row) => row.id === selectedID.value);
         if (selectedRow && selected.value?.id !== selectedRow.id) void inspect(selectedRow);
@@ -171,6 +179,9 @@
     void load();
   }
   function search() {
+    controller?.abort();
+    seq++;
+    busy.value = true;
     clearTimeout(debounce);
     debounce = setTimeout(reset, 250);
   }
@@ -208,30 +219,14 @@
       copying.value = false;
     }
   }
-  function openClear() {
-    clearError.value = '';
-    clearOpen.value = true;
-  }
-  async function clear() {
-    clearing.value = true;
-    clearError.value = '';
-    try {
-      const result = await api<{ deleted: number }>('/extractions/clear', {
-        method: 'POST',
-        feedback: 'inline',
-        body: { all: true }
-      });
-      toast.show(`已清除 ${result.deleted} 条抽帧记录`);
-      clearOpen.value = false;
-      reset();
-    } catch (e) {
-      clearError.value = errorText(e);
-    } finally {
-      clearing.value = false;
-    }
+  function cleared(count: number) {
+    clearOpen.value = false;
+    lastRead.value = '';
+    toast.show(`已清除 ${count} 条抽帧记录`);
+    reset();
   }
   const timer = setInterval(() => {
-    if (!busy.value && document.visibilityState === 'visible') void load();
+    if (!clearOpen.value && !busy.value && document.visibilityState === 'visible') void load();
   }, 3000);
   onMounted(load);
   onUnmounted(() => {
@@ -250,8 +245,8 @@
         ><h1>抽帧记录<span class="title-dot">.</span></h1
         ><p>查看视频抽帧结果、缓存复用情况与失败原因。</p></div
       ><div class="history-heading-actions"
-        ><button @click="openClear"><Trash2 :size="16" />清除记录</button
-        ><button :disabled="busy" @click="reset"
+        ><button @click="clearOpen = true"><Trash2 :size="16" />清除全部抽帧记录</button
+        ><button :disabled="busy" @click="load"
           ><RefreshCw :size="16" :class="{ spin: busy }" />刷新</button
         ></div
       ></div
@@ -271,7 +266,8 @@
     >
     <div class="extraction-history">
       <div v-if="error" role="alert" class="notice error"
-        >{{ error }}<button @click="load">重试</button></div
+        >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
+        ><button @click="load">重试</button></div
       >
       <div class="panel filterbar extraction-filters">
         <div class="search-input"
@@ -282,23 +278,25 @@
             @input="search"
         /></div>
         <SelectField v-model="run" label="抽帧批次" :options="batchOptions" @change="reset" />
-        <DateField v-model="from" label="起始日期" :max="to" @change="reset" /><span class="subtle"
-          >至</span
-        ><DateField v-model="to" label="结束日期" :min="from" @change="reset" />
-        <div class="filter-spacer" /><span class="subtle"
+        <div class="record-dates">
+          <DateField v-model="from" label="起始日期" :max="to" @change="reset" />
+          <span class="subtle">至</span>
+          <DateField v-model="to" label="结束日期" :min="from" @change="reset" />
+        </div>
+        <div class="filter-spacer" /><span v-if="lastRead" class="subtle"
           >共 {{ report[category].total }} 项 · {{ report[category].items.length }} 项 /
           当前页</span
         >
       </div>
       <p class="help extraction-hint"
         >手动抽帧与重命名过程中的自动抽帧统一记录；有效缓存复用会单独标注。<span
-          v-if="report.running"
+          v-if="report.running && lastRead"
           role="status"
           >当前 {{ report.running }} 项正在抽帧，完成后自动更新。</span
         ></p
       >
       <section
-        v-for="group in groups.filter((g) => g.id === category)"
+        v-for="group in groups.filter((g) => g.id === category && (lastRead || !error))"
         :key="group.id"
         class="panel extraction-group"
         :aria-label="group.label"
@@ -313,7 +311,7 @@
               ></thead
             >
             <tbody
-              ><tr v-for="row in report[group.id].items" :key="row.id">
+              ><tr v-for="row in lastRead ? report[group.id].items : []" :key="row.id">
                 <td
                   v-for="(stamp, index) in [row.started, row.finished]"
                   :key="index"
@@ -344,11 +342,13 @@
                 >
               </tr></tbody
             > </table
-          ><div v-if="!report[group.id].items.length" class="empty compact">{{
-            busy ? '正在读取抽帧记录…' : `暂无${group.label}记录`
-          }}</div></div
+          ><div
+            v-if="!error && (!lastRead || !report[group.id].items.length)"
+            class="empty compact"
+            >{{ busy && !lastRead ? '正在读取抽帧记录…' : `暂无${group.label}记录` }}</div
+          ></div
         >
-        <div class="pagination"
+        <div v-if="lastRead" class="pagination"
           ><span class="subtle">按时间从新到旧</span
           ><SelectField
             v-model="limit"
@@ -407,18 +407,12 @@
       </ModalDialog></ModalTransition
     >
     <ModalTransition
-      ><ModalDialog v-if="clearOpen" title="清除抽帧记录" @close="!clearing && (clearOpen = false)"
-        ><p>清除全部已结束的抽帧成功和失败记录（含其他页）。</p
-        ><p class="help">正在抽帧的记录保留。清除日志后，已有截图缓存仍可使用。</p
-        ><div v-if="clearError" class="notice error" role="alert">{{ clearError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="clearing" @click="clearOpen = false">取消</button
-          ><button class="cancel-run" :disabled="clearing" @click="clear">{{
-            clearing ? '正在清除…' : '确认清除'
-          }}</button></div
-        ></ModalDialog
-      ></ModalTransition
-    >
+      ><ClearRecordsDialog
+        v-if="clearOpen"
+        category="extraction"
+        @close="clearOpen = false"
+        @cleared="cleared"
+    /></ModalTransition>
   </section>
 </template>
 

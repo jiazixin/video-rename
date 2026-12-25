@@ -17,6 +17,17 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
   function setInlineInput(el: unknown) {
     inlineInput.value = el instanceof HTMLInputElement ? el : undefined
   }
+  function finishInlineRename() {
+    if (inlineSaving.value) return
+    const id = inlineEntry.value?.id
+    cancelInlineRename()
+    void nextTick(() => {
+      if (id)
+        document
+          .querySelector<HTMLElement>(`[data-entry-id="${id}"] .inline-rename-trigger`)
+          ?.focus({ preventScroll: true })
+    })
+  }
   function cancelInlineRename() {
     if (inlineSaving.value) return
     inlineEntry.value = undefined
@@ -63,7 +74,7 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     }
     const name = inlineName.value + (inlineFullName.value ? '' : inlineExtension.value)
     if (name === e.name) {
-      cancelInlineRename()
+      finishInlineRename()
       return
     }
     inlineSaving.value = true
@@ -79,14 +90,15 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
         }
       })
       await options.onSaved()
-      inlineEntry.value = undefined
     } catch (err) {
       inlineError.value = errorText(err)
-      await nextTick()
-      inlineInput.value?.focus()
     } finally {
       inlineSaving.value = false
     }
+    if (inlineError.value) {
+      await nextTick()
+      inlineInput.value?.focus()
+    } else finishInlineRename()
   }
 
   return {
@@ -97,6 +109,7 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineSaving,
     inlineError,
     setInlineInput,
+    finishInlineRename,
     cancelInlineRename,
     beginInlineRename,
     editInlineExtension,

@@ -649,3 +649,26 @@
     flex-basis: 100%;
   }
 }
+
+.batch-filters .more-filters {
+  display: none;
+}
+.run-timeline .empty a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-touch-area);
+  color: var(--tone-green-ink);
+}
+@media (max-width: 700px) {
+  .batch-filters .more-filters {
+    display: inline-flex;
+    min-height: var(--control-touch-area);
+  }
+  .batch-filters:not(.show-extra) .extra-filter,
+  .batch-filter-help:not(.show-extra) {
+    display: none;
+  }
+  .batch-filters:not(.show-extra) {
+    margin-bottom: var(--space-16);
+  }
+}

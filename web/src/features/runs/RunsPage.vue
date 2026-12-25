@@ -114,29 +114,39 @@
     },
     {
       onRestore: () => {
-        void load();
+        resetResults();
       }
     }
   );
   const loading = ref(false);
+  const lastRead = ref('');
+  const moreFilters = ref(false);
+  const extraCount = computed(
+    () =>
+      [task.value, profile.value, duration.value, category.value !== 'all'].filter(Boolean).length
+  );
+
   let loadSequence = 0;
   function changePage(page: number) {
     void load(page);
   }
   function changeSize() {
     currentPage.value.page = 1;
+    resetResults();
+  }
+  function resetResults() {
+    runs.value = [];
+    lastRead.value = '';
+    error.value = '';
     void load();
   }
   watch(category, () => {
-    if (routeState.isRestoring.value) return;
-    runs.value = [];
-    void load();
+    if (!routeState.isRestoring.value) resetResults();
   });
   watch([task, status, profile, duration, period, from, to], () => {
     if (routeState.isRestoring.value) return;
     for (const value of Object.values(pagination.value)) value.page = 1;
-    runs.value = [];
-    void load();
+    resetResults();
   });
   const { ready, view } = defineProps<{ ready: boolean; view: string }>();
   const runs = ref<Run[]>([]),
@@ -258,6 +268,7 @@
         const p = await apiItems<Plan>('/schedules', { signal: controller.signal });
         if (alive && sequence === loadSequence) {
           plans.value = p;
+          lastRead.value = formatTime(new Date());
           error.value = '';
         }
         return;
@@ -268,6 +279,7 @@
       );
       if (!alive || sequence !== loadSequence) return;
       runs.value = r.items;
+      lastRead.value = formatTime(new Date());
       profiles.value = r.profiles || [];
       pagination.value[selected] = {
         page: Math.floor(r.offset / r.limit) + 1,
@@ -428,10 +440,10 @@
     return (r.token_estimated_records ? '≈' : '') + formatCompact(r.token_count);
   }
   const emptyText = computed(() => {
-    if (loading.value) return '正在加载批次记录…';
+    if (loading.value && !lastRead.value) return '正在加载批次记录…';
     return hasFilters.value
       ? '没有符合筛选条件的批次'
-      : '暂无批次记录，请到计划管理创建手动计划或自动计划。';
+      : '暂无批次记录。可以创建手动计划或自动计划。';
   });
   const restoreLabel = computed(() => {
     if (restoring.value) return '正在还原…';
@@ -458,14 +470,8 @@
         ></div
       ></div
     ><div v-if="error" role="alert" class="notice error"
-      >{{ error
-      }}<button
-        @click="
-          error = '';
-          void load();
-        "
-        >重试</button
-      ></div
+      >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
+      ><button :disabled="loading" @click="load()">重试</button></div
     ><template v-if="view === 'plans'">
       <section class="run-section manual-plan-section" aria-label="手动计划"
         ><div class="plan-section-heading"
@@ -483,7 +489,7 @@
             ><h2><CalendarDays :size="19" />自动计划</h2
             ><p>按小时、日、周或 Cron 定时执行命名或抽帧任务。</p></div
           ><button class="primary" @click="plan()"><Plus :size="17" />新建自动计划</button></div
-        ><div v-if="!plans.length" class="panel empty plans-empty"
+        ><div v-if="!plans.length && !error" class="panel empty plans-empty"
           ><CalendarDays :size="31" /><h3>{{ loading ? '正在加载计划…' : '暂无自动计划' }}</h3
           ><p>新建自动计划，按设定时间自动运行。</p></div
         ><div v-else class="plan-grid"
@@ -526,7 +532,7 @@
                 ><Trash2 :size="15" /></button></footer></article></div></section
     ></template>
     <section v-else class="run-section" aria-label="批次列表">
-      <div class="batch-filters">
+      <div class="batch-filters" :class="{ 'show-extra': moreFilters }">
         <label
           >时间范围<SelectField
             v-model="period"
@@ -540,7 +546,7 @@
               { value: 'custom', label: '自定义时间' }
             ]"
         /></label>
-        <label
+        <label class="extra-filter"
           >模型配置<SelectField
             v-model="profile"
             label="模型配置筛选"
@@ -556,7 +562,7 @@
             label="批次状态"
             :options="[{ value: '', label: '全部状态' }, ...statusOptions]"
         /></label>
-        <label
+        <label class="extra-filter"
           >批次耗时<SelectField
             v-model="duration"
             label="批次耗时"
@@ -569,7 +575,7 @@
               { value: 'over60', label: '1 小时及以上' }
             ]"
         /></label>
-        <label
+        <label class="extra-filter"
           >运行来源<SelectField
             v-model="category"
             label="运行来源"
@@ -578,7 +584,7 @@
               { value: 'manual', label: '手动运行' },
               { value: 'automatic', label: '计划触发' }
             ]" /></label
-        ><label
+        ><label class="extra-filter"
           >任务类型<SelectField
             v-model="task"
             label="任务类型"
@@ -593,13 +599,20 @@
             >开始时间<input v-model="from" type="datetime-local" aria-label="开始时间" /></label
           ><label>结束时间<input v-model="to" type="datetime-local" aria-label="结束时间" /></label
         ></template>
+        <button
+          class="more-filters"
+          :aria-expanded="moreFilters"
+          @click="moreFilters = !moreFilters"
+          >{{ moreFilters ? '收起筛选' : '更多筛选'
+          }}<span v-if="extraCount">（{{ extraCount }}）</span></button
+        >
         <button v-if="hasFilters" class="reset-batch-filters" @click="resetFilters"
           >重置筛选</button
         > </div
-      ><p class="help batch-filter-help"
+      ><p class="help batch-filter-help" :class="{ 'show-extra': moreFilters }"
         >时间按实际开始时间（未开始时按提交时间）；耗时不含排队等待，含暂停时间，进行中批次按已运行时长筛选。</p
       >
-      <div class="panel run-timeline"
+      <div v-if="!error || runs.length" class="panel run-timeline"
         ><template v-for="day in runDays" :key="day.key"
           ><h4 class="run-day-label"
             ><CalendarDays :size="13" aria-hidden="true" />{{ day.label }}</h4
@@ -714,9 +727,12 @@
                     @click="inspect(r)"
                     ><Info :size="16" /></button></div
               ></div> </div></article></template
-        ><div v-if="!runs.length" class="empty compact">{{ emptyText }}</div></div
+        ><div v-if="!runs.length" class="empty compact"
+          ><span>{{ emptyText }}</span
+          ><RouterLink v-if="lastRead && !hasFilters" to="/plans">前往计划管理</RouterLink></div
+        ></div
       >
-      <div class="pagination" aria-label="批次记录分页"
+      <div v-if="lastRead" class="pagination" aria-label="批次记录分页"
         ><span class="subtle" role="status"
           >共 {{ currentPage.total }} 个批次 · 第 {{ currentPage.page }} / {{ pageCount }} 页 ·
           当前页 {{ runs.length }} 条</span

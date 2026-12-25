@@ -11,7 +11,7 @@ test('顶部编号不依赖视图，递归索引并按文件夹编号，刷新�
   const actions = page.getByRole('group', { name: '当前目录操作' })
   await expect(actions.getByRole('button')).toHaveText([
     '抽帧',
-    '重命名',
+    '自动命名整个目录',
     '编号',
     '标记',
     '取消标记'

@@ -35,10 +35,10 @@
         ><Images :size="16" />抽帧</button
       ><button
         class="library-action action-name"
-        aria-label="重命名当前目录"
+        aria-label="自动命名整个目录"
         :disabled="!ready || unavailable"
         @click="emit('rename')"
-        ><Sparkles :size="16" />重命名</button
+        ><Sparkles :size="16" />自动命名整个目录</button
       ><DirectoryNumbering
         :directory="directory"
         :disabled="busy || unavailable"

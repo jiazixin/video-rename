@@ -33,10 +33,10 @@ export function useBatchActions(options: BatchOptions) {
   const batchAction = ref<BatchAction | ''>(''),
     batchError = ref(''),
     batchProgress = ref('')
-  const batchCount = computed(() => {
-    if (batchAction.value === 'extract') return extractEntries.value.length
-    if (batchAction.value === 'auto') return autoEntries.value.length
-    return restoreEntries.value.length
+  const batchEntries = computed(() => {
+    if (batchAction.value === 'extract') return extractEntries.value
+    if (batchAction.value === 'auto') return autoEntries.value
+    return restoreEntries.value
   })
   function startBatch(action: BatchAction) {
     if (saving.value) return
@@ -81,9 +81,7 @@ export function useBatchActions(options: BatchOptions) {
     try {
       if (batchAction.value === 'auto' || batchAction.value === 'extract') {
         const extracting = batchAction.value === 'extract'
-        await options.queueRun(extracting ? 'extract' : 'rename', [
-          ...(extracting ? extractEntries.value : autoEntries.value)
-        ])
+        await options.queueRun(extracting ? 'extract' : 'rename', [...batchEntries.value])
         batchAction.value = ''
       } else {
         await restoreSelection()
@@ -95,5 +93,5 @@ export function useBatchActions(options: BatchOptions) {
       saving.value = false
     }
   }
-  return { batchAction, batchError, batchProgress, batchCount, startBatch, submitBatch }
+  return { batchAction, batchError, batchProgress, batchEntries, startBatch, submitBatch }
 }

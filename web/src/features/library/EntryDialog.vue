@@ -36,7 +36,7 @@
   const emit = defineEmits<{ close: []; submit: []; loadMore: [] }>();
   const titles: Record<string, string> = {
     extract: '目录抽帧',
-    rename: '重命名',
+    rename: '手动改名',
     restore: '还原名称',
     history: '命名历史'
   };
@@ -50,7 +50,7 @@
   };
   const submitLabel = computed(() => {
     if (saving) return '正在提交…';
-    return submitLabels[mode] ?? '重命名';
+    return submitLabels[mode] ?? '开始自动命名';
   });
   const restoreName = computed(
     () => history.find((x) => x.id === entry.restore_id)?.old_name || '正在读取…'
@@ -98,9 +98,12 @@
         /><p>{{
           mode === 'extract'
             ? '为当前目录内的视频预先生成截图，之后重命名可直接复用缓存。'
-            : '后台将抽取视频画面，由指定模型生成名称并自动修改。'
+            : '将按所选模型自动命名视频。'
         }}</p
-        ><label v-if="entry.kind === 'directory'" class="check-label"
+        ><p v-if="mode === 'auto' && entry.kind === 'directory'"
+          >处理整个目录中的视频，覆盖全部分页，不受搜索、筛选或勾选限制。</p
+        >
+        <label v-if="entry.kind === 'directory'" class="check-label"
           ><input v-model="recursive" name="recursive" type="checkbox" role="switch" /><span
             >包含子目录</span
           ></label

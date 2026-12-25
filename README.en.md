@@ -122,8 +122,9 @@ To cross-compile, keep the same Web build and set the target for `go build`: `GO
 
 1. Open **文件目录** (media library). Opening a directory starts indexing it; the complete listing appears after a refresh.
 2. Check your selection before renaming or numbering. Numbering includes a preview. Renaming never overwrites an existing target; eligible renames can be undone from history.
-3. For automatic naming, create a prompt under **系统设置 → Prompt配置**, then configure the endpoint, model, and API key under **模型配置**. Try a small sample to check quality and cost first.
-4. Select videos or directories and start extraction or naming. **批次记录** shows progress with pause/cancel controls, and its details can filter files that are processing, done, skipped, or finally failed; processing files show a stage timeline with old and new names. **运行记录** shows rename history and failure diagnostics.
+3. For automatic naming, create a prompt under **系统设置 → Prompt配置**, then configure the endpoint, model, and API key under **模型配置**. Before submitting, check which hosts may receive frames and prompts, including the fallback service for retries. Try a small sample to check quality and cost first.
+4. Select videos or directories and start extraction or naming. **自动命名整个目录** processes the directory regardless of filters or selections. **自动命名所选项** includes selections on other pages and those hidden by filters. Use **查看已选** to review them.
+5. **批次记录** shows progress and lets you pause or cancel a batch. Filter the details by processing, completed, skipped, or failed files. Files in progress show a timeline with old and new names. **运行记录** shows rename history and failure diagnostics.
 
 | Feature | Behavior |
 | --- | --- |

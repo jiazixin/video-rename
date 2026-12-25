@@ -9,6 +9,9 @@
   } from '../../app/use-route-state';
 
   import './history.css';
+  import ClearRecordsDialog from './ClearRecordsDialog.vue';
+  import { formatTime } from '../../lib/format/date';
+
   import { formatCompact } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
   import PageNavigation from '../../components/PageNavigation.vue';
@@ -79,10 +82,10 @@
     ...batches.value.map((id) => ({ value: String(id), label: `批次 #${id}` }))
   ]);
   const chosen = ref(new Set<number>()),
-    clearOpen = ref(false),
-    clearAll = ref(false),
-    clearing = ref(false),
-    clearError = ref('');
+    clearScope = ref<{ category: string; ids: number[] }>();
+  const lastRead = ref('');
+  const lastQuery = ref('');
+
   const selectedID = ref(0);
   const routeState = useRouteState(
     {
@@ -108,6 +111,7 @@
     },
     {
       onRestore: () => {
+        clearScope.value = undefined;
         void load(true);
       }
     }
@@ -151,33 +155,12 @@
     multi.value = !multi.value;
     clearSelection();
   }
-  function openClear() {
-    clearAll.value = !chosen.value.size;
-    clearError.value = '';
-    clearOpen.value = true;
-  }
-  async function clearHistory() {
-    if (clearing.value) return;
-    clearing.value = true;
-    clearError.value = '';
-    try {
-      const result = await api<{ deleted: number }>('/logs/clear', {
-        method: 'POST',
-        feedback: 'inline',
-        body: {
-          category: category.value,
-          all: clearAll.value,
-          ids: clearAll.value ? [] : [...chosen.value]
-        }
-      });
-      toast.show(`已清除 ${result.deleted} 条记录`);
-      clearOpen.value = false;
-      reset();
-    } catch (e) {
-      clearError.value = errorText(e);
-    } finally {
-      clearing.value = false;
-    }
+  function cleared(count: number) {
+    clearScope.value = undefined;
+    lastRead.value = '';
+    rows.value = [];
+    toast.show(`已清除 ${count} 条记录`);
+    reset();
   }
   let seq = 0,
     debounce: ReturnType<typeof setTimeout> | undefined;
@@ -190,7 +173,7 @@
     if (!preserve) clearSelection();
     const n = ++seq;
     busy.value = true;
-    if (!preserve) error.value = '';
+
     try {
       const params = new URLSearchParams({
         limit: String(limit.value),
@@ -203,11 +186,18 @@
         to: to.value ? new Date(to.value + 'T23:59:59.999').toISOString() : ''
       });
       if (run.value) params.set('run', run.value);
+      if (lastQuery.value !== params.toString()) {
+        lastRead.value = '';
+        rows.value = [];
+      }
       const [data, available] = await Promise.all([
         api<LogPage>(`/logs?${params}`, { signal: controller.signal }),
         apiItems<number>('/logs/batches', { signal: controller.signal })
       ]);
       if (n === seq) {
+        lastRead.value = formatTime(new Date());
+        lastQuery.value = params.toString();
+
         error.value = '';
         rows.value = data.items;
         selected.value = rows.value.find((row) => row.id === selectedID.value);
@@ -278,6 +268,7 @@
   }
   function search() {
     loadController?.abort();
+    busy.value = true;
     seq++;
     clearTimeout(debounce);
     debounce = setTimeout(reset, 250);
@@ -381,7 +372,7 @@
   let polling = false;
   const timer = setInterval(() => void pollOnce(), 3000);
   async function pollOnce() {
-    if (polling || busy.value) return;
+    if (polling || busy.value || !!clearScope.value) return;
     polling = true;
     try {
       const hadRetries = retryRuns.value.length > 0;
@@ -426,9 +417,20 @@
     if (!row.tokens) return '—';
     return (row.token_estimated ? '≈' : '') + formatCompact(row.tokens);
   }
+  const filtered = computed(
+    () => q.value || action.value || source.value || run.value || from.value || to.value
+  );
+  const emptyTitle = computed(() => {
+    if (filtered.value) return '没有符合条件的记录';
+    return category.value === 'success' ? '还没有成功记录' : '没有失败记录';
+  });
+  function resetFilters() {
+    clearTimeout(debounce);
+    q.value = action.value = source.value = run.value = from.value = to.value = '';
+    reset();
+  }
   const emptyHint = computed(() => {
-    if (q.value || action.value || source.value || run.value || from.value || to.value)
-      return '可以调整筛选条件后再试。';
+    if (filtered.value) return '可以调整筛选条件后再试。';
     return category.value === 'success'
       ? '完成一次命名后，就能在这里查看。'
       : '后续运行中的问题会单独记录在这里。';
@@ -443,7 +445,7 @@
       ><div class="history-heading-actions" role="group" aria-label="记录操作"
         ><button
           v-if="category === 'success'"
-          :disabled="busy || retrying || clearing || !retryable.length"
+          :disabled="busy || retrying || !!clearScope || !retryable.length"
           title="使用所选模型重新命名选中的自动命名成功记录"
           @click="openRetry()"
           ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
@@ -451,14 +453,15 @@
           }}</button
         ><button
           v-if="category === 'failure'"
-          :disabled="retrying || clearing"
+          :disabled="retrying || !!clearScope"
           title="重试所有失败记录中的自动命名失败，不受分页、筛选或勾选限制"
           @click="openRetry(true)"
           ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
             retrying ? '正在提交…' : '重试'
           }}</button
-        ><button @click="openClear"><Trash2 :size="16" />清除记录</button
-        ><button :disabled="busy" @click="reset"
+        ><button @click="clearScope = { category, ids: [...chosen] }"
+          ><Trash2 :size="16" />清除记录</button
+        ><button :disabled="busy" @click="load(true)"
           ><RefreshCw :size="16" :class="{ spin: busy }" />刷新</button
         ></div
       ></div
@@ -477,7 +480,8 @@
       ></div
     >
     <div v-if="error" role="alert" class="notice error"
-      >{{ error }}<button @click="load()">重试</button></div
+      >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
+      ><button @click="load(true)">重试</button></div
     ><div class="panel"
       ><div class="filterbar log-filters"
         ><button :aria-pressed="multi" @click="toggleMulti">{{
@@ -507,17 +511,15 @@
             { value: 'unknown', label: '来源未记录' }
           ]"
           @change="reset"
-        /><SelectField
-          v-model="run"
-          label="批次"
-          :options="batchOptions"
-          @change="reset"
-        /><DateField v-model="from" label="起始日期" :max="to" @change="reset" /><span
-          class="subtle"
-          >至</span
-        ><DateField v-model="to" label="结束日期" :min="from" @change="reset" /><div
-          class="filter-spacer"
-        /><span class="subtle">共 {{ total }} 项 · {{ rows.length }} 项 / 当前页</span></div
+        /><SelectField v-model="run" label="批次" :options="batchOptions" @change="reset" /><div
+          class="record-dates"
+        >
+          <DateField v-model="from" label="起始日期" :max="to" @change="reset" />
+          <span class="subtle">至</span>
+          <DateField v-model="to" label="结束日期" :min="from" @change="reset" /> </div
+        ><div class="filter-spacer" /><span v-if="lastRead" class="subtle"
+          >共 {{ total }} 项 · {{ rows.length }} 项 / 当前页</span
+        ></div
       >
       <div v-if="multi" class="batch-toolbar" role="group" aria-label="批量操作"
         ><strong>已选 {{ chosen.size }} 项</strong
@@ -530,7 +532,7 @@
           }}</button
         ><span class="subtle">{{ retryHint }}</span></div
       >
-      <div class="table-scroll history-table-scroll"
+      <div v-if="lastRead || !error" class="table-scroll history-table-scroll"
         ><table class="history-table" :class="[category, { multi }]"
           ><thead
             ><tr
@@ -628,14 +630,13 @@
         ></table>
         <div v-if="busy && !rows.length" class="empty" role="status"
           ><ScrollText :size="35" /><h3>正在读取运行记录…</h3></div
-        ><div v-else-if="!rows.length" class="empty"
-          ><ScrollText :size="35" /><h3>{{
-            category === 'success' ? '还没有成功记录' : '没有失败记录'
-          }}</h3
-          ><p>{{ emptyHint }}</p></div
+        ><div v-else-if="!rows.length && !error" class="empty"
+          ><ScrollText :size="35" /><h3>{{ emptyTitle }}</h3
+          ><p>{{ emptyHint }}</p
+          ><button v-if="filtered" @click="resetFilters">重置筛选</button></div
         ></div
       >
-      <div class="pagination"
+      <div v-if="lastRead" class="pagination"
         ><span class="subtle">按时间从新到旧</span
         ><SelectField
           v-model="limit"
@@ -731,36 +732,12 @@
       ></ModalTransition
     >
     <ModalTransition
-      ><ModalDialog v-if="clearOpen" title="清除运行记录" @close="!clearing && (clearOpen = false)"
-        ><p>清除{{ category === 'success' ? '成功' : '失败' }}记录</p
-        ><label class="check-label"
-          ><input
-            type="radio"
-            name="clear-scope"
-            :checked="!clearAll"
-            :disabled="!chosen.size"
-            @change="clearAll = false"
-          /><span>已选 {{ chosen.size }} 条</span></label
-        ><label class="check-label"
-          ><input
-            type="radio"
-            name="clear-scope"
-            :checked="clearAll"
-            @change="clearAll = true"
-          /><span>当前分类的全部记录（包括其他页，不受筛选条件限制）</span></label
-        ><p class="help">清除后无法恢复。文件、还原数据和已处理标记不受影响。</p
-        ><div v-if="clearError" class="notice error" role="alert">{{ clearError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="clearing" @click="clearOpen = false">取消</button
-          ><button
-            class="cancel-run"
-            :disabled="clearing || (!clearAll && !chosen.size)"
-            @click="clearHistory"
-            ><Trash2 :size="16" />{{ clearing ? '正在清除…' : '确认清除' }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
+      ><ClearRecordsDialog
+        v-if="clearScope"
+        v-bind="clearScope"
+        @close="clearScope = undefined"
+        @cleared="cleared"
+    /></ModalTransition>
   </section>
 </template>
 <style scoped>

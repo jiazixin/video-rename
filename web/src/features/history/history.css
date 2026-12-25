@@ -181,3 +181,23 @@
 .history-table .table-model {
   max-width: 112px;
 }
+
+.record-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  .record-dates {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record-dates > .subtle {
+    display: none;
+  }
+  .record-dates .date-trigger {
+    min-height: var(--control-touch-area);
+  }
+}

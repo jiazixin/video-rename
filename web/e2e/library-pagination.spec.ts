@@ -361,13 +361,23 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
       const head = document.querySelector('.file-table thead')?.getBoundingClientRect()
       return controls && head ? Math.abs(controls.bottom - head.top) : NaN
     })
-  expect(await actions.allTextContents()).toEqual(['抽帧', '重命名', '编号', '标记', '取消标记'])
+  expect(await actions.allTextContents()).toEqual([
+    '抽帧',
+    '自动命名整个目录',
+    '编号',
+    '标记',
+    '取消标记'
+  ])
   const tops = await actions.evaluateAll((buttons) =>
     buttons.map((button) => button.getBoundingClientRect().top)
   )
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1)
   const title = defined(await page.getByRole('heading', { name: '文件目录.' }).boundingBox())
-  expect(tops[0]).toBeGreaterThanOrEqual(title.y + title.height)
+  const firstAction = defined(await actions.first().boundingBox())
+  expect(
+    Math.abs(firstAction.y + firstAction.height / 2 - title.y - title.height / 2)
+  ).toBeLessThan(2)
+  expect(firstAction.x).toBeGreaterThan(title.x + title.width)
   await page.screenshot({ path: 'test-results/library-actions-desktop.png' })
   const initialTop = await controls.evaluate((el) => el.getBoundingClientRect().top)
   expect(initialTop).toBeGreaterThan(100)
@@ -445,6 +455,9 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
       await page.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom)
     ).toBeLessThan(0)
   }
+  const directoryActions = page.getByRole('button', { name: '目录操作', exact: true })
+  await directoryActions.click()
+  await expect(actions).toHaveCount(5)
   const mobileButtons = await actions.evaluateAll((buttons) =>
     buttons.map((button) => {
       const r = button.getBoundingClientRect()
@@ -455,6 +468,10 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
     expect(button.left).toBeGreaterThanOrEqual(0)
     expect(button.right).toBeLessThanOrEqual(390)
   }
+  await directoryActions.click()
+  await page.evaluate(() => {
+    window.scrollTo(0, 1600)
+  })
   await page.locator('.library-file-rows .table-scroll').evaluate((el) => {
     el.scrollLeft = 400
   })

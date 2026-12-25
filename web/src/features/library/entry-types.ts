@@ -18,3 +18,6 @@ export function normalizedExtension(name: string) {
   return ext === '.jpeg' ? '.jpg' : ext
 }
 export const selectable = (e: Entry) => e.kind === 'file' || e.kind === 'directory'
+
+export type EntryAction =
+  'play' | 'preview' | 'rename' | 'auto' | 'mark' | 'unmark' | 'restore' | 'history' | 'delete'

@@ -33,7 +33,7 @@
   <ModalDialog :title="title()" @close="close"
     ><form @submit.prevent="emit('confirm')">
       <template v-if="isBatch"
-        ><p>确定永久删除选中的 {{ entries.length }} 个条目？包含其他分页的已选项。</p
+        ><p>确定永久删除选中的 {{ entries.length }} 个条目？包含其他分页及被筛选隐藏的已选项。</p
         ><p class="delete-path">{{ path }}</p>
         <ul class="delete-targets"
           ><li v-for="entry in entries" :key="entry.id"
