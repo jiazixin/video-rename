@@ -1,7 +1,9 @@
 <script setup lang="ts">
+  import { errorText } from '../../app/errors';
   import { vFormErrors } from '../../app/form-errors';
   import './library.css';
-  import { computed } from 'vue';
+  import { renameFeedback } from './rename-validation';
+  import { computed, ref } from 'vue';
   import { ArrowRight, FileVideo, Folder, Undo2 } from '@lucide/vue';
   import ModalDialog from '../../components/ModalDialog.vue';
   import DateTime from '../../components/DateTime.vue';
@@ -34,6 +36,10 @@
   const modelConfigID = defineModel<number>('modelConfigId', { required: true });
   const recursive = defineModel<boolean>('recursive', { required: true });
   const emit = defineEmits<{ close: []; submit: []; loadMore: [] }>();
+  function historyStatus(h: Operation) {
+    if (h.status === 'committed') return h.undone ? '已还原' : '已生效';
+    return h.status === 'failed' ? '失败' : '待核对';
+  }
   const titles: Record<string, string> = {
     extract: '目录抽帧',
     rename: '手动改名',
@@ -55,15 +61,20 @@
   const restoreName = computed(
     () => history.find((x) => x.id === entry.restore_id)?.old_name || '正在读取…'
   );
+  const confirmed = ref(false);
+  const feedback = computed(() => renameFeedback(newName.value, extension));
   const blocked = computed(
     () =>
-      saving || (mode === 'restore' && !history.length) || (mode === 'auto' && !modelConfigID.value)
+      saving ||
+      (mode === 'rename' && !!feedback.value.error) ||
+      (mode === 'restore' && !history.length) ||
+      (mode === 'auto' && (!modelConfigID.value || !confirmed.value))
   );
 </script>
 
 <template>
   <ModalDialog :title="title" @close="!saving && emit('close')"
-    ><form v-form-errors="formError" @submit.prevent="emit('submit')">
+    ><form v-form-errors="formError" @submit.prevent="!blocked && emit('submit')">
       <div class="selection-summary"
         ><Folder v-if="entry.kind === 'directory'" :size="23" /><FileVideo
           v-else
@@ -78,9 +89,16 @@
               name="name"
               aria-label="新名称"
               required
-              maxlength="240"
+              :aria-invalid="feedback.error ? true : undefined"
+              :aria-describedby="feedback.error || feedback.hint ? 'rename-feedback' : undefined"
             /><span>{{ extension }}</span></div
           ></label
+        ><p
+          v-if="feedback.error || feedback.hint"
+          id="rename-feedback"
+          :class="feedback.error ? 'error' : 'help'"
+          :role="feedback.error ? 'alert' : 'status'"
+          >{{ feedback.error || feedback.hint }}</p
         ><p class="help">只修改名称，文件保留在原目录。成功后可以还原。</p></template
       >
       <template v-else-if="mode === 'restore'"
@@ -95,12 +113,13 @@
           v-if="mode === 'auto'"
           v-model="modelConfigID"
           data-field="model_config_id"
+          @verified="confirmed = $event"
         /><p>{{
           mode === 'extract'
             ? '为当前目录内的视频预先生成截图，之后重命名可直接复用缓存。'
             : '将按所选模型自动命名视频。'
         }}</p
-        ><p v-if="mode === 'auto' && entry.kind === 'directory'"
+        ><p v-if="entry.kind === 'directory'"
           >处理整个目录中的视频，覆盖全部分页，不受搜索、筛选或勾选限制。</p
         >
         <label v-if="entry.kind === 'directory'" class="check-label"
@@ -109,14 +128,21 @@
           ></label
         ><p class="help">{{
           mode === 'extract'
-            ? '覆盖目录内全部分页的视频，包括已处理视频；已有有效截图直接复用。进度见“批次记录”，结果见“抽帧记录”。'
+            ? '包括已处理视频；已有有效截图直接复用。进度见“批次记录”，结果见“抽帧记录”。'
             : '已命名的视频自动跳过。进度见“批次记录”，命名结果见“运行记录”。'
         }}</p></template
       >
       <template v-else
         ><div v-for="h in history" :key="h.id" class="history-item"
-          ><span class="badge">{{ historySource(h.source) }} · {{ h.status }}</span
-          ><p>{{ h.old_name }} <ArrowRight :size="14" /> {{ h.new_name }}</p
+          ><span class="badge">{{ historySource(h.source) }} · {{ historyStatus(h) }}</span
+          ><p v-if="h.status === 'committed'"
+            >{{ h.old_name }} <ArrowRight :size="14" /> {{ h.new_name }}</p
+          >
+          <p v-else
+            >{{ h.old_name }} · 尝试改为 {{ h.new_name
+            }}{{ h.status === 'failed' ? '，未生效' : '，请核对目录' }}</p
+          >
+          <p v-if="h.error" class="help">{{ errorText(h.error) }}</p
           ><DateTime :value="h.created" /></div
         ><p v-if="loadingHistory" role="status">正在加载命名历史…</p>
         <p v-else-if="!history.length" class="empty compact">暂无命名历史</p>

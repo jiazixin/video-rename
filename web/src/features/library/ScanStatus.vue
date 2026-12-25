@@ -14,6 +14,16 @@
   defineEmits<{ cancel: [] }>();
   const active = computed(() => ['scanning', 'cancelling'].includes(status.status));
   const warning = computed(() => ['partial_failure', 'failed'].includes(status.status));
+  const expanded = ref(false);
+  const collapsible = computed(
+    () => compact && status.status === 'completed' && !status.error_count
+  );
+  watch(
+    () => status.started,
+    () => {
+      expanded.value = false;
+    }
+  );
   const label = computed(
     () =>
       ({
@@ -62,7 +72,12 @@
 <template>
   <section
     class="scan-status"
-    :class="{ 'is-active': active, 'is-warning': warning, 'is-compact': compact && !active }"
+    :class="{
+      'is-active': active,
+      'is-warning': warning,
+      'is-compact': compact && !active,
+      'is-folded': collapsible && !expanded
+    }"
     :data-scan-state="status.status"
     aria-label="媒体索引扫描状态"
   >
@@ -78,6 +93,14 @@
           <span class="scan-elapsed">耗时 {{ elapsed }}</span></span
         >
       </div>
+      <button
+        v-if="collapsible"
+        type="button"
+        class="scan-details"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+        >{{ expanded ? '收起详情' : '扫描详情' }}</button
+      >
       <button
         v-if="active"
         type="button"
@@ -312,7 +335,27 @@
   .is-compact .scan-timing {
     margin-top: var(--space-5);
   }
+  .scan-details {
+    display: none;
+  }
   @media (max-width: 600px) {
+    .scan-details {
+      display: inline-flex;
+      font-size: var(--font-size-12);
+      padding: 0 var(--space-8);
+      flex: none;
+    }
+    .scan-status.is-folded {
+      padding-block: var(--space-4);
+    }
+    .is-folded .scan-status-heading {
+      align-items: center;
+    }
+    .is-folded .scan-source,
+    .is-folded .scan-counts,
+    .is-folded .scan-timing {
+      display: none;
+    }
     .scan-status {
       padding: var(--space-12);
     }

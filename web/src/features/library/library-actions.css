@@ -57,6 +57,12 @@ button.library-action:disabled {
   max-width: 100%;
   min-width: 0;
 }
+.directory-scope {
+  color: var(--steel);
+  font-size: var(--font-size-13);
+  margin: 0;
+  text-align: right;
+}
 .directory-action-row {
   display: flex;
   flex-wrap: wrap;
@@ -96,6 +102,12 @@ button.library-action:disabled {
   }
   .directory-mark-actions {
     width: 100%;
+  }
+  .directory-scope {
+    color: var(--steel);
+    font-size: var(--font-size-13);
+    margin: 0;
+    text-align: right;
   }
   .directory-action-row {
     width: 100%;

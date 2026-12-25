@@ -66,8 +66,7 @@
   function keyboard(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const target = e.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest('textarea,select,input:not([type="range"])'))
-      return;
+    if (target?.isContentEditable || target?.closest('textarea,select,input,[role="menu"]')) return;
     const a = audio.value;
     if (!a || !duration.value) return;
     e.preventDefault();

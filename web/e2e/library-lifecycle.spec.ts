@@ -110,7 +110,8 @@ for (const failed of [false, true])
       } else await route.fulfill({ json: { items: records(2, '新历史.txt') } })
     })
     try {
-      await page.getByRole('button', { name: '历史 delete.txt', exact: true }).click()
+      await page.getByRole('button', { name: '更多操作 delete.txt', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: '历史', exact: true }).click()
       await expect.poll(() => requests).toBe(1)
       const cancelled = page.waitForEvent('requestfailed', {
         predicate: (request) => request.url().endsWith('/api/entries/14/history')
@@ -122,7 +123,8 @@ for (const failed of [false, true])
         .click()
       await cancelled
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      await page.getByRole('button', { name: '历史 delete.txt', exact: true }).click()
+      await page.getByRole('button', { name: '更多操作 delete.txt', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: '历史', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '命名历史' })
       await expect(dialog).toContainText('新历史.txt')
       release()
@@ -146,7 +148,10 @@ for (const batch of [false, true])
         .getByRole('group', { name: '批量操作' })
         .getByRole('button', { name: '删除', exact: true })
         .click()
-    } else await page.getByRole('button', { name: '删除 delete.txt', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: '更多操作 delete.txt', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+    }
     await expect(page.getByRole('dialog')).toBeVisible()
     await leaveLibrary(page)
     await page.getByRole('button', { name: '文件目录', exact: true }).click()
@@ -352,7 +357,7 @@ test('离开文件目录后超过100个目标的标记仍完整提交', async ({
   await page.getByRole('button', { name: '多选', exact: true }).click()
   await page
     .getByRole('group', { name: '批量操作' })
-    .getByRole('button', { name: '全选', exact: true })
+    .getByRole('button', { name: '全选本页', exact: true })
     .click()
   let release!: () => void
   const delayed = new Promise<void>((resolve) => {

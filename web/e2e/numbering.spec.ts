@@ -55,7 +55,7 @@ test('图片默认连续编号、跨页预览、小写后缀与刷新后整批�
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByLabel('搜索当前目录', { exact: true }).fill('photo-00')
   await expect(page.getByText('共 10 项 · 10 项 / 当前页', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '切换名称排序', exact: true }).click()
+  await page.getByRole('button', { name: /切换名称排序$/ }).click()
   await page.getByRole('button', { name: '一键编号', exact: true }).click()
   await expect(bodyRows(page.getByRole('dialog')).first()).toHaveText('photo-009.PNG2.png')
   await expect(bodyRows(page.getByRole('dialog'))).toHaveCount(10)

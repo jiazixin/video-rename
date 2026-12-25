@@ -65,7 +65,7 @@
   align-items: center;
 }
 .extension-input:focus-within {
-  outline: 3px solid var(--palette-a8d9cb);
+  outline: 3px solid var(--tone-green-ink);
   outline-offset: 3px;
 }
 .extension-input input {
@@ -232,23 +232,6 @@
 .file-symbol.audio-symbol:hover:not(:disabled) {
   background: var(--palette-f2e8c2);
 }
-.batch-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  flex-wrap: wrap;
-  padding: var(--space-14) var(--space-20);
-  background: var(--palette-f5f9f7);
-  border-bottom: 1px solid var(--line);
-}
-.batch-toolbar strong {
-  font-size: var(--font-size-12);
-  margin-right: auto;
-}
-.batch-toolbar button {
-  font-size: var(--font-size-12);
-  padding: var(--space-6) var(--space-10);
-}
 .file-table .selection-cell {
   width: 54px !important;
   min-width: 54px;
@@ -347,21 +330,6 @@
 }
 .directory-summary > button {
   margin-left: auto;
-}
-.batch-toolbar button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  padding: var(--space-6) var(--space-12);
-  gap: var(--space-6);
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-8);
-  background: var(--palette-ffffff);
-  color: var(--steel);
-  font-size: var(--font-size-12);
-  font-weight: var(--font-weight-500);
-  line-height: var(--line-height-20);
 }
 .batch-toolbar button.delete-confirm {
   color: var(--tone-red-ink);

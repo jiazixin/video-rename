@@ -110,7 +110,7 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 11 项'
   )
-  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await page.getByRole('button', { name: '清空全部选择', exact: true }).click()
   await checkbox(9).click({ modifiers: ['Shift'] })
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 1 项'
@@ -122,7 +122,7 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await checkbox(4).focus()
   await page.keyboard.press('Space')
   await expect(checkbox(4)).toBeChecked()
-  await page.getByRole('button', { name: '反选', exact: true }).click()
+  await page.getByRole('button', { name: '反选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 90 项'
   )
@@ -362,7 +362,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
       return controls && head ? Math.abs(controls.bottom - head.top) : NaN
     })
   expect(await actions.allTextContents()).toEqual([
-    '抽帧',
+    '抽帧当前目录',
     '自动命名整个目录',
     '编号',
     '标记',
@@ -426,7 +426,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
   expect(jitter).toBeLessThan(2)
   await page.getByRole('button', { name: '多选', exact: true }).click()
   await expect.poll(aligned).toBeLessThan(2)
-  await page.getByRole('button', { name: '全选', exact: true }).click()
+  await page.getByRole('button', { name: '全选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 100 项'
   )
@@ -455,7 +455,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
       await page.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom)
     ).toBeLessThan(0)
   }
-  const directoryActions = page.getByRole('button', { name: '目录操作', exact: true })
+  const directoryActions = page.getByRole('button', { name: '整个目录操作', exact: true })
   await directoryActions.click()
   await expect(actions).toHaveCount(5)
   const mobileButtons = await actions.evaluateAll((buttons) =>

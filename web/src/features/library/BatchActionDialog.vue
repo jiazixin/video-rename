@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import type { Entry } from '../../app/contracts';
   import { isVideo } from './entry-types';
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
   import ModalDialog from '../../components/ModalDialog.vue';
   import { ModelPicker } from '../models';
   // Confirms a batch over the selection: extract frames, auto-rename or restore names.
@@ -30,8 +30,10 @@
   const emit = defineEmits<{ close: []; submit: [] }>();
   const titles = { extract: '批量抽帧', auto: '批量自动命名', restore: '批量还原' } as const;
   const submitLabels = { extract: '抽帧', auto: '开始自动命名', restore: '确认批量还原' } as const;
+  const confirmed = ref(false);
   const isBlocked = computed(
-    () => saving || !count.value || (action === 'auto' && !modelConfigID.value)
+    () =>
+      saving || !count.value || (action === 'auto' && (!modelConfigID.value || !confirmed.value))
   );
   const submitLabel = computed(() => (saving ? '正在处理…' : submitLabels[action]));
   function close() {
@@ -41,11 +43,11 @@
 
 <template>
   <ModalDialog :title="titles[action]" @close="close"
-    ><form @submit.prevent="emit('submit')">
+    ><form @submit.prevent="!isBlocked && emit('submit')">
       <p>已选 {{ selection.length }} 项，符合 {{ count }} 项，排除 {{ exclusions.length }} 项。</p>
       <details :open="entries.length <= 5"
         ><summary>查看处理目标（{{ count }}）</summary>
-        <ul class="target-names"
+        <ul class="target-names" tabindex="0"
           ><li v-for="e in entries" :key="e.id"
             >{{ e.name }}<span v-if="e.kind === 'directory'">（目录）</span></li
           ></ul
@@ -53,16 +55,17 @@
       >
       <details v-if="exclusions.length"
         ><summary>查看排除原因</summary
-        ><ul class="target-names"
+        ><ul class="target-names" tabindex="0"
           ><li v-for="e in exclusions" :key="e.id">{{ e.name }} · {{ reason(e) }}</li></ul
         ></details
       >
       <template v-if="action === 'auto' || action === 'extract'"
         ><p>处理选中的 {{ count }} 个条目，创建一个批次。</p
-        ><ModelPicker v-if="action === 'auto'" v-model="modelConfigID" /><p
-          v-if="hasDirectory"
-          class="help"
-          >每个目录按一项计，实际视频数以扫描结果为准。</p
+        ><ModelPicker
+          v-if="action === 'auto'"
+          v-model="modelConfigID"
+          @verified="confirmed = $event"
+        /><p v-if="hasDirectory" class="help">每个目录按一项计，实际视频数以扫描结果为准。</p
         ><label v-if="hasDirectory" class="check-label"
           ><input v-model="recursive" type="checkbox" role="switch" /><span>包含子目录</span></label
         ><p class="help">{{

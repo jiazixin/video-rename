@@ -202,8 +202,10 @@ test('处理状态表头按状态分组及自然名称双向排序，进入目�
     ).toBe(true)
   }
   await setup.open()
-  const sort = page.getByRole('button', { name: '切换处理状态排序', exact: true })
-  const header = page.getByRole('columnheader').filter({ has: sort })
+  const sort = page.getByRole('button', { name: /切换处理状态排序$/ })
+  const header = page
+    .getByRole('table', { name: '目录条目' })
+    .getByRole('columnheader', { name: '处理状态', exact: true })
   await expect(header).toHaveAttribute('aria-sort', 'none')
   await sort.click()
   await expect(header).toHaveAttribute('aria-sort', 'ascending')
@@ -487,7 +489,7 @@ for (const width of [1440, 390]) {
       })
       .toBe(true)
     await setup.open()
-    const sort = page.getByRole('button', { name: '切换处理状态排序', exact: true })
+    const sort = page.getByRole('button', { name: /切换处理状态排序$/ })
     await sort.click()
     await expect(names(page)).toHaveText(['dir2', 'dir4', 'dir1', 'dir3'])
     await expect(rows(page).nth(0)).toContainText('部分已处理')

@@ -8,7 +8,9 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await page.getByRole('button', { name: '标记保护测试', exact: true }).click()
   const row = (name: string) =>
-    bodyRows(page).filter({ has: page.getByRole('button', { name: `历史 ${name}`, exact: true }) })
+    bodyRows(page).filter({
+      has: page.getByRole('button', { name: `更多操作 ${name}`, exact: true })
+    })
   await row('自己的图片.png')
     .getByRole('button', { name: '标记已处理 自己的图片.png', exact: true })
     .click()
@@ -27,6 +29,7 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
   await page.getByRole('button', { name: '确认标记', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(row('自己的音频.flac')).toContainText('已标记 · 跳过编号')
+  await page.getByRole('button', { name: '整个目录操作', exact: true }).click()
   await page
     .getByRole('group', { name: '当前目录操作' })
     .getByRole('button', { name: '编号', exact: true })
@@ -67,6 +70,7 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
     .click()
   await page.getByRole('button', { name: '确认取消标记', exact: true }).click()
   await expect(row('自己的音频.flac')).toContainText('未处理')
+  await page.getByRole('button', { name: '整个目录操作', exact: true }).click()
   await page
     .getByRole('group', { name: '当前目录操作' })
     .getByRole('button', { name: '取消标记', exact: true })

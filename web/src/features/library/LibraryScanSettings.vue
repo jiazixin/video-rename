@@ -72,7 +72,7 @@
       </SettingsSaveBar>
       <div class="panel scan-panel">
         <header
-          ><span class="eyebrow">媒体索引</span><h2>后台目录扫描</h2
+          ><h2>后台目录扫描</h2
           ><p class="help"
             >定期发现各目录内新增或变化的文件，只同步文件列表，不触发命名和抽帧。</p
           ></header
@@ -239,6 +239,7 @@
       padding: var(--space-14);
     }
     .scan-interval {
+      flex-wrap: wrap;
       justify-content: space-between;
     }
     .scan-interval-help span {

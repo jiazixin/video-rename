@@ -3,6 +3,8 @@ import { onScopeDispose, ref, type Ref } from 'vue'
 type StickyHeaderElements = {
   /** The sticky controls whose height moves the header. */
   fixedControls: Ref<HTMLElement | undefined>
+  /** Filters and pagination can scroll away on small screens. */
+  optionsPanel: Ref<HTMLElement | undefined>
   /** The scrolling table whose column widths the header copies. */
   fileTable: Ref<HTMLTableElement | undefined>
   /** The horizontally scrolling header copy. */
@@ -11,13 +13,20 @@ type StickyHeaderElements = {
 
 // Keep the visible header in the sticky controls. Only column geometry changes
 // need measuring; vertical scrolling is handled entirely by CSS.
-export function useStickyHeader({ fixedControls, fileTable, headerScroll }: StickyHeaderElements) {
+export function useStickyHeader({
+  fixedControls,
+  optionsPanel,
+  fileTable,
+  headerScroll
+}: StickyHeaderElements) {
   const headerColumns = ref<number[]>([]),
+    optionsHeight = ref(0),
     headerWidth = ref(0)
   let layoutObserver: ResizeObserver | undefined,
     headerFrame = 0
   function updateHeaderLayout() {
     headerFrame = 0
+    optionsHeight.value = optionsPanel.value?.offsetHeight ?? 0
     const table = fileTable.value,
       head = table?.tHead
     const row = head?.rows[0]
@@ -39,6 +48,7 @@ export function useStickyHeader({ fixedControls, fileTable, headerScroll }: Stic
   function observeLayout() {
     stopObservingLayout()
     layoutObserver = new ResizeObserver(scheduleHeaderLayout)
+    if (optionsPanel.value) layoutObserver.observe(optionsPanel.value)
     if (fixedControls.value) layoutObserver.observe(fixedControls.value)
     if (fileTable.value) {
       layoutObserver.observe(fileTable.value)
@@ -56,6 +66,7 @@ export function useStickyHeader({ fixedControls, fileTable, headerScroll }: Stic
   onScopeDispose(stopObservingLayout)
   return {
     headerColumns,
+    optionsHeight,
     headerWidth,
     scheduleHeaderLayout,
     syncTableScroll,

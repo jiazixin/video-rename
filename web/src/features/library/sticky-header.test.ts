@@ -22,6 +22,7 @@ describe('useStickyHeader', () => {
     const scope = effectScope()
     const header = scope.run(() =>
       useStickyHeader({
+        optionsPanel: ref(document.createElement('div')),
         fixedControls: ref(document.createElement('div')),
         fileTable: ref(document.createElement('table')),
         headerScroll: ref(document.createElement('div'))

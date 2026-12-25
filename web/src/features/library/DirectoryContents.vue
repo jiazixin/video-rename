@@ -40,7 +40,7 @@
       <strong>{{ formatCount(contents[type.key]) }}</strong>
     </span>
   </div>
-  <span v-else class="contents-pending" title="目录内容待统计">待统计</span>
+  <span v-else class="contents-pending" title="进入目录或扫描后显示本层数量">本层未索引</span>
 </template>
 
 <style scoped>

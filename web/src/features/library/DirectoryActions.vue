@@ -4,8 +4,9 @@
   import DirectoryNumbering from './DirectoryNumbering.vue';
   import './library-actions.css';
   // Run, number and mark actions for the directory being shown.
-  const { directory, loaded, running, busy, ready } = defineProps<{
+  const { directory, loaded, running, busy, ready, multi } = defineProps<{
     directory: number;
+    multi: boolean;
     /** Actions stay disabled until the directory loads. */
     loaded: boolean;
     /** The directory has an active batch. */
@@ -26,13 +27,14 @@
 
 <template>
   <div class="heading-actions directory-mark-actions" role="group" aria-label="当前目录操作">
+    <p v-if="multi" class="directory-scope">以下操作作用于整个目录，不受勾选限制。</p>
     <div class="directory-action-row"
       ><button
         class="library-action action-extract"
         aria-label="抽帧当前目录"
         :disabled="busy || unavailable"
         @click="emit('extract')"
-        ><Images :size="16" />抽帧</button
+        ><Images :size="16" />抽帧当前目录</button
       ><button
         class="library-action action-name"
         aria-label="自动命名整个目录"

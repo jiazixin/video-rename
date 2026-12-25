@@ -1,7 +1,9 @@
+import { ApiError } from '../../app/api'
 import { errorText } from '../../app/errors'
-import { ref, nextTick } from 'vue'
+import { computed, ref, nextTick, shallowReactive } from 'vue'
 import { useApi } from '../../app/use-api'
 import type { Entry } from '../../app/contracts'
+import { renameFeedback } from './rename-validation'
 import { nameWithoutExtension, normalizedExtension } from './entry-types'
 
 export function useInlineRename(options: { beforeSave: () => void; onSaved: () => Promise<void> }) {
@@ -13,14 +15,41 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineExtension = ref(''),
     inlineETag = ref(''),
     inlineSaving = ref(false),
-    inlineError = ref('')
+    submissionError = ref('')
+  const feedback = computed(() =>
+    renameFeedback(inlineName.value, inlineFullName.value ? '' : inlineExtension.value)
+  )
+  const conflictName = ref('')
+  const conflict = computed(
+    () =>
+      !!inlineEntry.value &&
+      conflictName.value ===
+        inlineName.value + (inlineFullName.value ? '' : inlineExtension.value) &&
+      !!conflictName.value
+  )
+  const inlineError = computed(
+    () =>
+      feedback.value.error ||
+      (conflict.value ? '目标已存在，原文件未改名。请换一个名称。' : submissionError.value)
+  )
+  const inlineHint = computed(() => feedback.value.hint)
+  // Never write names to browser storage or reuse a draft on a changed entry.
+  const drafts = shallowReactive(
+    new Map<number, { etag: string; original: string; value: string; full: boolean }>()
+  )
+  function draftFor(entry: Entry) {
+    const draft = drafts.get(entry.id)
+    if (draft?.etag === entry.etag && draft.original === entry.name) return draft
+  }
   function setInlineInput(el: unknown) {
     inlineInput.value = el instanceof HTMLInputElement ? el : undefined
   }
   function finishInlineRename() {
     if (inlineSaving.value) return
     const id = inlineEntry.value?.id
-    cancelInlineRename()
+    if (id) drafts.delete(id)
+    inlineEntry.value = undefined
+    submissionError.value = ''
     void nextTick(() => {
       if (id)
         document
@@ -30,20 +59,41 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
   }
   function cancelInlineRename() {
     if (inlineSaving.value) return
+    const entry = inlineEntry.value
+    if (!entry) return
+    const stem = nameWithoutExtension(entry.name)
+    const initial = stem + (inlineFullName.value ? inlineExtension.value : '')
+    drafts.delete(entry.id)
+    if (inlineName.value !== initial) {
+      drafts.set(entry.id, {
+        etag: inlineETag.value,
+        original: entry.name,
+        value: inlineName.value,
+        full: inlineFullName.value
+      })
+      const oldest = drafts.keys().next().value
+      if (drafts.size > 20 && oldest !== undefined) drafts.delete(oldest)
+    }
     inlineEntry.value = undefined
-    inlineError.value = ''
+    submissionError.value = ''
   }
   async function beginInlineRename(e: Entry) {
     if (e.kind !== 'file' || inlineSaving.value) return
-    inlineFullName.value = false
+    cancelInlineRename()
+    const draft = draftFor(e)
+    composing = false
+    inlineFullName.value = draft?.full ?? false
+    conflictName.value = ''
     inlineEntry.value = e
     inlineETag.value = e.etag
-    inlineError.value = ''
+    submissionError.value = ''
     inlineExtension.value = normalizedExtension(e.name)
-    inlineName.value = nameWithoutExtension(e.name)
+    inlineName.value = draft?.value ?? nameWithoutExtension(e.name)
     await nextTick()
     inlineInput.value?.focus()
-    inlineInput.value?.select()
+    if (draft)
+      inlineInput.value?.setSelectionRange(inlineName.value.length, inlineName.value.length)
+    else inlineInput.value?.select()
   }
   async function editInlineExtension() {
     if (inlineSaving.value) return
@@ -65,11 +115,26 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
       return
     cancelInlineRename()
   }
+  // Enter and Escape first belong to the input method while it owns a candidate.
+  let composing = false
+  function composingName(event: CompositionEvent) {
+    composing = event.type === 'compositionstart'
+  }
+  function inlineKeydown(event: KeyboardEvent) {
+    if (event.isComposing || composing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      finishInlineRename()
+    } else if (event.key === 'Enter' && event.target === inlineInput.value) {
+      event.preventDefault()
+      void saveInlineRename()
+    }
+  }
   async function saveInlineRename() {
     const e = inlineEntry.value
-    if (!e || inlineSaving.value) return
-    if (!inlineName.value.trim()) {
-      inlineError.value = '请输入文件名'
+    if (!e || composing || inlineSaving.value) return
+    if (feedback.value.error || conflict.value) {
+      inlineInput.value?.focus()
       return
     }
     const name = inlineName.value + (inlineFullName.value ? '' : inlineExtension.value)
@@ -78,7 +143,7 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
       return
     }
     inlineSaving.value = true
-    inlineError.value = ''
+    submissionError.value = ''
     options.beforeSave()
     try {
       await api<unknown>(`/entries/${e.id}/rename`, {
@@ -91,7 +156,8 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
       })
       await options.onSaved()
     } catch (err) {
-      inlineError.value = errorText(err)
+      if (err instanceof ApiError && err.code === 'rename_conflict') conflictName.value = name
+      else submissionError.value = errorText(err)
     } finally {
       inlineSaving.value = false
     }
@@ -108,12 +174,18 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineExtension,
     inlineSaving,
     inlineError,
+    inlineHint,
+    conflict,
+    submissionError,
+    draftFor,
     setInlineInput,
     finishInlineRename,
     cancelInlineRename,
     beginInlineRename,
     editInlineExtension,
     inlineFocusOut,
+    inlineKeydown,
+    composingName,
     saveInlineRename
   }
 }

@@ -134,7 +134,7 @@ async function expectAligned(page: Page, columns: number, atTop = false) {
 
 async function expectSortPill(page: Page) {
   const band = page.locator('.library-table-header')
-  const pill = band.locator('th:is([aria-sort="ascending"], [aria-sort="descending"]) button')
+  const pill = band.getByRole('button', { name: / · (升序|降序)，切换/ })
   await expect(pill).toHaveCount(1)
   await expect(pill).toHaveClass(/is-active/)
   await expect(pill).toHaveCSS('background-color', 'rgb(255, 255, 255)')
@@ -169,7 +169,7 @@ async function expectSortPill(page: Page) {
   )
 }
 
-for (const width of [1920, 1440, 1150, 800, 600, 390]) {
+for (const width of [1920, 1440, 1280, 1150, 960, 800, 600, 390]) {
   test(`吸顶遮挡、排序胶囊和双表头对齐（${width}px）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await openDirectory(page)
@@ -196,13 +196,13 @@ for (const width of [1920, 1440, 1150, 800, 600, 390]) {
       const headerBox = defined(await band.boundingBox())
       const first = defined(await bodyRows(page).first().boundingBox())
       expect(first.y - headerBox.y - headerBox.height).toBeCloseTo(6, 0)
-      if (width >= 1440) {
+      if (width >= 1150) {
         expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       }
       await scroller.evaluate((el) => {
         el.scrollLeft = el.scrollWidth
       })
-      if (width <= 1150) expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+      if (width <= 960) expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
       await expectAligned(page, multi ? 8 : 7)
       await band.evaluate((el) => {
         el.scrollLeft = 0
@@ -276,7 +276,7 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
     const directory = bodyRows(page).filter({
       has: page.getByRole('button', { name: directoryName, exact: true })
     })
-    const actions = directory.getByRole('button', { name: /^删除 / })
+    const actions = directory.getByRole('button', { name: /^更多操作 / })
     const box = defined(await actions.boundingBox())
     const tray = defined(await scroller.boundingBox())
     expect(box.x + box.width).toBeLessThan(tray.x + tray.width)
@@ -348,7 +348,7 @@ test.describe('手机目录滚动', () => {
         )
         .toBeLessThan(1)
       await expectAligned(page, 8)
-      const sort = page.getByRole('button', { name: '切换名称排序', exact: true })
+      const sort = page.getByRole('button', { name: /切换名称排序$/ })
       const pill = defined(await sort.boundingBox())
       expect(Math.min(pill.width, pill.height)).toBeGreaterThanOrEqual(44)
       expect(

@@ -55,10 +55,10 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列右�
     })
   expect(Math.abs(actionsGap)).toBeLessThanOrEqual(1)
   expect(await toolbar.getByRole('button').allTextContents()).toEqual([
-    '全选',
-    '反选',
-    '清空',
-    '抽帧',
+    '全选本页',
+    '反选本页',
+    '清空全部选择',
+    '抽帧所选项',
     '自动命名所选项',
     '标记已处理',
     '取消标记',
@@ -176,8 +176,9 @@ test('文件和非空目录确认后真实删除，取消保留磁盘内容', as
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
   for (const name of ['删除测试.txt', '删除目录测试']) {
-    const remove = page.getByRole('button', { name: `删除 ${name}`, exact: true })
+    const remove = page.getByRole('button', { name: `更多操作 ${name}`, exact: true })
     await remove.click()
+    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(name)
     await expect(dialog).toContainText('无法通过还原功能恢复')
@@ -186,11 +187,14 @@ test('文件和非空目录确认后真实删除，取消保留磁盘内容', as
     expect(existsSync(join(mediaPath, name))).toBe(true)
     await expect(remove).toBeVisible()
     await remove.click()
+    await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
     await page.getByRole('button', { name: '确认永久删除', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(remove).toHaveCount(0)
     expect(existsSync(join(mediaPath, name))).toBe(false)
   }
   await page.reload()
-  await expect(page.getByRole('button', { name: '删除 删除目录测试', exact: true })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: '更多操作 删除目录测试', exact: true })
+  ).toHaveCount(0)
 })

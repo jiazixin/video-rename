@@ -28,6 +28,7 @@
     changed: number;
     items?: Item[];
   };
+  const showRules = ref(false);
   const confirmingClose = ref(false),
     continueButton = ref<HTMLButtonElement>();
   const task = useNumberingTask();
@@ -135,6 +136,7 @@
     }
   }
   function open() {
+    showRules.value = false;
     parent = directory;
     show.value = true;
     void preview();
@@ -258,14 +260,16 @@
         >
       </div>
       <div v-else class="numbering-body">
-        <p class="help"
-          >当前目录及所有层级子目录的图片和音频，按文件夹独立编号，不受搜索、类型筛选或分页影响。已标记的图片和音频跳过编号并保留名称，已有号码仍会被保留。使用已保存的编号规则，按名称自然升序排列；默认图片、音频分别编号，启用共用序号时先图片后音频。</p
+        <div class="numbering-tools">
+          <button :disabled="busy" @click="preview">重新预览</button>
+          <button :disabled="busy" @click="openHistory"><History :size="15" />编号记录</button>
+          <button :aria-expanded="showRules" @click="showRules = !showRules">编号规则</button>
+        </div>
+        <p v-if="!history && !restoring" class="help"
+          >当前目录及所有子目录的图片和音频，不受筛选影响。</p
         >
-        <div class="numbering-tools"
-          ><button :disabled="busy" @click="preview">重新预览</button
-          ><button :disabled="busy" @click="openHistory"
-            ><History :size="15" />编号记录</button
-          ></div
+        <p v-if="showRules" class="help"
+          >按文件夹独立编号，跳过已标记的图片和音频，保留已有号码。按名称自然升序排列，默认图片、音频分别编号。启用共用序号时先图片后音频。</p
         >
         <p v-if="busy" class="help"
           >关闭前会再次确认；正在改名的目录会安全恢复，已完成的目录保留。</p
@@ -279,7 +283,11 @@
               restoring ? '还原' : '修改'
             }}，{{ total - changed }} 个保持不变。</p
           >
-          <div class="table-scroll numbering-preview"
+          <div
+            class="table-scroll numbering-preview"
+            tabindex="0"
+            role="region"
+            aria-label="核对目录、原名和新名"
             ><table
               ><thead
                 ><tr
@@ -297,7 +305,7 @@
               ></table
             ></div
           >
-          <div class="pagination"
+          <div v-if="total > 100" class="pagination"
             ><PageNavigation
               :page="page + 1"
               :total-pages="Math.ceil(total / 100)"
@@ -352,7 +360,7 @@
           ><button
             v-if="!history && batches.length"
             class="primary"
-            :disabled="busy || !changed"
+            :disabled="busy || !changed || !visible.length"
             @click="apply"
             >{{ restoring ? '确认整批还原' : '确认编号' }}</button
           ></div
@@ -366,24 +374,30 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    overflow: auto;
   }
   .numbering-body > p,
   .numbering-tools,
   .numbering-body > .pagination {
     flex-shrink: 0;
   }
-  .numbering-body > .help:first-child {
-    margin-top: 0;
+  .numbering-body > p {
+    margin: 0 0 var(--space-8);
   }
   .numbering-body .numbering-preview {
-    min-height: 0;
+    min-height: 144px;
     flex: 1 1 auto;
-    max-height: 45vh;
+    max-height: 45dvh;
     overflow: auto;
   }
+  .numbering-preview th {
+    position: sticky;
+    top: 0;
+    background: var(--palette-f4f8f5);
+    z-index: 1;
+  }
   .numbering-history {
-    min-height: 0;
+    min-height: 120px;
     overflow: auto;
   }
   .numbering-body > .pagination {
@@ -395,7 +409,25 @@
   .numbering-tools {
     display: flex;
     gap: var(--space-8);
-    margin-bottom: var(--space-16);
+    margin-bottom: var(--space-10);
+    flex-wrap: wrap;
+  }
+  @media (max-width: 600px), (max-height: 500px) {
+    .numbering-tools {
+      gap: var(--space-6);
+      margin-bottom: var(--space-6);
+    }
+    .numbering-tools button {
+      padding: var(--space-6) var(--space-8);
+      font-size: var(--font-size-12);
+    }
+    .numbering-preview :is(th, td) {
+      padding: var(--space-8) var(--space-6);
+    }
+    .numbering-body > p {
+      margin-bottom: var(--space-4);
+      line-height: 1.5;
+    }
   }
   .numbering-preview th:first-child {
     width: 30%;

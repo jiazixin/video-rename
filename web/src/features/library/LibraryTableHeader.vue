@@ -19,6 +19,11 @@
   const sortable = (field: string) =>
     ['name', 'size', 'status', 'mtime', 'renamed'].includes(field);
   const isActive = (field: string) => sort.startsWith(field + '_');
+  function sortLabel(field: string, label: string) {
+    if (!isActive(field)) return `切换${label}排序`;
+    const direction = sort.endsWith('_desc') ? '降序' : '升序';
+    return `${label} · ${direction}，切换${label}排序`;
+  }
   function ariaSort(field: string) {
     if (!sortable(field)) return undefined;
     if (!isActive(field)) return 'none';
@@ -27,22 +32,33 @@
 </script>
 
 <template>
-  <thead :aria-hidden="sizing || undefined" :inert="sizing || undefined"
+  <thead
     ><tr>
-      <th v-if="multi" class="selection-cell" scope="col">选择</th>
+      <th
+        v-if="multi"
+        class="selection-cell"
+        :scope="sizing ? 'col' : undefined"
+        :role="sizing ? undefined : 'presentation'"
+        >选择</th
+      >
       <th
         v-for="column in columns"
         :key="column.field"
         :class="column.class"
         :title="column.title"
-        scope="col"
-        :aria-sort="ariaSort(column.field)"
+        :scope="sizing ? 'col' : undefined"
+        :role="sizing ? undefined : 'presentation'"
+        :aria-label="sizing && sortable(column.field) ? column.label : undefined"
+        :aria-sort="sizing ? ariaSort(column.field) : undefined"
       >
         <button
           v-if="sortable(column.field)"
           class="table-sort"
           :class="{ 'is-active': isActive(column.field) }"
-          :aria-label="`切换${column.label}排序`"
+          :aria-label="sortLabel(column.field, column.label)"
+          :inert="sizing || undefined"
+          :aria-hidden="sizing || undefined"
+          :tabindex="sizing ? -1 : undefined"
           @click="emit('sort', column.field)"
           ><span
             >{{ column.label

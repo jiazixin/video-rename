@@ -3,6 +3,7 @@
   import {
     CircleCheck,
     CircleMinus,
+    Ellipsis,
     History,
     Image,
     PenLine,
@@ -14,12 +15,13 @@
   import type { Entry } from '../../app/contracts';
   import { isAudio, isImage, isMarked, isVideo, markable } from './entry-types';
   import type { EntryAction } from './entry-types';
-  const { entry, ready, expanded } = defineProps<{
+  const { entry, ready, expanded, compact } = defineProps<{
     entry: Entry;
     ready: boolean;
     expanded?: boolean;
+    compact?: boolean;
   }>();
-  const emit = defineEmits<{ action: [entry: Entry, action: EntryAction] }>();
+  const emit = defineEmits<{ more: []; action: [entry: Entry, action: EntryAction] }>();
   const directory = computed(() => entry.kind === 'directory');
   type Action = {
     id: EntryAction;
@@ -81,7 +83,14 @@
       }
     ];
   });
-  const visible = computed(() => actions.value.filter((a) => a.show));
+  const visible = computed(() =>
+    actions.value.filter(({ id, show }) => {
+      if (!show || expanded) return show;
+      if (id === 'history' || id === 'delete') return false;
+      if (id === 'unmark' && directory.value) return false;
+      return true;
+    })
+  );
 </script>
 <template>
   <div :class="expanded ? 'entry-options' : 'row-actions'">
@@ -91,6 +100,7 @@
       :title="item.title ?? item.label"
       :class="item.style"
       :disabled="item.disabled"
+      :tabindex="compact ? -1 : undefined"
       :aria-label="expanded ? item.label : `${item.label} ${entry.name}`"
       @click="emit('action', entry, item.id)"
     >
@@ -98,9 +108,23 @@
         item.label
       }}</template>
     </button>
+    <button
+      v-if="!expanded"
+      class="row-more"
+      :aria-label="`更多操作 ${entry.name}`"
+      title="更多操作与完整名称"
+      aria-haspopup="dialog"
+      @click="emit('more')"
+      ><Ellipsis :size="18"
+    /></button>
   </div>
 </template>
 <style scoped>
+  @media (max-width: 1240px) {
+    .row-actions .row-more {
+      display: none;
+    }
+  }
   .entry-options {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

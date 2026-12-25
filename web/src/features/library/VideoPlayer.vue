@@ -104,6 +104,13 @@
         error.value = '播放未能开始，请重试或检查视频编码。';
       }
   }
+  function retryVideo() {
+    if (!video.value) return;
+    error.value = '';
+    isLoadingSource = true;
+    video.value.load();
+    void toggle();
+  }
   function seek(e: Event) {
     if (video.value && duration.value) {
       video.value.currentTime = Math.min(
@@ -116,8 +123,7 @@
   function keyboard(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const target = e.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest('textarea,select,input:not([type="range"])'))
-      return;
+    if (target?.isContentEditable || target?.closest('textarea,select,input,[role="menu"]')) return;
     const v = video.value;
     if (!v || !duration.value) return;
     e.preventDefault();
@@ -201,12 +207,18 @@
         @durationchange="syncTimeline"
         @timeupdate="syncTimeline"
         @play="syncTimeline"
+        @playing="error = ''"
         @pause="syncTimeline"
         @ended="syncTimeline"
         @volumechange="syncVolume"
         @ratechange="syncRate"
         @error="error = '无法播放此视频，文件可能不可用或浏览器不支持其编码。'"
       />
+      <div v-if="error" class="stage-error">
+        <p role="alert">{{ error }}</p>
+        <button v-if="error === '当前浏览器无法进入全屏。'" @click="error = ''">知道了</button>
+        <button v-else @click="retryVideo">重新播放</button>
+      </div>
       <button
         v-if="paused && !error"
         class="stage-play"
@@ -254,8 +266,7 @@
           >{{ formatPlaybackTime(current) }} <span>/ {{ formatPlaybackTime(duration) }}</span></span
         >
         <p class="bar-status" role="status">
-          <span v-if="error" class="bar-error">{{ error }}</span
-          ><span v-else-if="notice">{{ notice }}</span
+          <span v-if="notice">{{ notice }}</span
           ><span v-else class="bar-hint">← → 快退 / 快进 10 秒 · 两侧切换上一集 / 下一集</span>
         </p>
         <PlaybackSpeedMenu v-model="speed" @update:model-value="changeSpeed" />
@@ -400,8 +411,29 @@
   .bar-hint {
     color: var(--stage-dim);
   }
-  .bar-error {
-    color: var(--palette-ffc9c9);
+  .stage-error {
+    position: absolute;
+    inset: var(--space-8) 20%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    text-align: center;
+    gap: var(--space-12);
+    overflow: auto;
+    color: var(--stage-ink);
+  }
+  .stage-error p {
+    margin: 0;
+    background: var(--palette-0c1110);
+    padding: var(--space-8);
+    line-height: var(--line-height-1-65);
+  }
+  .stage-error button {
+    flex: none;
+    min-height: var(--control-touch-area);
+    background: var(--palette-ffffff);
+    color: var(--palette-0c1110);
   }
   .media-volume {
     display: flex;
@@ -481,6 +513,38 @@
     .media-time {
       font-size: var(--font-size-11);
     }
+  }
+  @media (max-width: 400px) {
+    .bar-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+    }
+    .media-time {
+      min-width: 0;
+      white-space: normal;
+    }
+    .media-time span {
+      white-space: nowrap;
+    }
+    .media-volume {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+    .media-volume input {
+      flex: 1;
+      min-width: 0;
+    }
+    .bar-status {
+      grid-column: 1 / -1;
+      grid-row: 3;
+      white-space: normal;
+    }
+    .bar-status:not(:has(span:not(.bar-hint))) {
+      display: none;
+    }
+  }
+  .video-theater :deep(:focus-visible) {
+    outline-color: var(--stage-accent);
   }
   @media (pointer: coarse) {
     .episode {

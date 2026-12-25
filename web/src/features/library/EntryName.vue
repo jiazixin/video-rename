@@ -18,7 +18,9 @@
       ><bdi dir="ltr">{{ parts.tail }}</bdi></span
     ></span
   >
-  <template v-else>{{ name }}</template>
+  <span v-else class="short-name"
+    ><bdi dir="ltr">{{ name }}</bdi></span
+  >
 </template>
 <style scoped>
   .split-name {
@@ -30,11 +32,37 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Trim the leading side only when the available space actually runs out. */
+  .short-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .short-name,
   .split-name span:last-child {
-    flex: none;
-    max-width: 70%;
     direction: rtl;
     unicode-bidi: isolate;
     text-align: left;
+  }
+  .split-name span:last-child {
+    flex: none;
+    max-width: 75%;
+  }
+  @container name-slot (width < 165px) {
+    .split-name {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .split-name span:last-child {
+      max-width: none;
+      text-overflow: clip;
+    }
+    .short-name {
+      direction: ltr;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: var(--line-height-1-5);
+    }
   }
 </style>

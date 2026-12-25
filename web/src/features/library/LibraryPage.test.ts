@@ -58,9 +58,12 @@ it('distinguishes loading, a failed read, and a successfully loaded empty direct
   entries.mockResolvedValueOnce(Response.json(emptyPage))
   const view = await renderDirectory(entries)
   await screen.findByRole('heading', { name: '正在读取目录' })
+  expect(screen.queryByText(/共 0 项/)).not.toBeInTheDocument()
   firstRead.resolve(Response.json({}, { status: 403 }))
   const error = await screen.findByRole('alert')
   expect(error).toHaveTextContent('没有权限执行此操作')
+  expect(screen.queryByText(/共 0 项/)).not.toBeInTheDocument()
+  expect(within(error).queryByRole('button', { name: '返回媒体库' })).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '这里还没有内容' })).not.toBeInTheDocument()
   await userEvent.setup().click(within(error).getByRole('button', { name: '重试' }))
   await screen.findByRole('heading', { name: '这里还没有内容' })
@@ -72,20 +75,29 @@ it('keeps the active sort button and announced direction in sync when columns ch
   const user = userEvent.setup()
   await renderDirectory(() => Promise.resolve(Response.json(emptyPage)))
   await screen.findByRole('heading', { name: '这里还没有内容' })
-  const name = screen.getByRole('button', { name: '切换名称排序' })
+  const name = screen.getByRole('button', { name: '名称 · 升序，切换名称排序' })
   const size = screen.getByRole('button', { name: '切换大小排序' })
   expect(name).toHaveClass('is-active')
-  expect(name.closest('th')).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getByRole('columnheader', { name: '名称' })).toHaveAttribute(
+    'aria-sort',
+    'ascending'
+  )
   await user.click(size)
   expect(name).not.toHaveClass('is-active')
-  expect(name.closest('th')).toHaveAttribute('aria-sort', 'none')
+  expect(screen.getByRole('columnheader', { name: '名称' })).toHaveAttribute('aria-sort', 'none')
   expect(size).toHaveClass('is-active')
-  expect(size.closest('th')).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getByRole('columnheader', { name: '大小' })).toHaveAttribute(
+    'aria-sort',
+    'ascending'
+  )
   await user.keyboard('{Enter}')
   expect(size).toHaveTextContent('降序')
-  expect(size.closest('th')).toHaveAttribute('aria-sort', 'descending')
+  expect(screen.getByRole('columnheader', { name: '大小' })).toHaveAttribute(
+    'aria-sort',
+    'descending'
+  )
   await user.click(screen.getByRole('button', { name: '多选' }))
   expect(screen.getAllByRole('columnheader')).toHaveLength(8)
-  expect(screen.getByRole('columnheader', { name: '选择' })).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: '选择' })).toBeInTheDocument()
   expect(size).toHaveClass('is-active')
 })

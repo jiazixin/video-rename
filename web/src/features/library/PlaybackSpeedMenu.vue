@@ -133,6 +133,8 @@
     display: flex;
     flex-direction: column;
     min-width: 96px;
+    max-height: max(88px, calc(100dvh - 170px));
+    overflow-y: auto;
     padding: var(--space-5);
     transform: translateX(50%);
     border: 1px solid var(--stage-line);
@@ -157,6 +159,16 @@
     right: var(--space-8);
     top: 50%;
     transform: translateY(-50%);
+  }
+  @media (max-height: 420px) {
+    .speed-menu {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .speed-picker .speed-menu button {
+      min-width: 70px;
+      padding-inline: var(--space-14) var(--space-24);
+    }
   }
   /* Only the entrance animates; closing is immediate like the other dropdowns. */
   .speed-menu-enter-active {

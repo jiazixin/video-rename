@@ -78,7 +78,7 @@ test('手动递归扫描发现多个目录中新视频和新子目录，不创�
   expect(beforeResponse.ok()).toBe(true)
   const before = await beforeResponse.json()
   expect(Number.isInteger(before.total)).toBe(true)
-  await page.getByRole('button', { name: '扫描当前目录及子目录', exact: true }).click()
+  await page.getByRole('button', { name: '扫描子目录（含当前目录）', exact: true }).click()
   await expect(page.getByRole('region', { name: '媒体索引扫描状态' })).toContainText('扫描完成', {
     timeout: 15000
   })
