@@ -72,7 +72,7 @@
   }
   .status-badge[data-status='cancelled'],
   .status-badge[data-status='interrupted'] {
-    --status-ink: var(--palette-7a6f81);
+    --status-ink: var(--steel);
     --status-bg: var(--palette-f4f1f5);
     --status-line: var(--palette-e3dce7);
   }

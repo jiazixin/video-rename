@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
+  import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
   import { Check, ChevronDown } from '@lucide/vue';
   type Value = string | number;
   const { options, label } = defineProps<{
@@ -19,6 +19,13 @@
   function close() {
     open.value = false;
   }
+  watch(
+    () => options.length,
+    (length) => {
+      if (!length) close();
+      else if (active.value >= length) active.value = length - 1;
+    }
+  );
   function place() {
     if (!trigger.value) return;
     const rect = trigger.value.getBoundingClientRect(),
@@ -33,6 +40,7 @@
     };
   }
   async function show() {
+    if (!options.length) return;
     if (open.value) {
       close();
       return;
@@ -58,11 +66,15 @@
     const option = options[index];
     if (!option) return;
     model.value = option.value;
+    // Teleported options don't deliver a native change through the owning form.
+    if (trigger.value?.getAttribute('aria-invalid') === 'true')
+      trigger.value.dispatchEvent(new Event('change', { bubbles: true }));
     emit('change');
     close();
     trigger.value?.focus();
   }
   async function keys(event: KeyboardEvent) {
+    if (!options.length) return;
     if (event.key === 'Escape' && open.value) {
       event.preventDefault();
       event.stopPropagation();
@@ -131,14 +143,16 @@
       type="button"
       class="select-trigger"
       role="combobox"
+      :disabled="!options.length"
       :aria-label="label"
+      :title="options.length ? selected : undefined"
       aria-haspopup="listbox"
       :aria-expanded="open"
       :aria-controls="open ? id : undefined"
       :aria-activedescendant="open ? `${id}-${active}` : undefined"
       @click="show"
       @keydown="keys"
-      ><span>{{ selected }}</span
+      ><span>{{ options.length ? selected : '暂无可选项' }}</span
       ><ChevronDown :size="15" :class="{ rotated: open }" /></button
     ><Teleport to="body"
       ><Transition name="popover"
@@ -230,7 +244,9 @@
     font-size: var(--font-size-12);
     font-weight: var(--font-weight-400);
     cursor: pointer;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex-shrink: 0;
   }
   .select-option.highlighted {
     background: var(--palette-f1f5f3);

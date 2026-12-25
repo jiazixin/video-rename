@@ -13,21 +13,12 @@
   position: relative;
   overflow: hidden;
 }
-.login-story:before {
-  content: '';
-  height: 3px;
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  background: linear-gradient(90deg, var(--palette-19976a), var(--palette-258487));
-}
 .story-copy {
   margin: auto;
   max-width: 480px;
   padding: var(--space-65) 0;
 }
-.story-copy h1 {
+.story-copy .story-title {
   font-size: var(--font-size-43);
   font-weight: var(--font-weight-500);
   line-height: var(--line-height-1-5);
@@ -49,8 +40,8 @@
   gap: var(--space-9);
   padding: var(--space-16) var(--space-18);
   border-bottom: 1px solid var(--palette-edf0ed);
-  color: var(--palette-89928b);
-  font-size: var(--font-size-10);
+  color: var(--steel);
+  font-size: var(--font-size-12);
 }
 .demo-dots {
   margin-left: auto;
@@ -72,8 +63,8 @@
 }
 .strike {
   text-decoration: line-through;
-  color: var(--palette-b4bbb6);
-  font-size: var(--font-size-10);
+  color: var(--steel);
+  font-size: var(--font-size-12);
 }
 .demo-file strong {
   font-size: var(--font-size-13);
@@ -97,8 +88,8 @@
   border-top: 1px solid var(--palette-edf0ed);
   display: flex;
   justify-content: space-between;
-  font-size: var(--font-size-9);
-  color: var(--palette-9ba59f);
+  font-size: var(--font-size-11);
+  color: var(--steel);
   border-radius: 0 0 var(--radius-11) var(--radius-11);
 }
 .demo-footer > span {
@@ -118,7 +109,7 @@
   max-width: 340px;
   width: 100%;
 }
-.login-form > h2 {
+.login-form > h1 {
   font-size: var(--font-size-28);
   letter-spacing: var(--tracking-negative-1);
   font-weight: var(--font-weight-500);
@@ -152,7 +143,7 @@
   border: 0;
   background: transparent;
   padding: var(--space-5);
-  color: var(--palette-9ca1a8);
+  color: var(--steel);
 }
 .login-submit {
   width: 100%;
@@ -173,7 +164,7 @@ button.primary.login-submit {
   align-items: center;
   justify-content: center;
   gap: var(--space-7);
-  font-size: var(--font-size-10);
+  font-size: var(--font-size-12);
   color: var(--steel);
   margin-top: var(--space-25);
 }
@@ -185,10 +176,10 @@ button.primary.login-submit {
   display: flex;
   justify-content: space-between;
   color: var(--steel);
-  font-size: var(--font-size-9);
+  font-size: var(--font-size-11);
 }
 @media (min-width: 1600px) {
-  .story-copy h1 {
+  .story-copy .story-title {
     font-size: var(--font-size-50);
   }
   .story-copy {
@@ -196,7 +187,7 @@ button.primary.login-submit {
   }
 }
 @media (max-width: 1150px) {
-  .story-copy h1 {
+  .story-copy .story-title {
     font-size: var(--font-size-35);
   }
   .login-story {

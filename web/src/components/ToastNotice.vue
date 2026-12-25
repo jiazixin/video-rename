@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { CircleAlert, CircleCheck, X } from '@lucide/vue';
+  import { modalFeedback } from './modal-scroll';
   import type { ToastItem } from './toast-types';
   const { notices, animated } = defineProps<{
     notices: readonly ToastItem[];
@@ -9,8 +10,14 @@
 </script>
 
 <template>
-  <Teleport to="body">
-    <TransitionGroup name="toast" tag="div" class="toast-stack" :css="animated">
+  <Teleport :to="modalFeedback ?? 'body'">
+    <TransitionGroup
+      name="toast"
+      tag="div"
+      class="toast-stack"
+      :class="{ inline: !!modalFeedback }"
+      :css="animated"
+    >
       <div
         v-for="notice in notices"
         :key="notice.id"
@@ -55,6 +62,21 @@
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
     pointer-events: none;
+  }
+  .toast-stack.inline {
+    position: static;
+    flex: none;
+    z-index: auto;
+    width: 100%;
+    max-width: none;
+    max-height: 18dvh;
+    gap: var(--space-4);
+    pointer-events: auto;
+  }
+  .toast-stack.inline .toast-notice {
+    padding-block: var(--space-8);
+    border-radius: 0;
+    box-shadow: none;
   }
   .toast-notice {
     position: relative;

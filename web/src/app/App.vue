@@ -46,7 +46,8 @@
           navigate('runs');
         }
       };
-    if (page.name === 'runs' || page.name === 'plans') return { ready: system.value.ready };
+    if (page.name === 'runs' || page.name === 'plans')
+      return { ready: system.value.ready, onChanged: loadSystem };
     if (page.name === 'settings') return { onChanged: loadSystem };
     return {};
   }
@@ -113,7 +114,8 @@
     onCleanup(() => {
       systemController?.abort();
     });
-    void loadSystem();
+    // Bootstrap awaits the first read before rendering the workspace.
+    if (!loading.value) void loadSystem();
   });
 </script>
 <template>

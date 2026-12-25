@@ -80,6 +80,19 @@ describe('api', () => {
     expect(session.value).toEqual({ username: 'current' })
   })
 
+  it('rejects a late successful body when the caller has cancelled the read', async () => {
+    const response = deferred<Response>()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response.promise)
+    )
+    const controller = new AbortController()
+    const result = api('/runs/analytics', { signal: controller.signal })
+    controller.abort()
+    response.resolve(Response.json({ count: 1024 }))
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('keeps an aborted request as AbortError', async () => {
     const controller = new AbortController()
     vi.stubGlobal(

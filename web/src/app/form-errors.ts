@@ -31,6 +31,7 @@ type Feedback = {
 }
 type FormState = {
   error: unknown
+  announce: boolean
   needsFocus: boolean
   dismissed: Set<string>
   feedback: Feedback[]
@@ -50,6 +51,28 @@ function clearFeedback(state: FormState) {
   state.feedback = []
 }
 
+function fieldTarget(targets: HTMLElement[], path: string) {
+  const key = (el: HTMLElement) => el.getAttribute('data-field') ?? el.getAttribute('name')
+  const target =
+    targets.find((el) => key(el) === path) ?? targets.find((el) => path.startsWith(`${key(el)}.`))
+  if (!target) return
+  const control = target.matches('input,select,textarea,button')
+    ? target
+    : target.querySelector<HTMLElement>('input,select,textarea,[role="combobox"],button')
+  if (control) return { target, control }
+}
+
+/** In dialogs announcing errors at each field, only summarize issues without a rendered control. */
+export function formErrorSummary(form: HTMLElement | null, error: unknown) {
+  const fields = fieldErrors(error)
+  if (!form || !fields.size) return errorText(error)
+  const targets = [...form.querySelectorAll<HTMLElement>('[name], [data-field]')]
+  return [...fields]
+    .filter(([path]) => !path || !fieldTarget(targets, path))
+    .map(([, text]) => text)
+    .join('；')
+}
+
 function render(form: HTMLElement, error: unknown) {
   const state = states.get(form)
   if (!state) return
@@ -64,27 +87,19 @@ function render(form: HTMLElement, error: unknown) {
   const targets = [...form.querySelectorAll<HTMLElement>('[name], [data-field]')]
   for (const [path, text] of fields) {
     if (!path || state.dismissed.has(path)) continue
-    const target =
-      targets.find(
-        (element) => (element.getAttribute('data-field') ?? element.getAttribute('name')) === path
-      ) ??
-      targets.find((element) =>
-        path.startsWith(`${element.getAttribute('data-field') ?? element.getAttribute('name')}.`)
-      )
-    if (!target) continue // The form-level alert still reports an unknown or currently hidden field.
-    const control = target.matches('input,select,textarea,button')
-      ? target
-      : target.querySelector<HTMLElement>('input,select,textarea,[role="combobox"],button')
-    if (!control) continue
+    const match = fieldTarget(targets, path)
+    if (!match) continue
+    const { target, control } = match
     const node = document.createElement('span')
     node.id = `field-error-${++nextID}`
     node.className = 'field-error'
+    if (state.announce) node.setAttribute('role', 'alert')
     node.textContent = text
     const describedBy = control.getAttribute('aria-describedby')
     const invalid = control.getAttribute('aria-invalid')
     control.setAttribute('aria-describedby', [describedBy, node.id].filter(Boolean).join(' '))
     control.setAttribute('aria-invalid', 'true')
-    const label = target.closest('label')
+    const label = target.matches('[role="group"]') ? target : target.closest('label')
     ;(label ?? target.parentElement)?.append(node)
     state.feedback.push({ path, node, control, describedBy, invalid })
   }
@@ -92,7 +107,13 @@ function render(form: HTMLElement, error: unknown) {
   // The request wrapper can report validation before the caller releases its disabled fieldset.
   // Keep focus pending until the next render enables the control.
   if (state.needsFocus && first && !first.matches(':disabled,[aria-disabled="true"]')) {
+    const section = first.closest('details')
+    if (section) section.open = true
     first.focus({ preventScroll: true })
+    if (first.closest('[role="dialog"]') && typeof first.scrollIntoView === 'function')
+      (first.closest('[data-field][role="group"],label') ?? first).scrollIntoView({
+        block: 'center'
+      })
     state.needsFocus = document.activeElement !== first
   }
 }
@@ -102,6 +123,7 @@ export const vFormErrors: ObjectDirective<HTMLElement, unknown> = {
   mounted(form, binding) {
     const state: FormState = {
       error: undefined,
+      announce: !!binding.modifiers.announce,
       needsFocus: false,
       dismissed: new Set(),
       feedback: [],

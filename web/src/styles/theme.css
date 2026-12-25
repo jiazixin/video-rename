@@ -226,11 +226,12 @@ button.primary:active:not(:disabled) {
   border-color: var(--tone-green-line);
   filter: saturate(1.35) brightness(0.97);
 }
+summary:focus-visible,
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid var(--palette-a8d9cb);
+  outline: 3px solid var(--tone-green-ink);
   outline-offset: 3px;
 }
 input,
@@ -243,8 +244,38 @@ select {
   min-width: 0;
   color: var(--ink);
 }
-input::placeholder {
-  color: var(--palette-94979e);
+.batch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+  padding: var(--space-14) var(--space-20);
+  background: var(--palette-f5f9f7);
+  border-bottom: 1px solid var(--line);
+}
+.batch-toolbar strong {
+  font-size: var(--font-size-12);
+  margin-right: auto;
+}
+.batch-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: var(--space-6) var(--space-12);
+  gap: var(--space-6);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-8);
+  background: var(--palette-ffffff);
+  color: var(--steel);
+  font-size: var(--font-size-12);
+  font-weight: var(--font-weight-500);
+  line-height: var(--line-height-20);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--steel);
+  opacity: 1;
 }
 input[type='checkbox'],
 input[type='radio'] {
@@ -388,15 +419,6 @@ svg {
   flex-shrink: 0;
   stroke-width: 1.6;
 }
-.eyebrow {
-  font-size: var(--font-size-10);
-  font-weight: var(--font-weight-600);
-  letter-spacing: var(--tracking-1-6);
-  color: var(--ash);
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
 .signal {
   width: 6px;
   height: 6px;
@@ -499,10 +521,6 @@ code {
   justify-content: space-between;
   gap: var(--space-24);
   margin-bottom: var(--space-30);
-}
-.page-heading .eyebrow {
-  margin-bottom: var(--space-12);
-  font-size: var(--font-size-9);
 }
 .page-heading h1 {
   margin-bottom: var(--space-9);
@@ -633,7 +651,7 @@ tbody tr:hover {
 .badge {
   font-size: var(--font-size-10);
   font-weight: var(--font-weight-400);
-  color: var(--palette-8c9096);
+  color: var(--steel);
   border: 1px solid var(--palette-e7e9ec);
   border-radius: var(--radius-4);
   background: var(--palette-fafbfc);
@@ -924,7 +942,7 @@ textarea {
   font-size: var(--font-size-13);
 }
 textarea:focus-visible {
-  outline: 3px solid var(--palette-a8d9cb);
+  outline: 3px solid var(--tone-green-ink);
   outline-offset: 3px;
 }
 
@@ -1178,7 +1196,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-9db8ac: #9db8ac;
   --palette-70747e: #70747e;
   --palette-a65c33: #a65c33;
-  --palette-a8d9cb: #a8d9cb;
   --palette-a9d8bf: #a9d8bf;
   --palette-b23b35: #b23b35;
   --palette-b3bab6: #b3bab6;

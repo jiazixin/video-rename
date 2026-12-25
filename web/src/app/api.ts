@@ -153,11 +153,13 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 async function send<T>(path: string, options: ApiOptions): Promise<T> {
   const { method = 'GET', body, signal, headers = {} } = options
   const timeout = AbortSignal.timeout(requestTimeoutMs)
+  // Keep the combined signal alive while WebKit is waiting for headers or the body.
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
       method,
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: requestSignal,
       headers: {
         'Content-Type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json',
         ...headers
@@ -169,10 +171,11 @@ async function send<T>(path: string, options: ApiOptions): Promise<T> {
     throw clientFailure(error, signal, timeout)
   }
   const requestId = response.headers.get('X-Request-ID') ?? ''
-  if (response.status === 401 && !signal?.aborted && !timeout.aborted) setSession(null)
+  if (response.status === 401 && !requestSignal.aborted) setSession(null)
   let data: unknown
   try {
     const text = await response.text()
+    requestSignal.throwIfAborted()
     // 204 and an accepted request without a status body have nothing to parse.
     if (text === '' && response.ok) return undefined as T
     data = JSON.parse(text)

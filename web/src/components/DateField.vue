@@ -337,7 +337,7 @@
     color: var(--palette-48735b);
   }
   .calendar-day:focus-visible {
-    outline: 2px solid var(--palette-a8d9cb);
+    outline: 2px solid var(--tone-green-ink);
     outline-offset: 0;
   }
   @media (max-width: 800px) {

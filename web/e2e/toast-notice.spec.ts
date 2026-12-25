@@ -138,6 +138,7 @@ test('浮动提示保留重复消息、最新置顶，并独立关闭和到期',
             category: 'success',
             action: 'manual',
             operation: 1,
+            can_restore: true,
             old_path: '原名.mp4',
             new_path: '新名.mp4',
             created: '2026-10-02T00:00:00.000Z'

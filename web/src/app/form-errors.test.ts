@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import { defineComponent, h, shallowRef, withDirectives, type Ref } from 'vue'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from './api'
-import { fieldErrors, vFormErrors } from './form-errors'
+import { fieldErrors, formErrorSummary, vFormErrors } from './form-errors'
 
 afterEach(cleanup)
 
@@ -55,6 +55,21 @@ it('associates multiple server errors with controls, focuses the first and clear
   await waitFor(() => {
     expect(view.container.querySelectorAll('.field-error')).toHaveLength(0)
   })
+})
+
+it('only announces unmapped errors in the dialog summary, even with conditional fields', () => {
+  const error = invalid()
+  const form = document.createElement('form')
+  const workers = document.createElement('input')
+  workers.name = 'workers'
+  form.append(workers)
+  expect(formErrorSummary(form, error)).toBe(fieldErrors(error).get('title'))
+  const title = document.createElement('input')
+  title.dataset.field = 'title'
+  form.append(title)
+  expect(formErrorSummary(form, error)).toBe('')
+  workers.remove()
+  expect(formErrorSummary(form, error)).toBe(fieldErrors(error).get('workers'))
 })
 
 it('renders initial errors when a form mounts and ignores malformed server field payloads', () => {

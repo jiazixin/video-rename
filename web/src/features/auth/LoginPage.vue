@@ -35,12 +35,12 @@
 </script>
 <template>
   <div class="login-page"
-    ><div class="login-story"
+    ><aside class="login-story" aria-label="视频重命名示例"
       ><a class="brand" href="/"
         ><span class="brand-mark"><img src="/logo.png" alt="" width="32" height="32" /></span
         >video-rename<span class="edition">LOCAL WORKSPACE</span></a
       ><div class="story-copy"
-        ><h1>视频重命名</h1
+        ><p class="story-title">视频重命名</p
         ><div class="story-demo" aria-hidden="true"
           ><div class="demo-heading"
             ><Folder :size="18" /><span>我的影像 / 旅行记录</span
@@ -52,10 +52,10 @@
             ><span class="check-round"><Check :size="15" /></span></div
           ><div class="demo-footer"><span>自动命名</span></div></div
         ></div
-      ></div
+      ></aside
     ><main class="login-main"
       ><div class="login-form"
-        ><h2>登录工作台</h2><p>使用配置文件中设置的账号，管理你的视频库。</p
+        ><h1>登录工作台</h1><p>使用配置文件中设置的账号，管理你的视频库。</p
         ><form v-form-errors="formError" @submit.prevent="login"
           ><label
             >用户名<input

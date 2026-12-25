@@ -1,22 +1,40 @@
 <script setup lang="ts">
-  import { nextTick, onMounted, onUnmounted, ref } from 'vue';
+  import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
   import { lockScroll, unlockScroll } from './modal-scroll';
   import { X } from '@lucide/vue';
   defineOptions({ inheritAttrs: false });
-  const { title, wide, theater, contained } = defineProps<{
+  const {
+    title,
+    wide,
+    theater,
+    contained,
+    submitError = ''
+  } = defineProps<{
     title: string;
     wide?: boolean;
     theater?: boolean;
     contained?: boolean;
+    submitError?: string;
   }>();
   const emit = defineEmits<{ close: [] }>();
-  const panel = ref<HTMLElement>();
+  const panel = ref<HTMLElement>(),
+    backdrop = ref<HTMLElement>(),
+    feedback = ref<HTMLElement>();
+  const alert = ref<HTMLElement>();
+  watch(
+    () => submitError,
+    () => {
+      if (submitError && !panel.value?.querySelector('.field-error'))
+        alert.value?.focus({ preventScroll: true });
+    },
+    { flush: 'post' }
+  );
   const previous = document.activeElement as HTMLElement | null;
   function keys(e: KeyboardEvent) {
     const topDialog = Array.from(
       document.querySelectorAll('.modal-backdrop:not([inert]) > [role="dialog"][aria-modal="true"]')
     ).at(-1);
-    if (topDialog !== panel.value) return;
+    if (topDialog !== panel.value || e.isComposing) return;
     if (e.key === 'Escape') {
       emit('close');
       return;
@@ -43,7 +61,7 @@
     }
   }
   onMounted(() => {
-    lockScroll();
+    if (backdrop.value && feedback.value) lockScroll(backdrop.value, feedback.value, previous);
     // Media viewers take focus on the panel itself: landing on the first tool button would
     // light its focus ring at the first key press and let Space trigger it.
     void nextTick(() => {
@@ -53,15 +71,18 @@
     });
     document.addEventListener('keydown', keys);
   });
-  onUnmounted(() => {
-    unlockScroll();
+  onBeforeUnmount(() => {
     document.removeEventListener('keydown', keys);
-    previous?.focus();
+    if (backdrop.value) unlockScroll(backdrop.value)?.focus({ preventScroll: true });
   });
 </script>
 <!-- Wrap each v-if'd Modal in ModalTransition, which teleports it and animates open and close. -->
 <template>
-  <div class="modal-backdrop" :class="{ theater }" @mousedown.self.prevent="emit('close')"
+  <div
+    ref="backdrop"
+    class="modal-backdrop"
+    :class="{ theater }"
+    @mousedown.self.prevent="emit('close')"
     ><section
       v-bind="$attrs"
       ref="panel"
@@ -71,14 +92,23 @@
       :tabindex="theater ? -1 : undefined"
       class="modal"
       :class="{ wide, 'theater-modal': theater, 'contained-modal': contained }"
-      ><header
+      ><header role="none"
         ><div class="modal-heading"
           ><h2>{{ title }}</h2
           ><slot name="header" /></div
         ><button class="icon-btn" aria-label="关闭" @click="emit('close')"
           ><X :size="20" /></button></header
-      ><div class="modal-content"><slot /></div
-      ><footer v-if="$slots.footer" class="modal-footer"><slot name="footer" /></footer></section
+      ><div ref="feedback" class="modal-feedback"></div><div class="modal-content"><slot /></div
+      ><footer v-if="$slots.footer" role="none" class="modal-footer">
+        <div
+          v-if="submitError"
+          ref="alert"
+          class="notice error submit-error"
+          tabindex="-1"
+          role="alert"
+          >{{ submitError }}</div
+        >
+        <slot name="footer" /></footer></section
   ></div>
 </template>
 
@@ -120,6 +150,9 @@
   }
   .modal > header h2 {
     font-size: var(--modal-title-size, var(--font-size-16));
+  }
+  .modal-feedback {
+    display: contents;
   }
   .modal-content {
     padding: var(--modal-content-padding, var(--space-24));
@@ -244,6 +277,13 @@
     padding: var(--space-12) var(--space-24) var(--space-16);
     border-top: 1px solid var(--line);
   }
+  .submit-error {
+    max-height: min(18dvh, 112px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    margin: 0 0 var(--space-8);
+    padding: var(--space-8) var(--space-12);
+  }
   .modal-footer :deep(.modal-actions) {
     margin: 0;
     padding: 0;
@@ -261,6 +301,15 @@
     }
     .modal-footer {
       padding: var(--space-12) var(--space-16);
+    }
+  }
+  @media (max-height: 500px) {
+    .modal > header,
+    .modal-footer {
+      padding: var(--space-6) var(--space-14);
+    }
+    .contained-modal > .modal-content {
+      padding: var(--space-6) var(--space-14);
     }
   }
 </style>

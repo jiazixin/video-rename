@@ -69,7 +69,7 @@
 <template>
   <div class="workspace">
     <aside class="sidebar">
-      <RouterLink to="/library" class="brand"
+      <RouterLink to="/library" class="brand" aria-label="video-rename，返回文件目录"
         ><span class="brand-mark"><img src="/logo.png" alt="" width="40" height="40" /></span
         ><span>video-rename</span></RouterLink
       >
@@ -162,13 +162,6 @@
     white-space: nowrap;
   }
 
-  .edition {
-    font-size: var(--font-size-9);
-    color: var(--ash);
-    letter-spacing: var(--tracking-1);
-    margin-left: var(--space-14);
-    font-weight: var(--font-weight-500);
-  }
   .workspace {
     display: flex;
     min-height: 100vh;
@@ -273,72 +266,14 @@
       padding: var(--space-50) var(--space-60);
     }
   }
-  @media (max-width: 1150px) {
-    .page-main {
-      padding: var(--space-30) var(--space-24);
-    }
-  }
-  @media (max-width: 1150px) {
-    .sidebar {
-      width: 205px;
-    }
-  }
-  @media (max-width: 1150px) {
-    .workspace-main {
-      margin-left: var(--space-205);
-    }
-  }
-  @media (max-width: 1150px) {
-    .edition {
-      display: none;
-    }
-  }
-  @media (max-width: 800px) {
-    .sidebar {
-      width: 70px;
-      padding: var(--space-20) var(--space-9);
-    }
-  }
-  @media (max-width: 800px) {
-    .sidebar .brand > span:not(.brand-mark),
-    .sidebar-caption,
-    .sidebar nav button > span,
-    .sidebar-footer .model-box,
-    .account > div:not(.avatar),
-    .sidebar .brand {
-      display: none;
-    }
-  }
-  @media (max-width: 800px) {
-    .sidebar nav {
-      margin-top: var(--space-70);
-    }
-  }
-  @media (max-width: 800px) {
-    .sidebar nav button {
-      justify-content: center;
-      padding: var(--space-12);
-    }
-  }
-  @media (max-width: 800px) {
-    .account {
-      flex-direction: column;
-      padding: var(--space-20) 0;
-    }
-  }
-  @media (max-width: 800px) {
-    .account .icon-btn {
-      margin: 0;
-    }
-  }
-  @media (max-width: 800px) {
-    .workspace-main {
-      margin-left: var(--space-70);
-    }
-  }
-  @media (max-width: 800px) {
+  @media (max-width: 1240px) {
     .page-main {
       padding: var(--space-26) var(--space-20);
+    }
+    .sidebar .brand > span:not(.brand-mark),
+    .sidebar nav button > span,
+    .account > div:not(.avatar) {
+      display: none;
     }
   }
 
@@ -468,12 +403,6 @@
     align-items: center;
     justify-content: space-between;
   }
-  .sidebar .model-box .eyebrow {
-    font-size: var(--font-size-12);
-    font-weight: var(--font-weight-500);
-    letter-spacing: 0;
-    color: var(--sidebar-muted);
-  }
   .model-name {
     display: flex;
     align-items: center;
@@ -565,7 +494,7 @@
     padding: var(--space-8) var(--space-12);
     overflow-wrap: anywhere;
   }
-  @media (max-width: 800px) {
+  @media (max-width: 1240px) {
     .workspace {
       --sidebar-width: 64px;
     }
@@ -622,7 +551,7 @@
     background: var(--tone-green-bg);
     color: var(--tone-green-ink);
   }
-  @media (max-width: 800px) {
+  @media (max-width: 1240px) {
     .sidebar .nav-toggle {
       display: inline-flex;
       flex: none;
