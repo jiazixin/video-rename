@@ -94,11 +94,14 @@ writeFileSync(join(audioNumberingDir, 'clip.mp4'), 'untouched video')
 const rulesDir = join(media, '编号规则测试')
 mkdirSync(rulesDir)
 for (const name of ['x.jpg', 'y.png']) writeFileSync(join(rulesDir, name), name)
-const treeDir = join(media, '递归编号测试')
-for (const dir of ['', '子目录', '子目录/孙目录', '另一个目录']) {
-  mkdirSync(join(treeDir, dir), { recursive: true })
-  for (const name of ['photo.JPG', 'song.MP3', 'clip.mp4'])
-    writeFileSync(join(treeDir, dir, name), name)
+// 编号用例会改写文件名，矮屏预览需要独立的原始目录树。
+for (const tree of ['递归编号测试', '矮屏编号预览测试']) {
+  for (const dir of ['', '子目录', '子目录/孙目录', '另一个目录']) {
+    const directory = join(media, tree, dir)
+    mkdirSync(directory, { recursive: true })
+    for (const name of ['photo.JPG', 'song.MP3', 'clip.mp4'])
+      writeFileSync(join(directory, name), name)
+  }
 }
 const markDir = join(media, '标记保护测试')
 for (const dir of ['', '子目录']) mkdirSync(join(markDir, dir), { recursive: true })

@@ -776,7 +776,7 @@ test('窄屏选择触控区和批量弹窗返回焦点', async ({ page, browserN
 })
 
 test('矮屏确认编号前直接看见原名与新名，展开规则后仍能滚动核对', async ({ page }) => {
-  await button(page, '递归编号测试').click()
+  await button(page, '矮屏编号预览测试').click()
   await expect(page.getByText('photo.JPG', { exact: true })).toBeVisible()
   await button(page, '编号').click()
   const dialog = page.getByRole('dialog', { name: '目录编号预览' })
