@@ -62,6 +62,48 @@ describe('ModalDialog', () => {
     rects.mockRestore()
   })
 
+  it('restores focus inside the editor when a nested dialog loses its trigger', async () => {
+    const editor = render(ModalDialog, {
+      props: { title: '编辑计划' },
+      slots: { default: '<button>预览</button>' }
+    })
+    await nextTick()
+    const preview = screen.getByRole('button', { name: '预览' })
+    preview.focus()
+    const confirm = render(ModalDialog, { props: { title: '放弃修改？' } })
+    await nextTick()
+    preview.setAttribute('disabled', '')
+    confirm.unmount()
+    expect(screen.getByRole('button', { name: '关闭' })).toHaveFocus()
+    editor.unmount()
+  })
+
+  it('recovers focus from outside the dialog in either tab direction', async () => {
+    const user = userEvent.setup()
+    const rects = vi
+      .spyOn(HTMLElement.prototype, 'getClientRects')
+      .mockReturnValue([new DOMRect()] as unknown as DOMRectList)
+    const outside = document.createElement('button')
+    outside.dataset.fixtureTrigger = ''
+    document.body.append(outside)
+    const editor = render(ModalDialog, {
+      props: { title: '编辑计划' },
+      slots: { default: '<button>预览</button>' }
+    })
+    await nextTick()
+    try {
+      outside.focus()
+      await user.tab({ shift: true })
+      expect(screen.getByRole('button', { name: '预览' })).toHaveFocus()
+      screen.getByRole('button', { name: '预览' }).blur()
+      await user.tab()
+      expect(screen.getByRole('button', { name: '关闭' })).toHaveFocus()
+    } finally {
+      editor.unmount()
+      rects.mockRestore()
+    }
+  })
+
   it('sends Escape to the top dialog and keeps scrolling locked until every dialog closes', async () => {
     const user = userEvent.setup()
     const closeFirst = vi.fn()

@@ -30,50 +30,57 @@
     { flush: 'post' }
   );
   const previous = document.activeElement as HTMLElement | null;
+  function focusInitial() {
+    if (!panel.value?.isConnected || backdrop.value?.inert) return;
+    // A viewer focuses its panel so Space won't trigger the first tool.
+    if (theater) panel.value.focus();
+    else panel.value.querySelector<HTMLElement>('input:enabled,button:enabled')?.focus();
+  }
   function keys(e: KeyboardEvent) {
     const topDialog = Array.from(
       document.querySelectorAll('.modal-backdrop:not([inert]) > [role="dialog"][aria-modal="true"]')
     ).at(-1);
-    if (topDialog !== panel.value || e.isComposing) return;
+    if (!panel.value || topDialog !== panel.value || e.isComposing) return;
     if (e.key === 'Escape') {
       emit('close');
       return;
     }
     if (e.key === 'Tab') {
-      const items = panel.value?.querySelectorAll<HTMLElement>(
+      const items = panel.value.querySelectorAll<HTMLElement>(
         'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"]'
       );
-      if (!items?.length) return;
-      const visible = Array.from(items).filter((item) => item.getClientRects().length);
+      const visible = Array.from(items).filter(
+        (item) => item.tabIndex >= 0 && item.getClientRects().length
+      );
       const first = visible[0],
         last = visible[visible.length - 1];
       if (!first || !last) return;
-      // A media viewer focuses the panel itself; going back from there must
-      // wrap to the last control instead of leaving the dialog.
-      const onPanel = document.activeElement === panel.value;
-      if (e.shiftKey && (document.activeElement === first || onPanel)) {
+      const active = document.activeElement;
+      // A disabled or removed control can leave focus on the document.
+      if (
+        active === panel.value ||
+        !panel.value.contains(active) ||
+        active === (e.shiftKey ? first : last)
+      ) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+        (e.shiftKey ? last : first).focus();
       }
     }
   }
   onMounted(() => {
-    if (backdrop.value && feedback.value) lockScroll(backdrop.value, feedback.value, previous);
-    // Media viewers take focus on the panel itself: landing on the first tool button would
-    // light its focus ring at the first key press and let Space trigger it.
-    void nextTick(() => {
-      if (!panel.value?.isConnected) return;
-      if (theater) panel.value.focus();
-      else panel.value.querySelector<HTMLElement>('input,button')?.focus();
-    });
+    if (backdrop.value && feedback.value)
+      lockScroll({
+        backdrop: backdrop.value,
+        feedback: feedback.value,
+        trigger: previous,
+        focusInitial
+      });
+    void nextTick(focusInitial);
     document.addEventListener('keydown', keys);
   });
   onBeforeUnmount(() => {
     document.removeEventListener('keydown', keys);
-    if (backdrop.value) unlockScroll(backdrop.value)?.focus({ preventScroll: true });
+    if (backdrop.value) unlockScroll(backdrop.value);
   });
 </script>
 <!-- Wrap each v-if'd Modal in ModalTransition, which teleports it and animates open and close. -->

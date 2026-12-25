@@ -194,7 +194,11 @@
           ></label
         ><div class="preview-rule"
           ><code>{{ expression }}</code
-          ><button type="button" :disabled="previewing || busy" @click="showPreview"
+          ><button
+            type="button"
+            :disabled="busy"
+            :aria-disabled="previewing || undefined"
+            @click="showPreview"
             >{{ previewing ? '正在预览…' : '预览执行时间' }}<ChevronRight :size="14" /></button
         ></div>
         <div v-if="times" class="schedule-preview" role="status">

@@ -85,7 +85,7 @@ export function usePlanForm({ editor, mode, source, notify, onSaved }: PlanFormO
     return false
   }
   async function showPreview() {
-    if (busy.value) return
+    if (busy.value || previewing.value) return
     invalidatePreview()
     error.value = ''
     if (!validDays()) return

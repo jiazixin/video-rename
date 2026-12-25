@@ -34,6 +34,9 @@
   border: 0;
   padding: 0;
 }
+.preview-rule button[aria-disabled='true'] {
+  cursor: wait;
+}
 .schedule-preview {
   font-size: var(--font-size-13);
   line-height: var(--line-height-1-9);

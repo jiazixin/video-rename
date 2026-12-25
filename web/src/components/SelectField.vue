@@ -260,6 +260,7 @@
   }
   .form-grid .select-field {
     width: 100%;
+    min-width: 0;
   }
   .pagination .select-field {
     min-width: 125px;

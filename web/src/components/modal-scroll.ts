@@ -1,6 +1,11 @@
 import { shallowRef } from 'vue'
 
-type Layer = { backdrop: HTMLElement; feedback: HTMLElement; trigger: HTMLElement | null }
+type Layer = {
+  backdrop: HTMLElement
+  feedback: HTMLElement
+  trigger: HTMLElement | null
+  focusInitial: () => void
+}
 const layers: Layer[] = []
 export const modalFeedback = shallowRef<HTMLElement>()
 
@@ -8,18 +13,14 @@ let oldOverflow = ''
 let oldPadding = ''
 
 /** Locks document scrolling until every open dialog has released its lock. */
-export function lockScroll(
-  backdrop: HTMLElement,
-  feedback: HTMLElement,
-  trigger: HTMLElement | null
-): void {
+export function lockScroll(layer: Layer): void {
   const previous = layers.at(-1)
   if (previous) {
     previous.backdrop.inert = true
     previous.backdrop.setAttribute('aria-hidden', 'true')
   }
-  layers.push({ backdrop, feedback, trigger })
-  modalFeedback.value = feedback
+  layers.push(layer)
+  modalFeedback.value = layer.feedback
   if (previous) return
   oldOverflow = document.body.style.overflow
   oldPadding = document.body.style.paddingRight
@@ -28,26 +29,28 @@ export function lockScroll(
   if (gap) document.body.style.paddingRight = `${gap}px`
 }
 
-/** Restores the document's previous scrolling styles after the last dialog. */
-export function unlockScroll(backdrop: HTMLElement): HTMLElement | null {
+/** Returns focus to the exposed layer and restores scrolling after the last dialog. */
+export function unlockScroll(backdrop: HTMLElement): void {
   const index = layers.findIndex((layer) => layer.backdrop === backdrop)
-  if (index < 0) return null
+  if (index < 0) return
   const [removed] = layers.splice(index, 1)
   const trigger = removed?.trigger ?? null
   // A discard decision may remove the editor before its confirmation.
   const above = layers[index]
   if (above) {
     above.trigger = trigger
-    return null
+    return
   }
   const top = layers.at(-1)
   modalFeedback.value = top?.feedback
   if (top) {
     top.backdrop.removeAttribute('aria-hidden')
     top.backdrop.inert = false
-    return trigger
+    if (trigger && top.backdrop.contains(trigger)) trigger.focus({ preventScroll: true })
+    if (!top.backdrop.contains(document.activeElement)) top.focusInitial()
+    return
   }
   document.body.style.overflow = oldOverflow
   document.body.style.paddingRight = oldPadding
-  return trigger
+  trigger?.focus({ preventScroll: true })
 }

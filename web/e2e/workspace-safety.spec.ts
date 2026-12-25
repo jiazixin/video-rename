@@ -887,6 +887,77 @@ test('放弃嵌套编辑弹窗后焦点回到初始按钮', async ({ page }) => 
   }
 })
 
+test('预览等待期间退出放弃确认，焦点和正反向 Tab 留在计划窗内', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 650 })
+  let release: () => void = () => {
+    throw new Error('preview gate not ready')
+  }
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requests = 0
+  await page.route('**/api/schedules/preview', async (route) => {
+    requests++
+    await gate
+    await route.fulfill({ json: { items: ['2026-09-21T02:30:00+08:00'] } })
+  })
+  await page.goto('/plans')
+  await button(page, '新建自动计划').press('Enter')
+  const editor = page.getByRole('dialog', { name: '新建自动计划' })
+  const name = editor.getByLabel('计划名称', { exact: true })
+  await name.fill('整理旅行视频')
+  const preview = button(page, '预览执行时间')
+  await preview.press('Enter')
+  await expect.poll(() => requests).toBe(1)
+  const pending = button(page, '正在预览…')
+  await expect(pending).toBeDisabled()
+  await expect(pending).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  const discard = page.getByRole('dialog', { name: '放弃计划修改？' })
+  await expect(discard.getByRole('button', { name: '关闭' })).toBeFocused()
+  release()
+  await expect(page.getByText(/接下来 1 次执行/)).toBeAttached()
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeFocused()
+  await expect(name).toHaveValue('整理旅行视频')
+  expect(requests).toBe(1)
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  for (const key of [tab, 'Shift+' + tab, 'Shift+' + tab]) {
+    await page.keyboard.press(key)
+    expect(await editor.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  }
+})
+
+test('计划频率和时区之间保留完整的网格间距与焦点环', async ({ page, browserName }) => {
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const editor = page.getByRole('dialog', { name: '新建自动计划' })
+  const frequency = editor.getByRole('combobox', { name: '执行频率' })
+  const timezone = editor.getByLabel('时区', { exact: true })
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 900 })
+    await frequency.focus()
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+    )
+    await expect(timezone).toBeFocused()
+    await settleAnimations(page)
+    const left = defined(await frequency.boundingBox())
+    const right = defined(await timezone.boundingBox())
+    const hour = defined(await editor.getByLabel('小时', { exact: true }).boundingBox())
+    const minute = defined(await editor.getByLabel('分钟', { exact: true }).boundingBox())
+    const gap = right.x - left.x - left.width
+    expect(gap).toBeCloseTo(minute.x - hour.x - hour.width, 0)
+    const ring = await timezone.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    })
+    expect(ring).toBeGreaterThan(0)
+    expect(gap).toBeGreaterThan(ring)
+  }
+})
+
 test('同名同主机的模型仍能按模型名和配置编号核对', async ({ page }) => {
   await page.route('**/api/model-configs', (route) =>
     route.fulfill({
