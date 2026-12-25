@@ -221,7 +221,7 @@ test('字段与开关只在控件本身响应点击', async ({ page }) => {
   await page.getByLabel('选择 2026 · 旅行记录', { exact: true }).check()
   await page
     .getByRole('group', { name: '批量操作' })
-    .getByRole('button', { name: '抽帧', exact: true })
+    .getByRole('button', { name: '抽帧所选项', exact: true })
     .click()
   await dialogFocused(page)
   await sweep(page, '批量抽帧', found)

@@ -66,6 +66,8 @@ test('登录、目录、手动改名、冲突保护和还原', async ({ page }) 
   await editor.fill('已占用名称')
   await editor.press('Enter')
   await expect(bodyRows(page).getByRole('alert')).toContainText('目标已存在')
+  await expect(bodyRows(page).getByRole('alert')).toContainText('原文件未改名')
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
   await editor.fill('海边散步')
   await editor.press('Enter')
   await expect(page.getByText('海边散步.mp4', { exact: true })).toBeVisible({ timeout: 10000 })
@@ -80,12 +82,29 @@ test('登录、目录、手动改名、冲突保护和还原', async ({ page }) 
   ).toBeEnabled()
   await page.getByRole('button', { name: '运行记录', exact: true }).click()
   await expect(bodyRows(page).getByText('手动命名', { exact: true }).first()).toBeVisible()
+  await bodyRows(page)
+    .filter({ hasText: '海边散步.mp4' })
+    .filter({ hasText: '手动命名' })
+    .first()
+    .getByRole('button', { name: '详情' })
+    .click()
+  await expect(page.getByRole('dialog')).toContainText('本次改名已还原')
+  await expect(page.getByRole('dialog')).toContainText('还原操作 #')
+  await expect(page.getByRole('button', { name: '还原此次命名' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await expect(
     bodyRows(page)
       .getByText(/目标已存在/)
       .first()
   ).toBeVisible()
+  await bodyRows(page)
+    .filter({ hasText: 'VID_20260920_001.mp4' })
+    .first()
+    .getByRole('button', { name: '详情' })
+    .click()
+  await expect(page.getByRole('dialog')).toContainText('已占用名称.mp4（未生效）')
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '退出登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '登录工作台' })).toBeVisible()
 })
@@ -410,6 +429,7 @@ test('状态颜色、每页居中和日志日历', async ({ page }) => {
     .click()
   await expect(page.getByRole('button', { name: '起始日期', exact: true })).toHaveText('起始日期')
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '筛选（1）', exact: true }).click()
   await page.getByRole('button', { name: '结束日期', exact: true }).click()
   const bounds = await page.getByRole('dialog', { name: '结束日期日历' }).boundingBox()
   expect(defined(bounds).x).toBeGreaterThanOrEqual(0)
@@ -511,6 +531,7 @@ test('多选命名入队后不等待慢速状态查询', async ({ page }) => {
       page.getByRole('status').filter({ hasText: '重命名批次 #999 已加入队列' })
     ).toBeVisible()
     // A delayed status refresh must not keep the shared saving flag locked.
+    await page.getByRole('button', { name: '整个目录操作', exact: true }).click()
     await page
       .getByRole('group', { name: '当前目录操作' })
       .getByRole('button', { name: '标记', exact: true })
@@ -608,9 +629,9 @@ test('弹窗锁滚动、多选反选、批量还原和视频播放', async ({ pa
   await expect(bodyRows(page)).toHaveCount(100)
   await page.getByRole('button', { name: '多选', exact: true }).click()
   await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
-  await page.getByRole('button', { name: '反选', exact: true }).click()
+  await page.getByRole('button', { name: '反选本页', exact: true }).click()
   await expect(bodyRows(page).getByRole('checkbox', { checked: true })).toHaveCount(99)
-  await page.getByRole('button', { name: '反选', exact: true }).click()
+  await page.getByRole('button', { name: '反选本页', exact: true }).click()
   await expect(bodyRows(page).getByRole('checkbox', { checked: true })).toHaveCount(1)
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.getByText('已选 1 项', { exact: true })).toBeVisible()
@@ -754,6 +775,7 @@ test('模型 URL 预设、检测模型、密钥保留与编辑参数', async ({ 
   await page.getByRole('combobox', { name: '检测到的模型', exact: true }).click()
   await page.getByRole('option', { name: 'second-model', exact: true }).click()
   await expect(page.getByLabel('模型名称', { exact: true })).toHaveValue('second-model')
+  await page.getByText('高级参数', { exact: true }).click()
   await page.getByLabel('温度', { exact: true }).fill('0')
   await page.getByLabel('最大输出 token', { exact: true }).fill('2048')
   await page.getByRole('combobox', { name: '命名提示词', exact: true }).click()
@@ -774,6 +796,7 @@ test('模型 URL 预设、检测模型、密钥保留与编辑参数', async ({ 
   await page.screenshot({ path: 'test-results/model-configs-desktop.png', animations: 'disabled' })
   await page.getByRole('button', { name: '编辑模型配置 检测与密钥测试', exact: true }).click()
   await expect(page.getByLabel('API 密钥', { exact: true })).toHaveValue('')
+  await page.getByText('高级参数', { exact: true }).click()
   await expect(page.getByLabel('温度', { exact: true })).toHaveValue('0')
   await page.getByLabel('温度', { exact: true }).fill('0.5')
   await page.getByRole('button', { name: '保存配置', exact: true }).click()
@@ -997,6 +1020,8 @@ test('失败记录诊断展开、收起与复制', async ({ page }) => {
         items: [
           {
             id: 999,
+            has_request: true,
+            has_response: true,
             category: 'failure',
             action: 'automatic',
             old_path: 'clip.mp4',
@@ -1020,6 +1045,7 @@ test('失败记录诊断展开、收起与复制', async ({ page }) => {
   )
   await page.getByRole('button', { name: '运行记录', exact: true }).click()
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
   await page.getByRole('button', { name: '原始请求', exact: true }).click()
   await expect(page.getByRole('region', { name: '诊断内容' })).toContainText('max_tokens')
   await page.getByRole('button', { name: '原始响应', exact: true }).click()
@@ -1040,6 +1066,7 @@ test('思考模式参数选择、保存与预算校验', async ({ page }) => {
     await page.getByRole('combobox', { name: label, exact: true }).click()
     await page.getByRole('option', { name, exact: true }).click()
   }
+  await page.getByText('高级参数', { exact: true }).click()
   await page.getByLabel('并发任务数', { exact: true }).fill('4')
   await page.getByLabel('配置名称', { exact: true }).fill('思考控制测试')
   await page.getByLabel('服务 URL', { exact: true }).fill(modelURL())
@@ -1051,6 +1078,7 @@ test('思考模式参数选择、保存与预算校验', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: '编辑模型配置 思考控制测试', exact: true }).click()
+  await page.getByText('高级参数', { exact: true }).click()
   await expect(page.getByLabel('并发任务数', { exact: true })).toHaveValue('4')
   await expect(page.getByRole('combobox', { name: '思考模式', exact: true })).toHaveText('关闭思考')
   await expect(page.getByRole('combobox', { name: '思考参数类型', exact: true })).toHaveText(
@@ -1085,6 +1113,7 @@ test('llama.cpp 预算保存与参数双列布局', async ({ page }) => {
     await page.getByRole('combobox', { name: label, exact: true }).click()
     await page.getByRole('option', { name, exact: true }).click()
   }
+  await page.getByText('高级参数', { exact: true }).click()
   await page.getByLabel('配置名称', { exact: true }).fill('llama预算测试')
   await page.getByLabel('服务 URL', { exact: true }).fill(modelURL())
   await page.getByLabel('模型名称', { exact: true }).fill('qwen-local')
@@ -1103,6 +1132,7 @@ test('llama.cpp 预算保存与参数双列布局', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: '编辑模型配置 llama预算测试', exact: true }).click()
+  await page.getByText('高级参数', { exact: true }).click()
   await expect(budget).toHaveValue('512')
   await expect(max).toHaveValue('2048')
   await expect(page.getByRole('combobox', { name: '思考参数类型', exact: true })).toHaveText(
@@ -1260,7 +1290,11 @@ test('清除已选和全部历史不影响还原', async ({ page }) => {
   await page.getByRole('button', { name: '确认清除', exact: true }).click()
   await expect(row).toHaveCount(0)
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
-  await expect(page.getByRole('group', { name: '失败诊断' }).first()).toBeVisible()
+  const failed = bodyRows(page).filter({ hasText: '清除保留测试.mp4' }).first()
+  await expect(failed).toBeVisible()
+  await failed.getByRole('button', { name: '详情' }).click()
+  await expect(page.getByRole('dialog')).not.toContainText('原始请求')
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '清除记录', exact: true }).click()
   await expect(page.getByRole('button', { name: '确认清除', exact: true })).toBeDisabled()
   await page.getByRole('radio', { name: /当前分类的全部/ }).check()
@@ -1366,6 +1400,7 @@ test('手动处理标记、目录递归与跨页批量取消', async ({ page }) 
   await expect(page.getByRole('group', { name: '当前目录概况' })).toContainText('部分已处理')
   await expect(page.getByText('已选 2 项', { exact: true })).toBeVisible()
   await expect(bodyRows(page).filter({ hasText: '片段_0100.mp4' })).toContainText('未处理')
+  await page.getByRole('button', { name: '整个目录操作', exact: true }).click()
   await page
     .getByRole('group', { name: '当前目录操作' })
     .getByRole('button', { name: '取消标记', exact: true })
@@ -1651,6 +1686,8 @@ test('运行详情显示目录文件清单与翻页、成功历史诊断', async
         items: [
           {
             id: 9902,
+            has_request: true,
+            has_response: true,
             category: 'success',
             action: 'automatic',
             run: 9901,
@@ -1674,6 +1711,7 @@ test('运行详情显示目录文件清单与翻页、成功历史诊断', async
     })
   )
   await page.getByRole('button', { name: '运行记录', exact: true }).click()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
   await page.getByRole('button', { name: '原始请求', exact: true }).click()
   await expect(page.getByRole('region', { name: '诊断内容' })).toContainText('脱敏请求')
   await page.getByRole('button', { name: '原始响应', exact: true }).click()
@@ -1694,7 +1732,7 @@ test('目录大小和时间排序按钮、重命名时间展示', async ({ page 
           r.url().includes('/directories/1/entries?') &&
           new URL(r.url()).searchParams.get('sort') === `${sort}_${direction}`
       )
-      await page.getByRole('button', { name: `切换${label}排序`, exact: true }).click()
+      await page.getByRole('button', { name: new RegExp(`切换${label}排序$`) }).click()
       expect((await response).ok()).toBeTruthy()
     }
   }
@@ -1787,6 +1825,7 @@ test('历史批次自绘筛选和失败批次列', async ({ page }) => {
   await expect(batch).toHaveText('全部批次')
   await expect(page.getByText('片段208.mp4', { exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
   await batch.click()
   const bounds = await page.getByRole('listbox', { name: '批次' }).boundingBox()
   expect(defined(bounds).x).toBeGreaterThanOrEqual(0)
@@ -1870,6 +1909,8 @@ test('通知同步浏览器时区和请求上下文统计', async ({ page }) => 
         items: [
           {
             id: 999,
+            has_request: true,
+            has_response: true,
             category: 'failure',
             action: 'automatic',
             old_path: 'clip.mp4',
@@ -1901,6 +1942,7 @@ test('通知同步浏览器时区和请求上下文统计', async ({ page }) => 
   )
   await page.getByRole('button', { name: '运行记录', exact: true }).click()
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
   await page.getByRole('button', { name: '原始请求', exact: true }).click()
   await expect(page.getByText('实际输入上下文：15.20K Token')).toBeVisible()
   await expect(
@@ -2102,8 +2144,7 @@ test('目录内容在进入索引后显示直接子项数量', async ({ page }) 
   const album = bodyRows(page).filter({
     has: page.getByRole('button', { name: '家庭影像', exact: true })
   })
-  // Contents follow the size column; the status column can also read 待统计.
-  await expect(album.getByRole('cell').nth(1)).toHaveText('待统计')
+  await expect(album.getByRole('cell').nth(1)).toHaveText('本层未索引')
   await page.getByRole('button', { name: '家庭影像', exact: true }).click()
   await expect(page.getByText('这里还没有内容', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '媒体库', exact: true }).click()
@@ -2168,7 +2209,7 @@ test('目录内容在进入索引后显示直接子项数量', async ({ page }) 
     defined(await audio.getByRole('list', { name: /^目录内容/ }).boundingBox()).width
   ).toBeLessThan(80)
   await expect(page.getByRole('group', { name: '当前目录操作' }).getByRole('button')).toHaveText([
-    '抽帧',
+    '抽帧当前目录',
     '自动命名整个目录',
     '编号',
     '标记',
@@ -2209,7 +2250,8 @@ test('批次记录按实际开始计算耗时，排除排队时间', async ({ pa
   await expect(
     section.getByRole('article').getByText('fixture profile', { exact: true })
   ).toBeVisible()
-  await expect(section.getByRole('heading', { level: 4 })).toHaveText(/2026年9月2[12]日/)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('批次记录')
+  await expect(section.getByRole('heading', { level: 2 })).toHaveText(/2026年9月2[12]日/)
   await expect(section.getByRole('article').getByTitle(/^从实际开始到结束/)).toHaveText('1h1m53s')
   await expect(section.getByRole('article').getByTitle('暂无模型请求记录')).toHaveText('—')
   await mockRunPages(page, [
@@ -2438,10 +2480,10 @@ for (const task of ['rename', 'extract'])
     await expect(bodyRows(page)).toHaveCount(200)
     await page.getByRole('button', { name: '多选', exact: true }).click()
     const toolbar = page.getByRole('group', { name: '批量操作' })
-    await toolbar.getByRole('button', { name: '全选', exact: true }).click()
+    await toolbar.getByRole('button', { name: '全选本页', exact: true }).click()
     await page.getByRole('button', { name: '下一页', exact: true }).click()
     await expect(bodyRows(page)).toHaveCount(30)
-    await toolbar.getByRole('button', { name: '全选', exact: true }).click()
+    await toolbar.getByRole('button', { name: '全选本页', exact: true }).click()
     await expect(toolbar).toContainText('已选 230 项')
     const requests: { task: string; targets: number[] }[] = []
     await page.route('**/api/runs', async (route) => {
@@ -2450,7 +2492,10 @@ for (const task of ['rename', 'extract'])
       await route.fulfill({ json: { id: 987654 } })
     })
     await toolbar
-      .getByRole('button', { name: task === 'rename' ? '自动命名所选项' : '抽帧', exact: true })
+      .getByRole('button', {
+        name: task === 'rename' ? '自动命名所选项' : '抽帧所选项',
+        exact: true
+      })
       .click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('230 个条目，创建一个批次')

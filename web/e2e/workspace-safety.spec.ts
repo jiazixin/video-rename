@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { defined, settleAnimations } from './support'
+import { bodyRows, defined, settleAnimations } from './support'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
@@ -98,13 +98,38 @@ for (const [path, api, empty] of [
     await expect(page.getByText(empty, { exact: false })).toHaveCount(0)
     await expect(page.getByText(/共 0 (项|个批次)/)).toHaveCount(0)
     await page.unroute('**/api/' + api + '?*')
-    await button(page, '重试').click()
+    await button(page, path === 'history' ? '重新加载记录' : '重试').click()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 }
 
 test('手机日期、文件操作、展开导航均可直接使用', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
+  await page.route('**/api/library/scan', (route) =>
+    route.fulfill({
+      json: {
+        settings: { enabled: false, interval_minutes: 60, targets: [1] },
+        status: {
+          id: 'done',
+          status: 'completed',
+          source: 'manual',
+          started: '2026-12-01T01:00:00Z',
+          finished: '2026-12-01T01:00:03Z',
+          directories: 5,
+          files: 3,
+          added: 3,
+          changed: 0,
+          removed: 0,
+          error_count: 0
+        }
+      }
+    })
+  )
+  await page.reload()
+  await expect(page.getByText('扫描完成', { exact: true })).toBeVisible()
+  await button(page, '扫描详情').click()
+  await expect(page.getByText('已扫描目录')).toBeVisible()
+  await button(page, '收起详情').click()
   await button(page, '分页测试').click()
   const more = button(page, '更多操作 片段_0000.mp4')
   await expect(more).toBeInViewport({ ratio: 1 })
@@ -127,6 +152,8 @@ test('手机日期、文件操作、展开导航均可直接使用', async ({ pa
   expect(defined(await page.getByLabel('搜索当前目录').boundingBox()).width).toBeGreaterThan(48)
   await button(page, '展开导航').click()
   await page.getByRole('dialog').getByRole('button', { name: '抽帧记录' }).click()
+  await expect(button(page, '起始日期')).toHaveCount(0)
+  await button(page, '筛选').click()
   const start = button(page, '起始日期'),
     end = button(page, '结束日期')
   await expect(end).toBeVisible()
@@ -143,7 +170,12 @@ test('模型草稿关闭前可继续编辑或明确放弃', async ({ page }) => 
   const input = page.getByLabel('配置名称', { exact: true })
   await input.fill('保留草稿')
   await page.keyboard.press('Escape')
+  const underlay = page.locator('.modal-backdrop[inert]')
+  await expect(underlay).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page.getByRole('banner')).toHaveCount(0)
   await button(page, '继续编辑').click()
+  await expect(underlay).toHaveCount(0)
   await expect(input).toHaveValue('保留草稿')
   await page.keyboard.press('Escape')
   await button(page, '放弃修改').click()
@@ -161,4 +193,830 @@ test('混合选择时核对递归目录和未参与抽帧的图片', async ({ pa
   await expect(dialog).toContainText('实际视频数以扫描结果为准')
   await dialog.getByText('查看排除原因').click()
   await expect(dialog.getByText('photo.png · 不是视频或目录')).toBeVisible()
+})
+
+test('长名单可用键盘滚动，关闭后回到查看已选', async ({ page }) => {
+  await button(page, '分页测试').click()
+  await button(page, '多选').click()
+  await expect(page.getByLabel('选择 片段_0099.mp4', { exact: true })).toBeVisible()
+  await button(page, '全选本页').click()
+  await button(page, '查看已选').click()
+  const dialog = page.getByRole('dialog', { name: '已选条目' })
+  const list = dialog.getByRole('list')
+  await expect(list.getByRole('listitem')).toHaveCount(100)
+  await expect(dialog.getByRole('button', { name: '关闭' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('searchbox', { name: '搜索已选条目' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(list).toBeFocused()
+  await page.keyboard.press('PageDown')
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await page.keyboard.press('Escape')
+  await expect(button(page, '查看已选')).toBeFocused()
+})
+
+test('计划按指定时区预览，修改时间即时清除，放弃前可恢复草稿', async ({ page }) => {
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const preview = page.getByRole('list', { name: '执行时间预览' })
+  const hour = page.getByLabel('小时', { exact: true })
+  await button(page, '预览执行时间').click()
+  await expect(preview.getByRole('listitem').first()).toContainText('02:30')
+  await hour.fill('19')
+  await expect(preview).toHaveCount(0)
+  await page.getByLabel('分钟', { exact: true }).fill('45')
+  await button(page, '预览执行时间').click()
+  await expect(preview.getByRole('listitem').first()).toContainText('19:45')
+  await page.getByLabel('时区', { exact: true }).fill('America/New_York')
+  await expect(preview).toHaveCount(0)
+  await button(page, '预览执行时间').click()
+  await expect(preview.getByRole('listitem').first()).toContainText('19:45')
+  await expect(page.getByRole('dialog')).toContainText('America/New_York')
+  await page.keyboard.press('Escape')
+  await button(page, '继续编辑').click()
+  await expect(hour).toHaveValue('19')
+  await button(page, '取消').click()
+  await button(page, '放弃修改').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('浏览器后退时模型草稿可保留，明确放弃才离开', async ({ page }) => {
+  await page.getByRole('navigation').getByRole('button', { name: '系统设置', exact: true }).click()
+  await button(page, '模型配置').click()
+  await button(page, '新增配置').click()
+  const input = page.getByLabel('API 密钥', { exact: true })
+  await input.fill('temporary-test-value')
+  await page.goBack()
+  await button(page, '继续编辑').click()
+  await expect(input).toHaveValue('temporary-test-value')
+  await expect(page).toHaveURL(/settings\/models/)
+  await page.goBack()
+  await button(page, '放弃修改').click()
+  await expect(page.getByRole('heading', { name: '批次调度' })).toBeVisible()
+  await page.goBack()
+  await expect(button(page, '多选')).toBeVisible()
+})
+
+test('兜底服务未知时计划需主动确认，重新核对后只显示主机', async ({ page }) => {
+  await page.route('**/api/model-configs', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { id: 1, title: '当前服务', ready: true, base_url: 'https://primary.invalid/v1' },
+          {
+            id: 2,
+            title: '备用服务',
+            ready: true,
+            base_url: 'https://backup.invalid/path?token=private'
+          }
+        ]
+      }
+    })
+  )
+  await page.route('**/api/system/settings', (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'internal' } } })
+  )
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  await page.getByLabel('计划名称', { exact: true }).fill('核对服务')
+  await page.getByLabel('选择当前目录', { exact: true }).check()
+  const save = button(page, '保存计划')
+  const acknowledge = page.getByRole('checkbox', { name: /仍同意发送/ })
+  await expect(acknowledge).not.toBeChecked()
+  await expect(save).toBeDisabled()
+  await acknowledge.check()
+  await expect(save).toBeEnabled()
+  await page.getByRole('combobox', { name: '模型配置', exact: true }).click()
+  await page.getByRole('option', { name: '备用服务' }).click()
+  await expect(save).toBeDisabled()
+  await expect(acknowledge).not.toBeChecked()
+  await page.route('**/api/system/settings', (route) =>
+    route.fulfill({ json: { settings: { retry_enabled: true, fallback_model_id: 1 } } })
+  )
+  await button(page, '重新核对').click()
+  await expect(save).toBeEnabled()
+  await expect(acknowledge).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toContainText('primary.invalid')
+  await expect(page.getByRole('dialog')).not.toContainText('token=private')
+})
+
+test('收起的模型高级参数有误时自动展开并显示字段提示', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings/models')
+  await button(page, '新增配置').click()
+  const save = button(page, '保存配置')
+  await expect(save).toBeInViewport({ ratio: 1 })
+  const advanced = page.getByText('高级参数', { exact: true })
+  const workers = page.getByLabel('并发任务数', { exact: true })
+  await expect(workers).toBeHidden()
+  await advanced.click()
+  await workers.fill('0')
+  await advanced.click()
+  await save.click()
+  await expect(workers).toBeVisible()
+  await expect(save).toBeInViewport({ ratio: 1 })
+})
+
+test('抽帧筛选无结果时可一次重置条件并保留当前分类', async ({ page }) => {
+  await page.goto('/extractions?category=failure&q=unmatched')
+  await expect(page.getByText('没有符合条件的抽帧记录')).toBeVisible()
+  await button(page, '重置筛选').click()
+  await expect(page.getByLabel('搜索抽帧记录')).toHaveValue('')
+  await expect(button(page, '失败记录')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('没有符合条件的抽帧记录')).toHaveCount(0)
+})
+
+test('多选默认隔离全目录动作，所选目标分别计数，恢复目录动作需明确展开', async ({ page }) => {
+  const whole = page.getByRole('group', { name: '当前目录操作' })
+  await expect(whole).toBeVisible()
+  await button(page, '多选').click()
+  await expect(whole).toHaveCount(0)
+  await page.getByLabel('选择 photo.png', { exact: true }).check()
+  await page.getByLabel('选择 VID_20260920_001.mp4', { exact: true }).check()
+  const actions = page.getByRole('group', { name: '批量操作' })
+  await expect(actions.getByRole('button', { name: '抽帧所选项' })).toHaveAccessibleDescription(
+    '符合 1 项'
+  )
+  await expect(actions.getByRole('button', { name: '标记已处理' })).toHaveAccessibleDescription(
+    '符合 2 项'
+  )
+  await button(page, '整个目录操作').click()
+  await expect(whole).toContainText('不受勾选限制')
+  await button(page, '抽帧当前目录').click()
+  await expect(page.getByRole('dialog')).toContainText('不受搜索、筛选或勾选限制')
+  await page.keyboard.press('Escape')
+  await expect(actions).toContainText('已选 2 项')
+})
+
+test('320 像素短屏展开筛选后，滚动仅固定批量摘要和表头，短文件保留后缀', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await button(page, '分页测试').click()
+  await button(page, '更多操作 片段_0000.mp4').waitFor()
+  await button(page, '多选').click()
+  await button(page, '筛选').click()
+  await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
+  const tail = button(page, '双击或按 Enter 重命名 片段_0000.mp4').locator('bdi')
+  await expect(tail).toContainText('.mp4')
+  expect(
+    await tail.evaluate((el) => {
+      const r = document.createRange()
+      if (!el.firstChild) return false
+      r.setStart(el.firstChild, el.textContent.length - 4)
+      r.setEndAfter(el.firstChild)
+      const suffix = r.getBoundingClientRect(),
+        slot = el.parentElement?.getBoundingClientRect()
+      return !!slot && suffix.right <= slot.right + 1 && suffix.left >= slot.left
+    })
+  ).toBe(true)
+  await page.evaluate(() => {
+    window.scrollTo(0, 1200)
+  })
+  await expect(button(page, '批量操作')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByLabel('搜索当前目录')).not.toBeInViewport()
+  const head = defined(await page.locator('.library-table-header').boundingBox())
+  expect(head.y + head.height).toBeLessThan(170)
+  await expect(button(page, '全选本页')).toHaveCount(0)
+  await button(page, '批量操作').click()
+  await expect(button(page, '全选本页')).toBeInViewport({ ratio: 1 })
+  await button(page, '全选本页').click()
+  await expect(button(page, '全选本页')).toHaveCount(0)
+  await expect(page.getByText('已选 100 项', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+test('目录在 801 像素有名称旁菜单，1280 像素下可直接看到最右侧操作', async ({ page }) => {
+  await page.setViewportSize({ width: 801, height: 860 })
+  const first = bodyRows(page).first()
+  const more = first.getByRole('button', { name: /^更多操作 / })
+  await expect(more).toBeInViewport({ ratio: 1 })
+  await expect(more).toHaveClass(/entry-more/)
+  await more.click()
+  await expect(page.getByRole('dialog').getByRole('button', { name: '历史' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const scroller = page.locator('.library-file-rows .table-scroll')
+  for (const multi of [false, true]) {
+    if (multi) await button(page, '多选').click()
+    await expect(more).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
+})
+
+test('搜索失败时不能操作旧页，重试恢复后能从核对名单移除跨页条目', async ({ page }) => {
+  await button(page, '分页测试').click()
+  await button(page, '多选').click()
+  await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
+  const fail = '**/api/directories/*/entries?*q=*0229*'
+  await page.route(fail, (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'internal' } } })
+  )
+  await page.getByLabel('搜索当前目录').fill('0229')
+  const group = page.getByRole('group', { name: '批量操作' })
+  await expect(button(page, '全选本页')).toBeDisabled()
+  await expect(page.getByRole('alert')).toContainText('新条件未加载成功')
+  await expect(bodyRows(page)).toHaveCount(0)
+  await expect(page.getByText(/共 230 项/)).toHaveCount(0)
+  await expect(group.getByRole('button', { name: '删除' })).toBeDisabled()
+  await expect(group.getByRole('button', { name: '抽帧所选项' })).toBeDisabled()
+  await expect(group).toContainText('已选 1 项')
+  await page.unroute(fail)
+  await button(page, '重试').click()
+  await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeVisible()
+  await button(page, '全选本页').click()
+  await button(page, '查看已选').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('另有 1 项不在本页')
+  await dialog.getByRole('searchbox').fill('0000')
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await button(page, '移除 片段_0000.mp4').click()
+  await expect(dialog.getByRole('searchbox')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(group).toContainText('已选 1 项')
+  await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeChecked()
+  await expect(group.getByRole('button', { name: '删除' })).toBeEnabled()
+})
+test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不重复停靠行操作', async ({
+  page,
+  browserName
+}) => {
+  // macOS WebKit's default Tab visits text controls. Option+Tab visits every button.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  await button(page, '分页测试').click()
+  const name = button(page, '双击或按 Enter 重命名 片段_0010.mp4')
+  for (const width of [390, 801, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await settleAnimations(page)
+    await name.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' })
+    })
+    await name.focus()
+    await page.keyboard.press('Shift+' + tab)
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.activeElement
+          if (!(el instanceof HTMLElement) || !el.closest('tbody')) return false
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        })
+      )
+      .toBeTruthy()
+    await page.keyboard.press(tab)
+    await expect(name).toBeFocused()
+    await page.keyboard.press('Space')
+    const input = page.getByLabel('编辑 片段_0010.mp4', { exact: true })
+    await expect(input).toBeFocused()
+    await expect
+      .poll(async () => (await input.boundingBox())?.y ?? -1)
+      .toBeGreaterThanOrEqual(
+        await page
+          .locator('.library-table-header')
+          .evaluate((el) => el.getBoundingClientRect().bottom - 1)
+      )
+    await page.keyboard.press('Escape')
+    await expect(name).toBeFocused()
+    if (width < 1241) {
+      await page.keyboard.press(tab)
+      await expect(button(page, '更多操作 片段_0010.mp4')).toBeFocused()
+      await page.keyboard.press(tab)
+      await expect(button(page, '播放视频 片段_0011.mp4')).toBeFocused()
+    }
+  }
+})
+test('先访问记录页再切换报表，筛选不会受历史样式或前进后退影响', async ({ page }) => {
+  const source = page.getByRole('combobox', { name: '运行来源' })
+  for (const [from, to] of [
+    ['运行记录', '模型用量'],
+    ['抽帧记录', '运行分析']
+  ] as const) {
+    await button(page, from).click()
+    await expect(page.getByRole('heading', { name: from + '.' })).toBeVisible()
+    await button(page, to).click()
+    for (const width of [961, 960, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(source).toBeVisible()
+      await expect(page.locator('.usage-filters').getByRole('combobox')).toHaveCount(
+        to === '运行分析' ? 3 : 4
+      )
+    }
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: from + '.' })).toBeVisible()
+    await page.goForward()
+    await expect(source).toBeVisible()
+  }
+})
+
+test('计划目录跨层可复核和移除，模型空列表不展开且可保留草稿补配置', async ({ page }) => {
+  await page.route('**/api/model-configs', (route) => route.fulfill({ json: { items: [] } }))
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const dialog = page.getByRole('dialog', { name: '新建自动计划' })
+  const title = dialog.getByLabel('计划名称', { exact: true })
+  await title.fill('未保存的手动核对')
+  const picker = dialog.getByRole('combobox', { name: '模型配置' })
+  await expect(picker).toBeDisabled()
+  await expect(picker).toHaveAttribute('aria-expanded', 'false')
+  await expect(picker).not.toHaveAttribute('aria-activedescendant', /.+/)
+  const setup = dialog.getByRole('link', { name: /去配置模型/ })
+  await expect(setup).toHaveAttribute('href', '/settings/models')
+  await expect(setup).toHaveAttribute('target', '_blank')
+  await dialog.getByLabel('选择当前目录', { exact: true }).check()
+  await dialog.getByLabel('选择 分页测试', { exact: true }).check()
+  await dialog.getByRole('button', { name: '分页测试', exact: true }).click()
+  const scope = dialog.getByRole('region', { name: '实际处理范围' })
+  await expect(scope).toContainText('将处理整个媒体库及所有子目录')
+  await expect(scope).toContainText('已包含在所选父目录中')
+  await scope.getByRole('button', { name: '移除目标 整个媒体库' }).click()
+  await expect(scope).not.toContainText('整个媒体库')
+  await expect(scope).toContainText('分页测试')
+  await page.route('**/api/model-configs', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: 1,
+            title: '新配置',
+            is_default: true,
+            ready: true,
+            base_url: 'https://test.invalid'
+          }
+        ]
+      }
+    })
+  )
+  await button(page, '重新读取配置').click()
+  await expect(picker).toHaveText('新配置')
+  await expect(title).toHaveValue('未保存的手动核对')
+  await expect(scope.getByRole('listitem')).toHaveCount(1)
+})
+test('立即运行命名计划先核对目标与主备服务，展示计划时区，等待期间只发一次请求', async ({
+  page
+}) => {
+  const plan = {
+    id: 71,
+    name: '异地计划',
+    task: 'rename',
+    model_config_id: 2,
+    targets: [1, 2],
+    target_names: ['/', '旅行记录'],
+    recursive: true,
+    kind: 'daily',
+    expression: '0 2 * * *',
+    timezone: 'America/New_York',
+    enabled: true,
+    next: '2026-12-26T07:00:00Z',
+    etag: '"v3"',
+    version: 3
+  }
+  await page.route('**/api/system', (route) =>
+    route.fulfill({ json: { ready: true, model: 'fixture' } })
+  )
+  await page.route('**/api/system/settings', (route) =>
+    route.fulfill({ json: { settings: { retry_enabled: true, fallback_model_id: 1 } } })
+  )
+  await page.route('**/api/schedules', (route) => route.fulfill({ json: { items: [plan] } }))
+  await page.route('**/api/model-configs', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: 1,
+            title: '兜底',
+            ready: true,
+            is_default: true,
+            body: '兜底正文',
+            base_url: 'https://retry.invalid/v1?token=redacted'
+          },
+          {
+            id: 2,
+            title: '异地主模型',
+            ready: true,
+            body: '选定正文',
+            base_url: 'https://primary.invalid/hidden'
+          }
+        ]
+      }
+    })
+  )
+  await page.route('**/api/prompts', (route) =>
+    route.fulfill({ json: { fixed_prompt: '系统固定输入' } })
+  )
+  let count = 0,
+    tag = ''
+  let finish = () => {}
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  await page.route('**/api/schedules/71/run', async (route) => {
+    count++
+    tag = route.request().headers()['if-match'] ?? ''
+    await pending
+    await route.fulfill({ json: { id: 19 }, status: 202 })
+  })
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/plans')
+  const card = page.getByRole('article', { name: '异地计划' })
+  await expect(card).toContainText('GMT-5')
+  await expect(card).toContainText('02:00')
+  await expect(card.getByRole('heading', { name: '异地计划' })).toBeInViewport({ ratio: 1 })
+  await card.scrollIntoViewIfNeeded()
+  await expect(card.getByRole('button', { name: '删除 异地计划' })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await button(page, '立即运行').click()
+  const dialog = page.getByRole('dialog', { name: '核对命名计划' })
+  await expect(dialog).toContainText('整个媒体库')
+  await expect(dialog).toContainText('含子目录')
+  await expect(dialog).toContainText('异地主模型')
+  await expect(dialog).toContainText('primary.invalid')
+  await expect(dialog).toContainText('retry.invalid')
+  await expect(dialog).not.toContainText('redacted')
+  await expect(dialog).toContainText('费用')
+  await dialog.getByText('查看命名提示词').click()
+  for (const body of ['选定正文', '兜底正文', '系统固定输入'])
+    await expect(dialog).toContainText(body)
+  expect(count).toBe(0)
+  try {
+    await button(page, '确认运行').click()
+    const wait = dialog.getByRole('button', { name: '正在提交…' })
+    await expect(wait).toBeDisabled()
+    await wait.evaluate((el) => {
+      ;(el as HTMLButtonElement).click()
+    })
+    await expect.poll(() => count).toBe(1)
+    expect(tag).toBe('"v3"')
+  } finally {
+    finish()
+  }
+  await expect(dialog).toHaveCount(0)
+  await expect(button(page, '立即运行')).toBeEnabled()
+  expect(count).toBe(1)
+})
+
+test('模型读取失败时不误导新建，重试成功后保留计划草稿', async ({ page }) => {
+  let unavailable = true
+  await page.route('**/api/model-configs', (route) =>
+    unavailable
+      ? route.fulfill({ status: 500, json: { error: { code: 'internal_error' } } })
+      : route.fulfill({
+          json: {
+            items: [{ id: 3, title: '恢复可用', ready: true, base_url: 'https://model.invalid' }]
+          }
+        })
+  )
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const dialog = page.getByRole('dialog', { name: '新建自动计划' })
+  await dialog.getByLabel('计划名称', { exact: true }).fill('视频归档')
+  const error = dialog.getByRole('alert')
+  await expect(error).toBeVisible()
+  await expect(dialog).not.toContainText('暂无可用')
+  await expect(dialog.getByRole('link', { name: /去配置模型/ })).toHaveCount(0)
+  await expect(button(page, '保存计划')).toBeDisabled()
+  unavailable = false
+  await error.getByRole('button', { name: '重试' }).click()
+  await expect(dialog.getByRole('combobox', { name: '模型配置' })).toHaveText('恢复可用')
+  await expect(dialog.getByLabel('计划名称', { exact: true })).toHaveValue('视频归档')
+})
+
+test('视频首次读取失败后原位重新播放，窄屏错误不遮住重试和切集按钮', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  let broken = true
+  let requests = 0
+  await page.route('**/api/entries/*/video', (route) => {
+    requests++
+    return broken ? route.fulfill({ status: 404, body: '' }) : route.continue()
+  })
+  await button(page, '播放视频 preview.webm').click()
+  const player = page.getByRole('dialog')
+  await expect(player.getByRole('alert')).toContainText(/无法播放|播放未能开始/)
+  const retry = button(page, '重新播放')
+  for (const control of [retry, button(page, '上一集'), button(page, '下一集')]) {
+    await expect(control).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(() =>
+        control.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        })
+      )
+      .toBeTruthy()
+  }
+  const initial = requests
+  expect(initial).toBeGreaterThan(0)
+  broken = false
+  await retry.click()
+  const video = player.getByLabel('视频画面', { exact: true })
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState))
+    .toBeGreaterThanOrEqual(2)
+  expect(requests).toBeGreaterThan(initial)
+  await expect(player.getByRole('alert')).toHaveCount(0)
+  await expect(retry).toHaveCount(0)
+})
+
+test('中文组词期间 Enter 和 Escape 不触发改名，确认输入后只提交完整名称', async ({
+  page,
+  browserName
+}) => {
+  const sent: string[] = []
+  await page.route('**/api/entries/*/rename', (route) => {
+    sent.push(String(route.request().postDataJSON().name))
+    return route.fulfill({ status: 409, json: { error: { code: 'rename_conflict' } } })
+  })
+  const name = 'VID_20260920_001.mp4'
+  await button(page, '双击或按 Enter 重命名 ' + name).press('F2')
+  const input = page.getByLabel('编辑 ' + name, { exact: true })
+  await input.fill('旅行')
+  if (browserName === 'chromium') {
+    const ime = await page.context().newCDPSession(page)
+    for (const key of ['Escape', 'Enter']) {
+      await ime.send('Input.imeSetComposition', {
+        text: 'riji',
+        selectionStart: 4,
+        selectionEnd: 4
+      })
+      await page.keyboard.press(key)
+      await expect(input).toBeFocused()
+      await expect(input).not.toHaveAttribute('readonly', '')
+      expect(sent).toEqual([])
+    }
+    await ime.send('Input.insertText', { text: '日记' })
+    await ime.detach()
+  } else {
+    await input.dispatchEvent('compositionstart', { data: 'ri' })
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(input).toBeFocused()
+    expect(sent).toEqual([])
+    await input.dispatchEvent('compositionend', { data: '日记' })
+    await input.fill('旅行日记')
+  }
+  await expect(input).toHaveValue('旅行日记')
+  await input.press('Enter')
+  await expect.poll(() => sent).toEqual(['旅行日记.mp4'])
+  await expect(input).toBeFocused()
+})
+test('窄屏选择触控区和批量弹窗返回焦点', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '多选').click()
+  const row = page.getByLabel('选择 VID_20260920_001.mp4', { exact: true })
+  const hit = row.locator('..')
+  const box = defined(await hit.boundingBox())
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40)
+  await hit.click({ position: { x: 4, y: 8 } })
+  await expect(row).toBeChecked()
+  const launcher = button(page, '批量操作')
+  await launcher.press('Enter')
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  for (let i = 0; i < 4; i++) await page.keyboard.press(tab)
+  await expect(button(page, '抽帧所选项')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(launcher).toBeFocused()
+})
+
+test('矮屏确认编号前直接看见原名与新名，展开规则后仍能滚动核对', async ({ page }) => {
+  await button(page, '递归编号测试').click()
+  await expect(page.getByText('photo.JPG', { exact: true })).toBeVisible()
+  await button(page, '编号').click()
+  const dialog = page.getByRole('dialog', { name: '目录编号预览' })
+  const first = bodyRows(dialog).first()
+  await expect(first).toContainText('photo.JPG1.jpg')
+  const preview = dialog.getByRole('region', { name: '核对目录、原名和新名' })
+  for (const [width, height] of [
+    [320, 568],
+    [360, 640],
+    [844, 390],
+    [568, 320]
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await settleAnimations(page)
+    await expect(preview).toBeInViewport()
+    await expect(first).toBeInViewport({ ratio: 0.99 })
+    await expect(dialog.getByRole('columnheader', { name: '原名' })).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('columnheader', { name: '新名' })).toBeInViewport({ ratio: 1 })
+    await expect(button(page, '确认编号')).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: '跳转' })).toHaveCount(0)
+    expect(await preview.evaluate((el) => el.clientHeight)).toBeGreaterThan(100)
+  }
+  await dialog.getByRole('button', { name: '编号规则' }).click()
+  await expect(dialog).toContainText('跳过已标记')
+  await first.scrollIntoViewIfNeeded()
+  await expect(first).toBeInViewport({ ratio: 0.99 })
+  await expect(button(page, '确认编号')).toBeInViewport({ ratio: 1 })
+})
+
+test('播放器窄屏控件和矮屏倍速完整，音量方向键不改变播放时间', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await button(page, '播放视频 preview.webm').click()
+  const media = page.getByLabel('视频画面', { exact: true })
+  await expect
+    .poll(() => media.evaluate((el: HTMLVideoElement) => el.readyState))
+    .toBeGreaterThanOrEqual(2)
+  await media.evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.currentTime = 12
+  })
+  const volume = page.getByRole('slider', { name: '音量' })
+  await volume.fill('0.4')
+  await volume.press('ArrowRight')
+  await expect(volume).toHaveValue('0.45')
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(12, 0)
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [568, 320],
+    [844, 390]
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await settleAnimations(page)
+    const speed = page.getByRole('button', { name: /^播放速度 / })
+    for (const control of [speed, button(page, '全屏播放'), volume])
+      await expect(control).toBeInViewport({ ratio: 0.99 })
+    await speed.click()
+    const options = page.getByRole('menuitemradio')
+    await expect(options.first()).toBeInViewport({ ratio: 0.99 })
+    await expect(options.last()).toBeInViewport({ ratio: 0.99 })
+    await page.keyboard.press('Escape')
+    await expect(speed).toBeFocused()
+  }
+})
+test('未配置模型时在目录和记录间往返不会累积偏移，勾选不变', async ({ page }) => {
+  await page.route('**/api/system', (route) =>
+    route.fulfill({ json: { model: '', ready: false, problem: { code: 'no_ready_model' } } })
+  )
+  await page.reload()
+  await expect(page.getByText(/自动命名尚未配置/)).toBeVisible()
+  await button(page, '分页测试').click()
+  await button(page, '多选').click()
+  const item = page.getByLabel('选择 片段_0014.mp4', { exact: true })
+  await item.check()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await settleAnimations(page)
+    await item.evaluate((el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    const top = await page.evaluate(() => window.scrollY)
+    expect(top).toBeGreaterThan(600)
+    for (const target of ['运行记录', '批次记录']) {
+      await button(page, target).click()
+      await expect(page.getByRole('heading', { name: target + '.' })).toBeVisible()
+      await button(page, '文件目录').click()
+      await expect(item).toBeChecked()
+      await settleAnimations(page)
+      await expect
+        .poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - top))
+        .toBeLessThan(2)
+    }
+  }
+})
+test('放弃嵌套编辑弹窗后焦点回到初始按钮', async ({ page }) => {
+  for (const [path, action, field] of [
+    ['/settings/models', '新增配置', '配置名称'],
+    ['/plans', '新建自动计划', '计划名称']
+  ] as const) {
+    await page.goto(path)
+    const launch = button(page, action)
+    await launch.press('Enter')
+    await page.getByLabel(field, { exact: true }).fill('草稿')
+    await page.keyboard.press('Escape')
+    await button(page, '放弃修改').press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(launch).toBeFocused()
+  }
+})
+
+test('同名同主机的模型仍能按模型名和配置编号核对', async ({ page }) => {
+  await page.route('**/api/model-configs', (route) =>
+    route.fulfill({
+      json: {
+        items: ['slow-vision', 'fast-vision'].map((model, index) => ({
+          id: index + 14,
+          model,
+          title: '影片命名',
+          ready: true,
+          base_url: 'https://same.invalid/path'
+        }))
+      }
+    })
+  )
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const picker = page.getByRole('combobox', { name: '模型配置', exact: true })
+  await picker.click()
+  await expect(page.getByRole('option', { name: '影片命名（#14） · slow-vision' })).toBeVisible()
+  await page.getByRole('option', { name: '影片命名（#15） · fast-vision' }).click()
+  await expect(page.getByRole('dialog')).toContainText('当前模型 fast-vision · 配置 #15')
+  await expect(page.getByRole('dialog')).not.toContainText('/path')
+})
+test('计划预览和保存都指向星期，时区提示可纠正，整库范围和通用错误留在底栏', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  let posts = 0
+  await page.route('**/api/schedules', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    posts++
+    return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+  })
+  await page.goto('/plans')
+  await button(page, '新建自动计划').click()
+  const dialog = page.getByRole('dialog', { name: '新建自动计划' })
+  await dialog.getByRole('combobox', { name: '计划任务类型' }).click()
+  await page.getByRole('option', { name: '抽帧', exact: true }).click()
+  await dialog.getByLabel('计划名称', { exact: true }).fill('每周整理')
+  await dialog.getByRole('combobox', { name: '执行频率' }).click()
+  await page.getByRole('option', { name: '按周' }).click()
+  const weekday = dialog.getByRole('checkbox', { name: '周一' })
+  await weekday.uncheck()
+  const firstDay = dialog.getByRole('checkbox', { name: /^周/ }).first()
+  await dialog.getByLabel('选择当前目录', { exact: true }).check()
+  const footer = dialog.locator('.modal-footer')
+  await expect(footer).toContainText('整个媒体库 · 含全部子目录')
+  for (const action of ['保存计划', '预览执行时间']) {
+    await button(page, action).click()
+    await expect(dialog.getByText('请至少选择一天')).toBeInViewport()
+    await expect(firstDay).toBeFocused()
+    await expect(dialog.getByLabel('小时', { exact: true })).not.toHaveAttribute(
+      'aria-invalid',
+      'true'
+    )
+    expect(posts).toBe(0)
+  }
+  await weekday.check()
+  await expect(dialog.getByText('请至少选择一天')).toHaveCount(0)
+  const tz = dialog.locator('[name=timezone]')
+  await tz.fill('北京')
+  await button(page, '预览执行时间').click()
+  const hint = dialog.getByText(/时区无效.*Asia\/Shanghai/)
+  await expect(hint).toHaveCount(1)
+  await expect(hint).toBeInViewport({ ratio: 1 })
+  await expect(tz).toBeFocused()
+  await tz.fill('Asia/Shanghai')
+  await expect(hint).toHaveCount(0)
+  await button(page, '保存计划').click()
+  const notice = footer.getByRole('alert')
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  await expect(notice).toBeFocused()
+  await expect(button(page, '保存计划')).toBeInViewport({ ratio: 1 })
+  expect(posts).toBe(1)
+})
+test('缺少提示词时完整显示提示，选择后取消无效标识，模型保存失败在底栏反馈', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.route('**/api/model-configs', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+      : route.continue()
+  )
+  await page.goto('/settings/models')
+  await button(page, '新增配置').click()
+  const dialog = page.getByRole('dialog', { name: '新增模型配置' })
+  await dialog.getByLabel('配置名称', { exact: true }).fill('户外')
+  await dialog.getByLabel('服务 URL', { exact: true }).fill('https://model.invalid')
+  await dialog.getByLabel('模型名称', { exact: true }).fill('test')
+  const save = button(page, '保存配置')
+  await save.click()
+  const prompt = dialog.getByRole('combobox', { name: '命名提示词' })
+  await expect(prompt).toBeFocused()
+  await expect(prompt).toHaveAttribute('aria-invalid', 'true')
+  await expect(dialog.getByText('请选择提示词', { exact: true })).toBeInViewport({ ratio: 1 })
+  await prompt.click()
+  await page.getByRole('option', { name: '默认提示词', exact: true }).click()
+  await expect(prompt).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(dialog).not.toContainText('请选择提示词')
+  await dialog.locator('.modal-content').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await save.click()
+  const alert = dialog.locator('.modal-footer').getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  await expect(save).toBeInViewport({ ratio: 1 })
+})
+
+test('320 像素短屏先展示文件行，展开概况可查扫描和进度，收起不丢勾选', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const expand = button(page, '目录概况与扫描')
+  const scan = button(page, '扫描子目录（含当前目录）')
+  const first = bodyRows(page).first()
+  await expect(expand).toBeVisible()
+  await expect(scan).toBeHidden()
+  // Detailed columns scroll inside the tray. The full height and primary controls
+  // must fit immediately without any horizontal or vertical user scrolling.
+  await expect(first.getByRole('button', { name: '2026 · 旅行记录', exact: true })).toBeInViewport({
+    ratio: 1
+  })
+  await expect(first.locator('.entry-more')).toBeInViewport({ ratio: 1 })
+  const rowBox = defined(await first.boundingBox())
+  expect(rowBox.y).toBeGreaterThan(0)
+  expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(568)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+  await button(page, '多选').click()
+  const select = first.getByRole('checkbox')
+  await select.check()
+  await expand.click()
+  await expect(scan).toBeVisible()
+  await expect(page.getByRole('list', { name: '当前目录内容（仅直接子项）' })).toBeVisible()
+  await button(page, '收起概况').click()
+  await expect(select).toBeChecked()
+  await expect(select).toBeInViewport({ ratio: 1 })
 })
