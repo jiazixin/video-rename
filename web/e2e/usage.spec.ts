@@ -1,3 +1,4 @@
+import { usageFixture as fixture, checkTrendLabels } from './usage-fixture'
 import { bodyRows, defined } from './support'
 import { test, expect, type Page } from '@playwright/test'
 
@@ -7,135 +8,6 @@ async function login(page: Page) {
   await page.getByLabel('密码', { exact: true }).fill('test-password-123')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '文件目录.' })).toBeVisible()
-}
-
-function fixture() {
-  const hour = 3600_000,
-    now = Date.now()
-  const bucket = ({
-    i,
-    tokens,
-    records,
-    estimated
-  }: {
-    i: number
-    tokens: number
-    records: number
-    estimated: number
-  }) => ({
-    from: new Date(now - (5 - i) * hour).toISOString(),
-    to: new Date(now - (4 - i) * hour).toISOString(),
-    tokens,
-    records,
-    estimated_records: estimated
-  })
-  const batch = ({
-    id,
-    tokens,
-    records,
-    model,
-    source
-  }: {
-    id: number
-    tokens: number
-    records: number
-    model: string
-    source: string
-  }) => ({
-    id,
-    model,
-    provider: 'custom',
-    protocol: 'openai',
-    profile_id: 1,
-    profile_title: '默认视频命名',
-    source,
-    status: 'completed',
-    created: new Date(now - 5 * hour).toISOString(),
-    started: new Date(now - 5 * hour).toISOString(),
-    finished: new Date(now - 2 * hour).toISOString(),
-    tokens,
-    records,
-    estimated_records: 0,
-    lifetime_tokens: tokens,
-    lifetime_records: records,
-    last_recorded_at: new Date(now - 2 * hour).toISOString()
-  })
-  return {
-    range: {
-      from: new Date(now - 24 * hour).toISOString(),
-      to: new Date(now).toISOString(),
-      timezone: 'Asia/Shanghai',
-      interval: 'hour'
-    },
-    totals: { tokens: 4700, records: 5, estimated_records: 1, batches: 2 },
-    trend: [
-      bucket({ i: 0, tokens: 0, records: 0, estimated: 0 }),
-      bucket({ i: 1, tokens: 1200, records: 1, estimated: 0 }),
-      bucket({ i: 2, tokens: 0, records: 0, estimated: 0 }),
-      bucket({ i: 3, tokens: 3500, records: 4, estimated: 1 })
-    ],
-    models: [
-      {
-        key: 'custom|openai|vision-a',
-        model: 'vision-a',
-        provider: 'custom',
-        protocol: 'openai',
-        tokens: 3500,
-        records: 4,
-        estimated_records: 1,
-        batches: 1
-      },
-      {
-        key: 'custom|openai|vision-b',
-        model: 'vision-b',
-        provider: 'custom',
-        protocol: 'openai',
-        tokens: 1200,
-        records: 1,
-        estimated_records: 0,
-        batches: 1
-      }
-    ],
-    profiles: [
-      { id: 1, title: '默认视频命名', tokens: 4700, records: 5, estimated_records: 1, batches: 2 }
-    ],
-    sources: [
-      { key: 'manual', tokens: 3500, records: 4, estimated_records: 1, batches: 1 },
-      { key: 'scheduled', tokens: 1200, records: 1, estimated_records: 0, batches: 1 }
-    ],
-    top_batches: [
-      batch({ id: 31, tokens: 3500, records: 4, model: 'vision-a', source: 'manual' }),
-      batch({ id: 12, tokens: 1200, records: 1, model: 'vision-b', source: 'scheduled' })
-    ],
-    batches: {
-      items: [
-        batch({ id: 31, tokens: 3500, records: 4, model: 'vision-a', source: 'manual' }),
-        batch({ id: 12, tokens: 1200, records: 1, model: 'vision-b', source: 'scheduled' })
-      ],
-      total: 2,
-      offset: 0,
-      limit: 20
-    },
-    options: {
-      models: [
-        {
-          key: 'custom|openai|vision-a',
-          model: 'vision-a',
-          provider: 'custom',
-          protocol: 'openai'
-        },
-        { key: 'custom|openai|vision-b', model: 'vision-b', provider: 'custom', protocol: 'openai' }
-      ],
-      profiles: [
-        {
-          id: 1,
-          title: '默认视频命名',
-          model_keys: ['custom|openai|vision-a', 'custom|openai|vision-b'],
-          deleted: false
-        }
-      ]
-    }
-  }
 }
 
 test('分组导航独立入口、刷新与前进后退', async ({ page }) => {
@@ -285,11 +157,14 @@ test('趋势悬停沿时间轴顺序移动且同一时间点附近保持稳定',
   const tooltip = page.getByRole('status', { name: '数据点详情' })
   await expect(svg).toBeVisible()
   const bounds = defined(await svg.boundingBox())
-  const plotWidth = bounds.width - 62 - 18
+  const grid = svg.locator('.gridline').first()
+  const start = Number(await grid.getAttribute('x1'))
+  const plotWidth = Number(await grid.getAttribute('x2')) - start
+  expect(plotWidth).toBeGreaterThan(0)
   for (const i of [0, 1, 2, 3, 2, 1, 0]) {
     for (const offset of [-0.1, 0, 0.1]) {
       const x = Math.max(0, Math.min(plotWidth, (plotWidth * (i + offset)) / 3))
-      await page.mouse.move(bounds.x + 62 + x, bounds.y + 100)
+      await page.mouse.move(bounds.x + start + x, bounds.y + 100)
       await expect(tooltip.getByText(/ token$/)).toHaveText(
         `${['0', '1.2K', '0', '60.68M'][i]} token`
       )
@@ -299,7 +174,7 @@ test('趋势悬停沿时间轴顺序移动且同一时间点附近保持稳定',
       }
       await expect(page.locator('.crosshair')).toHaveAttribute(
         'x1',
-        String(62 + (plotWidth * i) / 3)
+        String(start + (plotWidth * i) / 3)
       )
     }
   }
@@ -395,20 +270,16 @@ test('空区间显示无数据而不是伪造零值', async ({ page }) => {
     })
   )
   await page.goto('/usage')
-  await expect(page.getByText('所选区间没有记录到的用量', { exact: true })).toBeVisible()
-  await expect(page.getByText('区间内没有模型用量记录', { exact: true })).toBeVisible()
-  await expect(page.getByText('当前筛选没有批次用量记录', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '所选区间没有记录到的用量' })).toBeVisible()
+  await expect(page.locator('.usage-trend')).toHaveCount(0)
+  await expect(page.getByRole('list', { name: '用量概览' })).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect
-    .poll(() =>
-      page
-        .locator('.usage-trend')
-        .evaluate(
-          (el) =>
-            (el.querySelector('svg')?.getBoundingClientRect().width ?? Infinity) <= el.clientWidth
-        )
-    )
-    .toBe(true)
+  await expect(page.getByRole('link', { name: '从文件目录开始处理' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(900)
+  await page.getByRole('combobox', { name: '时间范围' }).click()
+  await page.getByRole('option', { name: '最近 7 天' }).click()
+  await expect(page.getByRole('combobox', { name: '时间范围' })).toContainText('最近 7 天')
+  await expect(page.getByRole('heading', { name: '所选区间没有记录到的用量' })).toBeVisible()
   await page.screenshot({
     path: 'test-results/usage-mobile.png',
     fullPage: true,
@@ -464,7 +335,11 @@ test('无效自定义区间会中止上一请求并保留校验提示', async ({
   await page.getByRole('option', { name: '自定义', exact: true }).click()
   try {
     await aborted
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByText('请选择起止日期后点击查询。')).toBeVisible()
+    await page.getByRole('button', { name: '查询', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('请选择自定义区间的起止日期')
+    await expect(page.getByRole('button', { name: '重试' })).toHaveCount(0)
     await expect(page.getByRole('list', { name: '用量概览' })).toHaveCount(0)
   } finally {
     release()
@@ -567,4 +442,58 @@ test('模型筛选联动配置并区分删除后重建的同名配置', async ({
     path: 'test-results/usage-linked-config-options.png',
     animations: 'disabled'
   })
+})
+
+test('有样本时窄屏按可用宽度排开小时和周日期，缩放后不裁切坐标', async ({ page }) => {
+  await login(page)
+  const now = Date.now()
+  let report = fixture()
+  await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: report }))
+  for (const [interval, length, ms] of [
+    ['hour', 25, 3_600_000],
+    ['day', 8, 86_400_000],
+    ['month', 15, 2_678_400_000]
+  ] as const) {
+    report = fixture()
+    report.range.interval = interval
+    report.trend = Array.from({ length }, (_, i) => ({
+      ...defined(report.trend[0]),
+      from: new Date(now - (length - i) * ms).toISOString(),
+      to: new Date(now - (length - i - 1) * ms).toISOString()
+    }))
+    await page.goto('/usage/tokens')
+    await checkTrendLabels(page, 1)
+  }
+})
+
+test('批次入口保留筛选和滚动，目标清理后说明原因并能退回用量页', async ({ page }) => {
+  await login(page)
+  await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: fixture() }))
+  await page.route('**/api/runs/31', (route) =>
+    route.fulfill({ status: 404, json: { error: { code: 'not_found' } } })
+  )
+  await page.setViewportSize({ width: 390, height: 680 })
+  await page.goto('/usage?period=7d&source=manual')
+  const link = page.getByRole('link', { name: '查看批次 #31', exact: true }).last()
+  await expect(link).toBeVisible()
+  await link.evaluate((el) => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  const origin = page.url()
+  const top = await page.evaluate(() => window.scrollY)
+  expect(top).toBeGreaterThan(300)
+  // WebKit can realign the document during locator.click(). Hit the already
+  // visible link directly so navigation starts at the measured scroll offset.
+  await expect(link).toBeInViewport({ ratio: 1 })
+  const box = defined(await link.boundingBox())
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByText(/批次 #31 不存在或已清理/)).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(origin)
+  await expect(page.getByRole('combobox', { name: '运行来源' })).toContainText('手动运行')
+  await expect(page.getByRole('combobox', { name: '时间范围' })).toContainText('最近 7 天')
+  await expect(link).toBeInViewport()
+  await expect
+    .poll(async () => Math.abs((await page.evaluate(() => scrollY)) - top))
+    .toBeLessThan(3)
 })

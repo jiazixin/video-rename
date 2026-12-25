@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { niceCeil, stepActive } from './chart-scale';
+  import { durationScale, niceCeil, stepActive, spacedLabels } from './chart-scale';
   import { formatCount, formatCompact } from '../../lib/format/number';
   import { computed, onMounted, onUnmounted, ref } from 'vue';
   type ScatterPoint = {
@@ -26,7 +26,8 @@
     h: height - pad.top - pad.bottom
   });
   const maxX = computed(() => niceCeil(Math.max(1, ...points.map((p) => p.items))));
-  const maxY = computed(() => niceCeil(Math.max(1, ...points.map((p) => p.ms))));
+  const yScale = computed(() => durationScale(Math.max(1, ...points.map((p) => p.ms))));
+  const maxY = computed(() => yScale.value.limit);
   const yTicks = computed(() => {
     const out: number[] = [];
     for (let i = 0; i <= 4; i++) out.push((maxY.value * i) / 4);
@@ -35,7 +36,9 @@
   const xTicks = computed(() => {
     const out: number[] = [];
     for (let i = 0; i <= 4; i++) out.push((maxX.value * i) / 4);
-    return out;
+    return spacedLabels(
+      out.map((t) => ({ x: pad.left + (t / maxX.value) * inner().w, text: formatCompact(t, 0) }))
+    );
   });
   const placed = computed(() => {
     const { w, h } = inner();
@@ -101,6 +104,7 @@
       aria-label="批次大小与批次耗时散点图，每行数值见下方数据表"
       tabindex="0"
       @keydown="keys"
+      @blur="active = -1"
       @pointerleave="active = -1"
     >
       <line
@@ -120,17 +124,17 @@
         class="axis-text"
         text-anchor="end"
       >
-        {{ formatCompact(t, 0) }}
+        {{ yScale.label(t) }}
       </text>
       <text
         v-for="t in xTicks"
-        :key="`xt${t}`"
-        :x="pad.left + (t / maxX) * inner().w"
+        :key="`xt${t.x}`"
+        :x="t.x"
         :y="height - 16"
         class="axis-text"
         text-anchor="middle"
       >
-        {{ formatCompact(t, 0) }}
+        {{ t.text }}
       </text>
       <!-- prettier-ignore -->
       <text

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-  import { niceCeil, stepActive } from './chart-scale';
-  import { formatClock, formatHourMinute, formatMonthDay, formatTime } from '../../lib/format/date';
+  import { niceCeil, stepActive, spacedLabels, timeAxisLabel } from './chart-scale';
+  import { formatClock, formatTime } from '../../lib/format/date';
   import { formatCount, formatCompact } from '../../lib/format/number';
   import { computed, onMounted, onUnmounted, ref } from 'vue';
   import { type UsageBucket } from '../../app/contracts';
@@ -9,9 +9,9 @@
     width = ref(860),
     height = 250,
     active = ref(-1);
-  const pad = { top: 18, right: 18, bottom: 34, left: 62 };
+  const pad = { top: 18, right: 28, bottom: 34, left: 62 };
   const inner = () => ({
-    w: Math.max(80, width.value - pad.left - pad.right),
+    w: Math.max(1, width.value - pad.left - pad.right),
     h: height - pad.top - pad.bottom
   });
   const maxY = computed(() => {
@@ -43,24 +43,9 @@
     if (!first || !last) return '';
     return `M${first.x},${pad.top + h} L${points.value.map((p) => `${p.x},${p.y}`).join(' L')} L${last.x},${pad.top + h} Z`;
   });
-  const labelSteps = computed(() => {
-    const n = buckets.length;
-    return Math.max(1, Math.ceil(n / 6));
-  });
-  function axisLabel(value: string) {
-    const d = new Date(value);
-    switch (interval) {
-      case '15m':
-      case 'hour':
-        return formatHourMinute(d);
-      case 'day':
-        return formatMonthDay(d);
-      case 'month':
-        return `${d.getFullYear()}-${d.getMonth() + 1}`;
-      default:
-        return String(d.getFullYear());
-    }
-  }
+  const labels = computed(() =>
+    spacedLabels(points.value.map(({ x, b }) => ({ x, text: timeAxisLabel(b.from, interval) })))
+  );
   function bucketTitle(b: UsageBucket) {
     return `${formatTime(b.from)} – ${formatClock(b.to)}`;
   }
@@ -111,6 +96,7 @@
       aria-label="Token 消耗趋势图，精确数值见下方数据表"
       tabindex="0"
       @keydown="keys"
+      @blur="active = -1"
       @pointerleave="active = -1"
     >
       <line
@@ -145,14 +131,14 @@
         <circle :cx="hovered.x" :cy="hovered.y" r="4.5" class="trend-dot" />
       </template>
       <text
-        v-for="p in points.filter((_, i) => i % labelSteps === 0 || i === points.length - 1)"
-        :key="p.b.from"
+        v-for="p in labels"
+        :key="p.x"
         :x="p.x"
         :y="height - 10"
         class="axis-text"
         text-anchor="middle"
       >
-        {{ axisLabel(p.b.from) }}
+        {{ p.text }}
       </text>
       <rect
         v-for="(p, i) in points"

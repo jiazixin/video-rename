@@ -62,6 +62,8 @@
   margin-bottom: var(--space-16);
 }
 .usage-kpi {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-7);
@@ -104,7 +106,7 @@
   outline: none;
 }
 .usage-trend svg:focus-visible {
-  outline: 3px solid var(--palette-a8d9cb);
+  outline: 3px solid var(--tone-green-ink);
   outline-offset: 2px;
   border-radius: var(--radius-6);
 }
@@ -113,8 +115,8 @@
   stroke-width: 1;
 }
 .usage-trend .axis-text {
-  font-size: var(--font-size-10);
-  fill: var(--palette-94979e);
+  font-size: var(--font-size-11);
+  fill: var(--steel);
   font-variant-numeric: tabular-nums;
 }
 .usage-trend .trend-area {
@@ -255,7 +257,18 @@
 }
 @media (max-width: 800px) {
   .usage-kpis {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .usage-kpis,
+  .analysis-kpis {
+    gap: var(--space-8);
+  }
+  .usage-kpi {
+    padding: var(--space-12);
+    gap: var(--space-4);
+  }
+  .usage-kpi strong {
+    font-size: var(--font-size-20);
   }
   .usage-filters .filterbar {
     gap: var(--space-9);
@@ -276,5 +289,117 @@
   }
   .trend-hint {
     text-align: left;
+  }
+}
+
+@media (max-width: 380px) {
+  .usage-kpis,
+  .analysis-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .usage-kpi {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    padding: var(--space-8) var(--space-12);
+  }
+  .usage-kpi small {
+    grid-column: 1/-1;
+  }
+}
+.report-period-help {
+  margin: 0 0 var(--space-14);
+}
+.report-period-help span {
+  display: block;
+  color: var(--steel);
+}
+
+/* Reflow the same table under its own headers, keeping the key figures beside each batch. */
+.usage-ledger {
+  container-type: inline-size;
+}
+@container (width < 870px) {
+  table.batch-report,
+  .batch-report tbody {
+    display: block;
+    min-width: 0;
+  }
+  .batch-report thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .batch-report tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-10) var(--space-12);
+    padding: var(--space-14) var(--space-16);
+  }
+  .batch-report tbody tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .usage-ledger .batch-report td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    width: auto;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .batch-report td[data-caption]::before {
+    content: attr(data-caption) / '';
+    display: block;
+    font-size: var(--font-size-11);
+    font-weight: var(--font-weight-500);
+    color: var(--steel);
+    margin-bottom: var(--space-2);
+  }
+  .batch-report td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .batch-report td[data-emphasis] {
+    font-size: var(--font-size-14);
+    font-weight: var(--font-weight-600);
+  }
+  .batch-report td[data-emphasis='lead'] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .batch-report td[data-emphasis='second'] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .batch-report td[data-wide] {
+    grid-column: 1 / -1;
+  }
+  .batch-report .table-model,
+  .batch-report .run-source {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: none;
+    overflow: visible;
+    font-size: var(--font-size-12);
+  }
+  .batch-report .date-cell .date-time {
+    align-items: flex-start;
+  }
+}
+@container (420px <= width < 870px) {
+  .batch-report tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .batch-report td[data-emphasis='second'] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .batch-report td[data-wide] {
+    grid-column: span 2;
   }
 }

@@ -1,3 +1,4 @@
+import { usageFixture, checkTrendLabels } from './usage-fixture'
 import { bodyRows, defined } from './support'
 import { test, expect, type Page } from '@playwright/test'
 
@@ -215,6 +216,8 @@ function fixture() {
 
 test('默认打开模型用量并可从侧栏切换运行分析', async ({ page }) => {
   await login(page)
+  await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: usageFixture() }))
+  await page.route('**/api/runs/analytics*', (route) => route.fulfill({ json: fixture() }))
   await page.goto('/usage')
   await expect(page.getByRole('heading', { name: '模型用量.' })).toBeVisible()
   await expect(
@@ -222,7 +225,9 @@ test('默认打开模型用量并可从侧栏切换运行分析', async ({ page 
   ).toBeVisible()
   await page.getByRole('button', { name: '运行分析', exact: true }).click()
   await expect(page.getByText('批次成功率', { exact: true })).toBeVisible()
-  await expect(page.getByRole('list', { name: '运行指标' }).getByRole('listitem')).toHaveCount(10)
+  await expect(page.getByRole('list', { name: '运行指标' }).getByRole('listitem')).toHaveCount(4)
+  await expect(page.getByRole('list', { name: '补充指标' }).getByRole('listitem')).toHaveCount(6)
+  await expect(page.getByRole('list', { name: '运行指标' })).toContainText('失败率')
   await page.goto('/usage/analysis')
   await expect(page.getByText('批次成功率', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '模型用量', exact: true }).click()
@@ -243,7 +248,7 @@ test('指标卡、趋势图与散点渲染', async ({ page }) => {
     page.getByRole('list', { name: '运行指标' }).getByRole('listitem').nth(2)
   ).toContainText('30m')
   await expect(
-    page.getByRole('list', { name: '运行指标' }).getByRole('listitem').nth(4)
+    page.getByRole('list', { name: '补充指标' }).getByRole('listitem').filter({ hasText: '吞吐' })
   ).toContainText('0.5')
   await expect(page.getByText('升级前的批次', { exact: false })).toHaveCount(0)
   await expect(page.getByRole('img', { name: /，精确数值见下方数据表$/ })).toHaveCount(3)
@@ -405,22 +410,16 @@ test('空区间显示无数据而不是伪造零值', async ({ page }) => {
     })
   )
   await page.goto('/usage/analysis')
-  await expect(page.getByText('区间内没有已结束的批次', { exact: true })).toBeVisible()
-  await expect(page.getByText('还没有可统计的逐项耗时', { exact: true })).toBeVisible()
-  await expect(page.getByText('区间内没有批次记录', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '区间内没有批次记录' })).toBeVisible()
+  await expect(page.locator('.usage-trend')).toHaveCount(0)
+  await expect(page.getByRole('list', { name: '运行指标' })).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect
-    .poll(() =>
-      page
-        .locator('.usage-trend')
-        .evaluateAll((plots) =>
-          plots.every(
-            (el) =>
-              (el.querySelector('svg')?.getBoundingClientRect().width ?? Infinity) <= el.clientWidth
-          )
-        )
-    )
-    .toBe(true)
+  await expect(page.getByRole('link', { name: '从文件目录开始处理' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(900)
+  await page.getByRole('combobox', { name: '时间范围' }).click()
+  await page.getByRole('option', { name: '最近 7 天' }).click()
+  await expect(page.getByRole('combobox', { name: '时间范围' })).toContainText('最近 7 天')
+  await expect(page.getByRole('heading', { name: '区间内没有批次记录' })).toBeVisible()
   await page.screenshot({
     path: 'test-results/usage-analysis-mobile.png',
     fullPage: true,
@@ -476,7 +475,11 @@ test('无效自定义区间会中止上一请求并保留校验提示', async ({
   await page.getByRole('option', { name: '自定义', exact: true }).click()
   try {
     await aborted
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByText('请选择起止日期后点击查询。')).toBeVisible()
+    await page.getByRole('button', { name: '查询', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('请选择自定义区间的起止日期')
+    await expect(page.getByRole('button', { name: '重试' })).toHaveCount(0)
     await expect(page.getByRole('list', { name: '运行指标' })).toHaveCount(0)
   } finally {
     release()
@@ -588,4 +591,145 @@ test('抽帧明细说明不使用模型且仅抽帧时没有模型性能比较',
     path: 'test-results/usage-analysis-extraction-mobile.png',
     animations: 'disabled'
   })
+})
+
+test('有样本时窄屏按可用宽度排开小时和周日期，缩放后不裁切坐标', async ({ page }) => {
+  await login(page)
+  const now = Date.now()
+  let report = fixture()
+  await page.route('**/api/runs/analytics*', (route) => route.fulfill({ json: report }))
+  for (const [interval, length, ms] of [
+    ['hour', 25, 3_600_000],
+    ['day', 8, 86_400_000],
+    ['month', 15, 2_678_400_000]
+  ] as const) {
+    report = fixture()
+    report.range.interval = interval
+    report.trend = Array.from({ length }, (_, i) => ({
+      ...defined(report.trend[0]),
+      from: new Date(now - (length - i) * ms).toISOString(),
+      to: new Date(now - (length - i - 1) * ms).toISOString()
+    }))
+    await page.goto('/usage/analysis')
+    await checkTrendLabels(page, 3)
+  }
+})
+
+for (const tab of ['analysis', 'tokens'] as const) {
+  const api = tab === 'analysis' ? 'runs' : 'usage'
+  const data = () => (tab === 'analysis' ? fixture() : usageFixture())
+  const name = tab === 'analysis' ? '运行指标' : '用量概览'
+  test(name + ' 窄屏明细首行显示批次和核心数据，模型与配置名称可换行', async ({ page }) => {
+    await login(page)
+    await page.route('**/api/' + api + '/analytics*', (route) => route.fulfill({ json: data() }))
+    await page.goto('/usage/' + tab)
+    const tables = page.locator('.usage-ledger')
+    await expect(tables).toHaveCount(2)
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const table of await tables.all()) {
+        const row = table.locator('tbody tr').first()
+        const first = defined(await row.locator('td').first().boundingBox())
+        const lead = defined(await row.locator('[data-emphasis=lead]').boundingBox())
+        expect(Math.abs(first.y - lead.y)).toBeLessThan(2)
+        expect(lead.x).toBeGreaterThan(first.x)
+        expect(lead.x + lead.width).toBeLessThanOrEqual(width)
+        expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        const model = defined(await row.locator('[data-caption="模型"]').boundingBox())
+        expect(model.width).toBeGreaterThan(120)
+      }
+    }
+  })
+  test(name + ' 刷新失败只保留同条件数据，换来源失败不串用旧数字', async ({ page }) => {
+    await login(page)
+    let fail = false
+    await page.route('**/api/' + api + '/analytics*', (route) =>
+      route.fulfill(
+        fail ? { status: 500, json: { error: { code: 'internal' } } } : { json: data() }
+      )
+    )
+    await page.goto('/usage/' + tab)
+    const overview = page.getByRole('list', { name })
+    await expect(overview).toBeVisible()
+    fail = true
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('仍显示')
+    await expect(overview).toBeVisible()
+    await page.getByRole('combobox', { name: '运行来源' }).click()
+    await page.getByRole('option', { name: '自动计划', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('服务暂时无法完成请求')
+    await expect(page.getByRole('alert')).not.toContainText('仍显示')
+    await expect(overview).toHaveCount(0)
+    await expect(page.getByRole('region', { name: '批次明细' })).toHaveCount(0)
+    fail = false
+    await page.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(overview).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+  test.describe(name + ' 自定义日期', () => {
+    test.use({ timezoneId: 'America/New_York' })
+    test('夏令时首尾日按自然日取区间，未指定时刻覆盖整天', async ({ page }) => {
+      await login(page)
+      let query = new URLSearchParams()
+      await page.route('**/api/' + api + '/analytics*', (route) => {
+        query = new URL(route.request().url()).searchParams
+        return route.fulfill({ json: data() })
+      })
+      for (const [date, start, end] of [
+        ['2026-03-08', '2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'],
+        ['2026-11-01', '2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z']
+      ] as const) {
+        await page.goto('/usage/' + tab + '?period=custom&from_date=' + date + '&to_date=' + date)
+        await expect(page.getByRole('list', { name })).toBeVisible()
+        expect(query.get('from')).toBe(start)
+        expect(query.get('to')).toBe(end)
+        if (date === '2026-03-08') {
+          await page.getByLabel('起始时刻').fill('02:30')
+          await page.getByRole('button', { name: '查询', exact: true }).click()
+          await expect(page.getByRole('alert')).toContainText('时刻在本地时区无效')
+          await expect(page.getByRole('list', { name })).toHaveCount(0)
+          expect(query.get('from')).toBe(start)
+          await page.getByLabel('起始时刻').fill('')
+        }
+        await page.getByLabel('结束时刻').fill('16:30')
+        await expect(page.getByRole('list', { name })).toHaveCount(0)
+        await page.getByRole('button', { name: '查询', exact: true }).click()
+        await expect(page.getByRole('list', { name })).toBeVisible()
+        expect(query.get('to')).toBe(
+          date + (date.includes('03-08') ? 'T20:30:00.000Z' : 'T21:30:00.000Z')
+        )
+      }
+    })
+  })
+}
+test('320 像素有数据时耗时轴包含单位、空档断线、直方图可比较，键盘离开图表时收起提示', async ({
+  page
+}) => {
+  await login(page)
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.route('**/api/runs/analytics*', (route) => route.fulfill({ json: fixture() }))
+  await page.route('**/api/usage/analytics*', (route) => route.fulfill({ json: usageFixture() }))
+  await page.goto('/usage/analysis')
+  const region = page.getByRole('region', { name: '批次耗时趋势' })
+  await expect(region.locator('polyline')).toHaveCount(1)
+  await expect(region.locator('.trend-dot')).toHaveCount(1)
+  expect(await region.locator('polyline').getAttribute('points')).toMatch(/^\S+ \S+$/)
+  await expect(region.locator('text[text-anchor=end]').first()).toContainText('分')
+  await expect(scatter(page).locator('text[text-anchor=end]').first()).toContainText(/时|分/)
+  expect(
+    defined(await page.locator('.analysis-hist-track').first().boundingBox()).width
+  ).toBeGreaterThan(100)
+  for (const chart of [
+    region.getByRole('img'),
+    scatter(page),
+    page.getByRole('img', { name: /^Token 消耗趋势图/ })
+  ]) {
+    if ((await chart.count()) === 0) await page.goto('/usage/tokens')
+    await chart.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('status', { name: '数据点详情' })).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('status', { name: '数据点详情' })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  }
 })

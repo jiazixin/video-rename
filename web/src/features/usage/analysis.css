@@ -1,9 +1,40 @@
 /* Analysis shares usage cards and charts, adding columns, legends, histograms and scatter plots. */
 .analysis-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-14);
   margin-bottom: var(--space-16);
+}
+.analysis-period {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.analysis-more {
+  margin-bottom: var(--space-18);
+}
+.analysis-more summary {
+  color: var(--steel);
+  cursor: pointer;
+  padding-block: var(--space-10);
+  font-size: var(--font-size-13);
+}
+.analysis-secondary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: var(--space-16);
+  margin-block: var(--space-10);
+}
+.analysis-secondary .usage-kpi {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: var(--space-4);
+}
+.analysis-secondary .usage-kpi strong {
+  font-size: var(--font-size-16);
+}
+.analysis-secondary .usage-kpi :is(span, small) {
+  color: var(--steel);
 }
 .analysis-duo {
   display: grid;
@@ -82,6 +113,7 @@
   stroke-linecap: round;
 }
 .analysis-histogram {
+  container-type: inline-size;
   padding: var(--space-18) var(--space-20) var(--space-8);
   display: flex;
   flex-direction: column;
@@ -162,16 +194,30 @@
   border-top: 1px solid var(--line);
 }
 @media (max-width: 1150px) {
+  .analysis-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .analysis-duo {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 800px) {
-  .analysis-kpis {
-    grid-template-columns: 1fr 1fr;
-  }
   .analysis-hist-row {
     grid-template-columns: 70px 1fr 44px;
     gap: var(--space-8);
+  }
+}
+
+@container (width < 258px) {
+  .analysis-hist-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-5);
+  }
+  .analysis-hist-label {
+    text-align: left;
+  }
+  .analysis-hist-track {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 }

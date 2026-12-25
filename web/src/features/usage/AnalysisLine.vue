@@ -1,35 +1,44 @@
 <script setup lang="ts">
-  import { niceCeil, stepActive } from './chart-scale';
-  import { formatClock, formatHourMinute, formatMonthDay, formatTime } from '../../lib/format/date';
+  import {
+    durationScale,
+    measuredSegments,
+    niceCeil,
+    stepActive,
+    spacedLabels,
+    timeAxisLabel
+  } from './chart-scale';
+  import { formatClock, formatTime } from '../../lib/format/date';
   import { formatCompact } from '../../lib/format/number';
   import { computed, onMounted, onUnmounted, ref } from 'vue';
   type LineSeries = {
     name: string;
     tone: string; // data-series value; analysis.css maps it to a theme color
-    values: number[];
+    values: (number | null)[];
   };
-  const { series, buckets, interval, format } = defineProps<{
+  const { series, buckets, interval, format, durationAxis } = defineProps<{
     series: LineSeries[];
     buckets: { from: string; to: string }[];
     interval: string;
     format: (v: number) => string;
     label: string;
+    durationAxis?: boolean;
     emptyText: string;
   }>();
   const box = ref<HTMLElement>(),
     width = ref(860),
     height = 250,
     active = ref(-1);
-  const pad = { top: 18, right: 18, bottom: 34, left: 62 };
+  const pad = { top: 18, right: 28, bottom: 34, left: 62 };
   const inner = () => ({
-    w: Math.max(80, width.value - pad.left - pad.right),
+    w: Math.max(1, width.value - pad.left - pad.right),
     h: height - pad.top - pad.bottom
   });
-  const maxY = computed(() => {
+  const yScale = computed(() => {
     let top = 0;
-    for (const s of series) for (const v of s.values) if (v > top) top = v;
-    return niceCeil(top);
+    for (const s of series) for (const v of s.values) if (v !== null && v > top) top = v;
+    return durationAxis ? durationScale(top) : { limit: niceCeil(top), label: formatCompact };
   });
+  const maxY = computed(() => yScale.value.limit);
   const ticks = computed(() => {
     const out: number[] = [];
     for (let i = 0; i <= 4; i++) out.push((maxY.value * i) / 4);
@@ -40,32 +49,30 @@
       n = buckets.length;
     return buckets.map((b, i) => ({
       x: pad.left + (n === 1 ? w / 2 : (w * i) / (n - 1)),
-      ys: series.map((s) => pad.top + h - ((s.values[i] || 0) / maxY.value) * h),
+      ys: series.map((s) => {
+        const v = s.values[i];
+        return v === null || v === undefined ? null : pad.top + h - (v / maxY.value) * h;
+      }),
       b
     }));
   });
   const hovered = computed(() => (active.value >= 0 ? points.value[active.value] : undefined));
   const linePaths = computed(() =>
-    series.map((_, si) => points.value.map((p) => `${p.x},${p.ys[si]}`).join(' '))
+    series.flatMap((s, si) =>
+      measuredSegments(points.value, si).map((segment) => ({
+        tone: s.tone,
+        single: segment.length === 1 ? segment[0] : undefined,
+        coords: segment.map((p) => `${p.x},${p.y}`).join(' ')
+      }))
+    )
   );
-  const labelSteps = computed(() => {
-    const n = buckets.length;
-    return Math.max(1, Math.ceil(n / 6));
-  });
-  function axisLabel(value: string) {
-    const d = new Date(value);
-    switch (interval) {
-      case '15m':
-      case 'hour':
-        return formatHourMinute(d);
-      case 'day':
-        return formatMonthDay(d);
-      case 'month':
-        return `${d.getFullYear()}-${d.getMonth() + 1}`;
-      default:
-        return String(d.getFullYear());
-    }
+  function tooltipValue(s: LineSeries) {
+    const v = s.values[active.value];
+    return v === null || v === undefined ? '无样本' : format(v);
   }
+  const labels = computed(() =>
+    spacedLabels(points.value.map(({ x, b }) => ({ x, text: timeAxisLabel(b.from, interval) })))
+  );
   function bucketTitle(b: { from: string; to: string }) {
     return `${formatTime(b.from)} – ${formatClock(b.to)}`;
   }
@@ -95,7 +102,9 @@
     if (!p) return {};
     return { left: `${Math.max(0, Math.min(width.value - 200, p.x - 100))}px` };
   });
-  const isEmpty = computed(() => series.every((s) => s.values.every((v) => !v)));
+  const isEmpty = computed(() =>
+    series.every((s) => s.values.every((v) => (durationAxis ? v === null : !v)))
+  );
   function resize() {
     const el = box.value;
     if (el) width.value = Math.max(1, el.clientWidth);
@@ -122,6 +131,7 @@
       :aria-label="`${label}，精确数值见下方数据表`"
       tabindex="0"
       @keydown="keys"
+      @blur="active = -1"
       @pointerleave="active = -1"
     >
       <line
@@ -141,16 +151,19 @@
         class="axis-text"
         text-anchor="end"
       >
-        {{ formatCompact(t) }}
+        {{ yScale.label(t) }}
       </text>
-      <polyline
-        v-for="(path, si) in linePaths"
-        v-show="points.length"
-        :key="si"
-        :points="path"
-        class="series-line"
-        :data-series="series[si]?.tone"
-      />
+      <template v-for="(path, index) in linePaths" :key="index">
+        <circle
+          v-if="path.single"
+          :cx="path.single.x"
+          :cy="path.single.y"
+          r="3"
+          class="trend-dot"
+          :data-series="path.tone"
+        />
+        <polyline v-else :points="path.coords" class="series-line" :data-series="path.tone" />
+      </template>
       <template v-if="hovered">
         <line
           :x1="hovered.x"
@@ -159,25 +172,26 @@
           :y2="pad.top + inner().h"
           class="crosshair"
         />
-        <circle
-          v-for="(s, si) in series"
-          :key="si"
-          :cx="hovered.x"
-          :cy="hovered.ys[si]"
-          r="4.5"
-          class="trend-dot"
-          :data-series="s.tone"
-        />
+        <template v-for="(s, si) in series" :key="si">
+          <circle
+            v-if="hovered.ys[si] != null"
+            :cx="hovered.x"
+            :cy="hovered.ys[si] ?? undefined"
+            r="4.5"
+            class="trend-dot"
+            :data-series="s.tone"
+          />
+        </template>
       </template>
       <text
-        v-for="p in points.filter((_, i) => i % labelSteps === 0 || i === points.length - 1)"
-        :key="p.b.from"
+        v-for="p in labels"
+        :key="p.x"
         :x="p.x"
         :y="height - 10"
         class="axis-text"
         text-anchor="middle"
       >
-        {{ axisLabel(p.b.from) }}
+        {{ p.text }}
       </text>
       <rect
         v-for="(p, i) in points"
@@ -199,7 +213,7 @@
     >
       <strong>{{ bucketTitle(hovered.b) }}</strong>
       <span v-for="s in series" :key="s.name" class="tooltip-row"
-        ><i class="tooltip-key" :data-series="s.tone" /><b>{{ format(s.values[active] || 0) }}</b
+        ><i class="tooltip-key" :data-series="s.tone" /><b>{{ tooltipValue(s) }}</b
         >{{ s.name }}</span
       >
     </div>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-  import { useRouteState, queryText, queryChoice, queryInteger } from '../../app/use-route-state';
+  import { profileLabeler } from '../../lib/format/model';
+  import RunLink from '../../components/RunLink.vue';
+  import { queryText, queryChoice, queryInteger } from '../../app/use-route-state';
 
   import { formatCompact, formatCount, formatPercent } from '../../lib/format/number';
-  import { errorText } from '../../app/errors';
+  import { useReportQuery, intervalNames, presets } from './report-query';
+  import UsageEmpty from './UsageEmpty.vue';
   import PageNavigation from '../../components/PageNavigation.vue';
-  import { computed, onUnmounted, ref, watch } from 'vue';
+  import { computed, ref } from 'vue';
   import { RefreshCw, RotateCcw, ChevronRight } from '@lucide/vue';
-  import { api } from '../../app/api';
-  import { formatTime, localTimeZone } from '../../lib/format/date';
   import { statusNames } from '../../app/labels';
   import { type UsageReport } from '../../app/contracts';
   import SelectField from '../../components/SelectField.vue';
@@ -16,158 +17,52 @@
   import DateTime from '../../components/DateTime.vue';
   import UsageTrend from './UsageTrend.vue';
   import './usage.css';
-  type Preset = '1h' | '3h' | '6h' | '12h' | '24h' | 'today' | '7d' | '30d' | 'all' | 'custom';
-  const preset = ref<Preset>('24h'),
-    fromDate = ref(''),
-    fromTime = ref(''),
-    toDate = ref(''),
-    toTime = ref('');
   const model = ref(''),
     profile = ref(0),
     source = ref(''),
     run = ref(0),
-    sort = ref<'tokens' | 'recent'>('tokens'),
-    page = ref(1);
-  const routeState = useRouteState(
+    sort = ref<'tokens' | 'recent'>('tokens');
+  const {
+    preset,
+    fromDate,
+    fromTime,
+    toDate,
+    toTime,
+    page,
+    report,
+    latest,
+    rangeText,
+    loading,
+    lastRead,
+    error,
+    validation,
+    refresh,
+    resetPeriod,
+    load
+  } = useReportQuery<UsageReport>(
+    '/usage/analytics',
     {
-      period: queryChoice(preset, [
-        '1h',
-        '3h',
-        '6h',
-        '12h',
-        '24h',
-        'today',
-        '7d',
-        '30d',
-        'all',
-        'custom'
-      ]),
-      from_date: queryText(fromDate),
-      from_time: queryText(fromTime),
-      to_date: queryText(toDate),
-      to_time: queryText(toTime),
       profile: queryInteger(profile, { min: -1 }),
       source: queryChoice(source, ['', 'manual', 'scheduled']),
       sort: queryChoice(sort, ['tokens', 'recent']),
-      page: queryInteger(page, { min: 1 }),
       model: queryText(model),
       run: queryInteger(run)
     },
-    {
-      exactPath: true,
-      onRestore: () => {
-        frozenRange = undefined;
-        void load();
-      }
-    }
+    () => ({
+      model: model.value,
+      profile: profile.value || undefined,
+      source: source.value,
+      run: run.value || undefined,
+      sort: sort.value
+    })
   );
-  const report = ref<UsageReport>(),
-    error = ref(''),
-    loading = ref(false);
-  let seq = 0,
-    controller: AbortController | undefined;
-  const timezone = localTimeZone();
-  const presets: { value: Preset; label: string }[] = [
-    { value: '1h', label: '最近 1 小时' },
-    { value: '3h', label: '最近 3 小时' },
-    { value: '6h', label: '最近 6 小时' },
-    { value: '12h', label: '最近 12 小时' },
-    { value: '24h', label: '最近 24 小时' },
-    { value: 'today', label: '今天' },
-    { value: '7d', label: '最近 7 天' },
-    { value: '30d', label: '最近 30 天' },
-    { value: 'all', label: '全部' },
-    { value: 'custom', label: '自定义' }
-  ];
-  const intervalNames: Record<string, string> = {
-    '15m': '15 分钟',
-    'hour': '1 小时',
-    'day': '1 天',
-    'month': '1 个月',
-    'year': '1 年'
-  };
-  function rangeTimes(): { from?: string; to: string } | string {
-    const now = new Date();
-    if (preset.value === 'custom') {
-      if (!fromDate.value || !toDate.value) return '请选择自定义区间的起止日期';
-      const from = new Date(`${fromDate.value}T${fromTime.value || '00:00'}`),
-        to = new Date(`${toDate.value}T${toTime.value || '23:59'}`);
-      if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return '自定义时间无效';
-      if (from >= to) return '结束时间需晚于起始时间';
-      return { from: from.toISOString(), to: to.toISOString() };
-    }
-    if (preset.value === 'all') return { to: now.toISOString() };
-    if (preset.value === 'today') {
-      const from = new Date(now);
-      from.setHours(0, 0, 0, 0);
-      return { from: from.toISOString(), to: now.toISOString() };
-    }
-    const hours: { [k in Preset]?: number } = { '1h': 1, '3h': 3, '6h': 6, '12h': 12, '24h': 24 };
-    if (hours[preset.value])
-      return {
-        from: new Date(now.getTime() - (hours[preset.value] || 0) * 3600_000).toISOString(),
-        to: now.toISOString()
-      };
-    const from = new Date(now);
-    from.setDate(from.getDate() - (preset.value === '7d' ? 7 : 30));
-    from.setHours(0, 0, 0, 0);
-    return { from: from.toISOString(), to: now.toISOString() };
-  }
-  let frozenRange: { from?: string; to: string } | undefined;
-  async function load() {
-    const mine = ++seq;
-    controller?.abort();
-    loading.value = false;
-    const range = frozenRange ?? rangeTimes();
-    if (typeof range === 'string') {
-      error.value = range;
-      return;
-    }
-    frozenRange = range;
-    const params = new URLSearchParams({ to: range.to, timezone });
-    if (range.from) params.set('from', range.from);
-    if (model.value) params.set('model', model.value);
-    if (profile.value) params.set('profile', String(profile.value));
-    if (source.value) params.set('source', source.value);
-    if (run.value) params.set('run', String(run.value));
-    params.set('sort', sort.value);
-    params.set('offset', String((page.value - 1) * 20));
-    controller = new AbortController();
-    loading.value = true;
-    try {
-      const data = await api<UsageReport>(`/usage/analytics?${params.toString()}`, {
-        signal: controller.signal
-      });
-      if (mine === seq) {
-        report.value = data;
-        if (page.value !== Math.floor(data.batches.offset / data.batches.limit) + 1)
-          page.value = Math.floor(data.batches.offset / data.batches.limit) + 1;
-        error.value = '';
-      }
-    } catch (e) {
-      if (mine === seq && !(e instanceof DOMException && e.name === 'AbortError'))
-        error.value = errorText(e);
-    } finally {
-      if (mine === seq) loading.value = false;
-    }
-  }
-  const reload = ref(0);
-  function refresh() {
-    frozenRange = undefined;
-    page.value = 1;
-    reload.value++;
-  }
   function reset() {
-    preset.value = '24h';
-    fromDate.value = fromTime.value = toDate.value = toTime.value = '';
+    resetPeriod();
     model.value = '';
     profile.value = 0;
     source.value = '';
     run.value = 0;
     sort.value = 'tokens';
-    frozenRange = undefined;
-    page.value = 1;
-    reload.value++;
   }
   function focusBatch(id: number) {
     run.value = id;
@@ -175,58 +70,30 @@
   }
   function selectModel(value: string | number) {
     model.value = String(value);
-    const selected = report.value?.options.profiles.find((p) => p.id === profile.value);
+    const selected = latest.value?.options.profiles.find((p) => p.id === profile.value);
     if (model.value && selected && !selected.model_keys.includes(model.value)) profile.value = 0;
   }
-  watch([preset, model, profile, source, run, sort, page, reload], (values, previous) => {
-    if (routeState.isRestoring.value) return;
-    if (values.some((value, i) => i !== 6 && value !== previous[i])) {
-      frozenRange = undefined;
-      if (page.value !== 1) {
-        page.value = 1;
-        return;
-      }
-    }
-    void load();
-  });
-  onUnmounted(() => {
-    seq++;
-    controller?.abort();
-  });
-  void load();
   const totals = computed(() => report.value?.totals);
   const average = computed(() =>
     totals.value && totals.value.records ? totals.value.tokens / totals.value.records : 0
   );
-  const rangeText = computed(() =>
-    report.value
-      ? `${formatTime(report.value.range.from)} 至 ${formatTime(report.value.range.to)}`
-      : ''
-  );
   const modelOptions = computed(() => [
     { value: '', label: '全部模型' },
-    ...(report.value?.options.models.map((m) => ({
+    ...(latest.value?.options.models.map((m) => ({
       value: m.key,
       label: m.model || '未记录模型'
     })) || [])
   ]);
-  // A repeated title gets its ID so the options stay distinguishable.
-  function profileLabel(p: { id: number; title: string; deleted?: boolean }, isRepeated: boolean) {
-    if (p.deleted) return `${p.title || '配置'}（已删除 · #${p.id}）`;
-    if (isRepeated) return `${p.title}（#${p.id}）`;
-    return p.title || `配置 #${p.id}`;
-  }
   const profileOptions = computed(() => {
-    const profiles = report.value?.options.profiles || [];
-    const names = new Map<string, number>();
-    for (const p of profiles) names.set(p.title, (names.get(p.title) || 0) + 1);
+    const profiles = latest.value?.options.profiles || [];
+    const profileLabel = profileLabeler(profiles);
     return [
       { value: 0, label: '全部配置' },
       ...profiles
         .filter((p) => !model.value || p.model_keys.includes(model.value))
         .map((p) => ({
           value: p.id,
-          label: profileLabel(p, (names.get(p.title) || 0) > 1)
+          label: profileLabel(p)
         }))
     ];
   });
@@ -237,12 +104,27 @@
       ? Math.max(1, Math.ceil(report.value.batches.total / report.value.batches.limit))
       : 1
   );
+  const noSamples = computed(() => {
+    const data = report.value;
+    if (!data) return false;
+    return (
+      !Object.values(data.totals).some(Boolean) &&
+      !data.batches.total &&
+      !data.batches.items.length &&
+      !data.trend.some((b) => b.tokens || b.records || b.estimated_records) &&
+      !data.models.length &&
+      !data.profiles.length &&
+      !data.sources.length &&
+      !data.top_batches.length
+    );
+  });
   const hasData = computed(() => !!totals.value && totals.value.records > 0);
 </script>
 <template>
   <div>
     <div v-if="error" role="alert" class="notice error"
-      >{{ error }}<button @click="load">重试</button></div
+      >{{ error }}<span v-if="lastRead">刷新失败，仍显示 {{ lastRead }} 的结果。</span
+      ><button @click="load()">重试</button></div
     >
     <div class="usage-filters">
       <div class="filterbar log-filters">
@@ -274,11 +156,21 @@
           >批次 #{{ run }}<button aria-label="清除批次筛选" @click="run = 0">×</button></span
         >
         <span class="filter-spacer" />
-        <button @click="refresh"><RefreshCw :size="14" :class="{ spin: loading }" />刷新</button>
+        <button v-if="preset !== 'custom'" @click="refresh"
+          ><RefreshCw :size="14" :class="{ spin: loading }" />刷新</button
+        >
         <button class="text-button" @click="reset"><RotateCcw :size="14" />重置</button>
       </div>
     </div>
-    <template v-if="report">
+    <p v-if="preset === 'custom'" class="help report-period-help"
+      >只选日期时包含整个结束日。填写结束时刻时不含该时刻。<span
+        v-if="!report && !validation && !error && !loading"
+        >请选择起止日期后点击查询。</span
+      ></p
+    >
+    <p v-if="validation" role="alert" class="notice error">{{ validation }}</p>
+    <UsageEmpty v-if="noSamples && !loading && !error" :range="rangeText" tokens />
+    <template v-else-if="report && !noSamples">
       <div class="usage-kpis" role="list" aria-label="用量概览">
         <div class="usage-kpi" role="listitem"
           ><span>累计 token</span><strong>{{ formatCompact(totals?.tokens || 0) }}</strong
@@ -315,7 +207,7 @@
           /></div>
           <details class="usage-table-toggle">
             <summary>数据表</summary>
-            <div class="table-scroll"
+            <div class="table-scroll" tabindex="0"
               ><table class="usage-trend-table">
                 <thead
                   ><tr><th>时间段</th><th>token</th><th>请求</th><th>粗估</th></tr></thead
@@ -383,30 +275,38 @@
           <div class="panel-toolbar"
             ><h2>高消耗批次</h2><span class="subtle">按区间内 token 排序</span></div
           >
-          <div v-if="report.top_batches.length" class="table-scroll"
-            ><table>
+          <div v-if="report.top_batches.length" class="table-scroll usage-ledger" tabindex="0"
+            ><table class="batch-report top-usage">
               <thead
                 ><tr
                   ><th>批次</th><th>模型</th><th>配置</th><th>来源</th><th>区间 token</th
-                  ><th>占比</th><th>累计 token</th><th></th></tr
-              ></thead>
+                  ><th>占比</th><th>累计 token</th><th>操作</th></tr
+                ></thead
+              >
               <tbody
                 ><tr v-for="b in report.top_batches" :key="b.id">
-                  <td
-                    ><strong>#{{ b.id }}</strong></td
-                  >
-                  <td
+                  <td><RunLink :run="b.id" /></td>
+                  <td data-caption="模型" data-wide
                     ><span
                       class="table-model"
                       :title="[b.provider, b.protocol, b.model].filter(Boolean).join(' · ')"
                       >{{ b.model || '未记录模型' }}</span
                     ></td
                   >
-                  <td class="subtle">{{ b.profile_title || `配置 #${b.profile_id}` }}</td>
-                  <td class="subtle">{{ b.source === 'manual' ? '手动' : '自动计划' }}</td>
-                  <td class="run-tokens">{{ formatCompact(b.tokens) }}</td>
-                  <td class="subtle">{{ formatPercent(b.tokens, totals?.tokens || 0, '0.0%') }}</td>
+                  <td data-caption="配置" data-wide class="subtle">{{
+                    b.profile_title || `配置 #${b.profile_id}`
+                  }}</td>
+                  <td data-caption="来源" class="subtle">{{
+                    b.source === 'manual' ? '手动' : '自动计划'
+                  }}</td>
+                  <td data-caption="区间 token" data-emphasis="lead" class="run-tokens">{{
+                    formatCompact(b.tokens)
+                  }}</td>
+                  <td data-caption="占比" class="subtle">{{
+                    formatPercent(b.tokens, totals?.tokens || 0, '0.0%')
+                  }}</td>
                   <td
+                    data-caption="累计 token"
                     class="subtle run-tokens"
                     :title="`批次累计 ${formatCount(b.lifetime_tokens)} token / ${b.lifetime_records} 条`"
                     >{{ formatCompact(b.lifetime_tokens) }}</td
@@ -439,8 +339,8 @@
               />
             </div>
           </div>
-          <div v-if="report.batches.items.length" class="table-scroll"
-            ><table>
+          <div v-if="report.batches.items.length" class="table-scroll usage-ledger" tabindex="0"
+            ><table class="batch-report token-detail">
               <thead
                 ><tr
                   ><th>批次</th><th>模型</th><th>来源</th><th>状态</th><th>请求</th
@@ -450,34 +350,42 @@
               <tbody
                 ><tr v-for="b in report.batches.items" :key="b.id">
                   <td
-                    ><strong>#{{ b.id }}</strong
-                    ><small class="run-source">{{
+                    ><RunLink :run="b.id" /><small class="run-source">{{
                       b.profile_title || `配置 #${b.profile_id}`
                     }}</small></td
                   >
-                  <td
+                  <td data-caption="模型" data-wide
                     ><span
                       class="table-model"
                       :title="[b.provider, b.protocol, b.model].filter(Boolean).join(' · ')"
                       >{{ b.model || '未记录模型' }}</span
                     ></td
                   >
-                  <td class="subtle">{{ b.source === 'manual' ? '手动' : '自动计划' }}</td>
+                  <td data-caption="来源" class="subtle">{{
+                    b.source === 'manual' ? '手动' : '自动计划'
+                  }}</td>
                   <td
                     ><StatusBadge :status="b.status">{{
                       statusNames[b.status] || b.status
                     }}</StatusBadge></td
                   >
-                  <td>{{ formatCount(b.records) }}</td>
-                  <td class="run-tokens" :title="formatCount(b.tokens)">{{
-                    formatCompact(b.tokens)
-                  }}</td>
+                  <td data-caption="请求">{{ formatCount(b.records) }}</td>
                   <td
+                    data-caption="区间 token"
+                    data-emphasis="lead"
+                    class="run-tokens"
+                    :title="formatCount(b.tokens)"
+                    >{{ formatCompact(b.tokens) }}</td
+                  >
+                  <td
+                    data-caption="累计 token"
                     class="subtle run-tokens"
                     :title="`批次累计 ${formatCount(b.lifetime_tokens)} token / ${b.lifetime_records} 条`"
                     >{{ formatCompact(b.lifetime_tokens) }}</td
                   >
-                  <td class="subtle date-cell"><DateTime :value="b.last_recorded_at" /></td> </tr
+                  <td data-caption="最近记录" class="subtle date-cell"
+                    ><DateTime :value="b.last_recorded_at"
+                  /></td> </tr
               ></tbody> </table
           ></div>
           <div v-else class="empty compact">当前筛选没有批次用量记录</div>
@@ -485,7 +393,7 @@
       </div>
     </template>
     <div v-else-if="loading" class="panel empty"
-      ><RefreshCw :size="22" class="spin" /><h3>正在统计用量…</h3></div
+      ><RefreshCw :size="22" class="spin" /><h2>正在统计用量…</h2></div
     >
   </div>
 </template>
