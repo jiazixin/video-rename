@@ -1306,6 +1306,7 @@ test('清除已选和全部历史不影响还原', async ({ page }) => {
   await page.getByRole('radio', { name: /当前分类的全部/ }).check()
   await page.getByRole('button', { name: /清除全部失败记录（\d+ 条）/ }).click()
   await expect(page.getByRole('heading', { name: '没有失败记录', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '清除记录', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
   await page.getByRole('button', { name: '还原 清除保留测试.mp4', exact: true }).click()
   await page.getByRole('button', { name: '确认还原', exact: true }).click()

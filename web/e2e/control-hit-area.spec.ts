@@ -226,9 +226,30 @@ test('字段与开关只在控件本身响应点击', async ({ page }) => {
   await dialogFocused(page)
   await sweep(page, '批量抽帧', found)
 
+  await page.route('**/api/logs?*', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: 1,
+            category: 'success',
+            action: 'manual',
+            old_path: 'a.mp4',
+            new_path: 'b.mp4',
+            created: '2026-09-30T08:00:00Z'
+          }
+        ],
+        total: 1,
+        retryable_total: 0,
+        offset: 0,
+        limit: 50
+      }
+    })
+  )
   await page.goto('/history')
   await page.getByRole('button', { name: '清除记录', exact: true }).click()
   await dialogFocused(page)
+  await expect(page.getByRole('radio', { name: /当前分类的全部/ })).toBeEnabled()
   await sweep(page, '清除运行记录', found)
 
   expect(found.misfires).toEqual([])

@@ -461,6 +461,10 @@
   const filtered = computed(
     () => q.value || action.value || source.value || run.value || from.value || to.value
   );
+  // A filtered page with no matches may still have records in the category.
+  const emptyCategory = computed(
+    () => !!lastRead.value && !filtered.value && total.value === 0 && chosen.value.size === 0
+  );
   const emptyTitle = computed(() => {
     if (filtered.value) return '没有符合条件的记录';
     return category.value === 'success' ? '还没有成功记录' : '没有失败记录';
@@ -496,7 +500,7 @@
           title="重试所有失败记录中的自动命名失败，不受分页、筛选或勾选限制"
           @click="openRetry(true)"
           ><RotateCcw :size="16" :class="{ spin: retrying }" />{{ retryAllLabel }}</button
-        ><button @click="clearScope = { category, ids: [...chosen] }"
+        ><button :disabled="emptyCategory" @click="clearScope = { category, ids: [...chosen] }"
           ><Trash2 :size="16" />清除记录</button
         ><button :disabled="busy" @click="load(true)"
           ><RefreshCw :size="16" :class="{ spin: busy }" />刷新</button

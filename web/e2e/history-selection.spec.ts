@@ -105,6 +105,28 @@ async function openHistory({
   await expect(page.getByText('共 251 项 · 4 项 / 当前页')).toBeVisible()
 }
 
+test('空分类禁用清除记录，筛选零匹配仍能核对该分类的全部记录', async ({ page }) => {
+  await page.route('**/api/logs?*', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const total = query.get('category') === 'failure' && !query.get('q') ? 1 : 0
+    return route.fulfill({ json: { items: [], total, retryable_total: 0, offset: 0, limit: 50 } })
+  })
+  await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  await page.goto('/history')
+  const clear = page.getByRole('button', { name: '清除记录', exact: true })
+  await expect(page.getByRole('heading', { name: '还没有成功记录' })).toBeVisible()
+  await expect(clear).toBeDisabled()
+  await page.goto('/history?category=failure&q=missing')
+  await expect(page.getByRole('heading', { name: '没有符合条件的记录' })).toBeVisible()
+  await expect(clear).toBeEnabled()
+  await clear.click()
+  const dialog = page.getByRole('dialog', { name: '清除运行记录' })
+  await expect(dialog.getByRole('radio', { name: /全部记录.*1 条/ })).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: '确认清除' })).toBeDisabled()
+})
+
 test('模型配置列直接区分主模型和兜底模型，详情说明来源，缺失记录和手动操作不误判', async ({
   page
 }) => {
