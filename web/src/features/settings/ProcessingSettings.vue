@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { profileLabeler } from '../../lib/format/model';
   import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
   import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { vFormErrors } from '../../app/form-errors';
@@ -108,11 +109,10 @@
       idleUnit.value = 24;
     }
   });
+  const label = computed(() => profileLabeler(models.value, true));
   const fallbackOptions = computed(() => [
     { value: 0, label: '不使用兜底模型' },
-    ...models.value
-      .filter((p) => p.ready)
-      .map((p) => ({ value: p.id, label: `${p.title} · ${p.model}` })),
+    ...models.value.filter((p) => p.ready).map((p) => ({ value: p.id, label: label.value(p) })),
     ...(form.value?.fallback_model_id &&
     !models.value.some((p) => p.ready && p.id === form.value?.fallback_model_id)
       ? [{ value: form.value.fallback_model_id, label: '已选配置不可用，请重新选择' }]
@@ -247,10 +247,10 @@
       <fieldset :disabled="saving || clearing" class="processing-fieldset">
         <section class="panel processing-card" :class="{ modified: changed.includes('批次调度') }"
           ><div
-            ><div class="card-eyebrow"
-              ><span class="eyebrow">01 · 批次</span
+            ><div class="settings-card-title"
+              ><h2>批次调度</h2
               ><span v-if="changed.includes('批次调度')" class="modified-badge">未保存</span></div
-            ><h2>批次调度</h2><p class="help">分别控制同时启动的批次与等待队列容量。</p
+            ><p class="help">分别控制同时启动的批次与等待队列容量。</p
             ><p class="help"
               >保存后用于后续调度与提交。降低上限保留已有批次，等待批次按提交顺序启动。</p
             ></div
@@ -288,10 +288,10 @@
         >
         <section class="panel processing-card" :class="{ modified: changed.includes('并发抽帧') }"
           ><div
-            ><div class="card-eyebrow"
-              ><span class="eyebrow">02 · 处理</span
+            ><div class="settings-card-title"
+              ><h2>并发抽帧</h2
               ><span v-if="changed.includes('并发抽帧')" class="modified-badge">未保存</span></div
-            ><h2>并发抽帧</h2><p class="help">模型生成标题时，继续为后续视频准备截图。</p></div
+            ><p class="help">模型生成标题时，继续为后续视频准备截图。</p></div
           ><label
             >同时抽帧的视频数<input
               v-model.number="form.extract_workers"
@@ -311,12 +311,11 @@
           class="panel processing-card retry-card"
           :class="{ modified: changed.includes('失败自动重试') }"
           ><div
-            ><div class="card-eyebrow"
-              ><span class="eyebrow">03 · 重试</span
+            ><div class="settings-card-title"
+              ><h2>失败自动重试</h2
               ><span v-if="changed.includes('失败自动重试')" class="modified-badge"
                 >未保存</span
               ></div
-            ><h2>失败自动重试</h2
             ><p class="help">复用已准备的截图重新请求模型，最后一次重试可交给兜底模型。</p
             ><p class="help"
               >重试规则和模型配置在新批次创建时固定。抽帧、文件操作失败与用户取消不会触发模型重试。</p
@@ -410,12 +409,11 @@
           class="panel processing-card"
           :class="{ modified: changed.includes('文件稳定性检查') }"
           ><div
-            ><div class="card-eyebrow"
-              ><span class="eyebrow">04 · 文件保护</span
+            ><div class="settings-card-title"
+              ><h2>文件稳定性检查</h2
               ><span v-if="changed.includes('文件稳定性检查')" class="modified-badge"
                 >未保存</span
               ></div
-            ><h2>文件稳定性检查</h2
             ><p class="help">扫描后等待一段时间，再核对文件是否仍在写入。</p></div
           ><label
             >稳定性等待时长（秒）<input
@@ -434,10 +432,9 @@
         >
         <section class="panel processing-card" :class="{ modified: changed.includes('缓存管理') }"
           ><div
-            ><div class="card-eyebrow"
-              ><span class="eyebrow">05 · 缓存</span
+            ><div class="settings-card-title"
+              ><h2>缓存管理</h2
               ><span v-if="changed.includes('缓存管理')" class="modified-badge">未保存</span></div
-            ><h2>缓存管理</h2
             ><p class="help">保留截图可供还原后重新命名，切换模型或提示词仍可复用。</p
             ><p class="help"
               >成功后清理和闲置清理分别判断，先到期的规则生效。容量不足时仍会优先清理闲置旧截图。</p
@@ -588,12 +585,6 @@
   }
   .processing-card.modified {
     border-color: var(--palette-bcd7cb);
-  }
-  .card-eyebrow {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    min-height: 20px;
   }
   .modified-badge {
     padding: var(--space-2) var(--space-8);

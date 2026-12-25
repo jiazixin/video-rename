@@ -13,6 +13,7 @@
   import { LibraryScanSettings } from '../library';
   import { nextTick, onScopeDispose, provide, shallowRef } from 'vue';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
+  import SelectField from '../../components/SelectField.vue';
   import ModalDialog from '../../components/ModalDialog.vue';
   import ModalTransition from '../../components/ModalTransition.vue';
   import { activeDraftKey, type FormDraft } from '../../lib/forms/use-form-draft';
@@ -75,6 +76,13 @@
         ><h1>系统设置<span class="title-dot">.</span></h1
         ><p>管理处理资源、后台目录扫描、编号规则、Prompt、模型、抽帧规则与通知。</p></div
       ></div
+    ><div class="settings-switcher">
+      <SelectField
+        :model-value="tab"
+        label="系统设置分类"
+        :options="tabs.map((item) => ({ value: item.id, label: item.label }))"
+        @update:model-value="select(String($event))"
+      /> </div
     ><div v-tab-indicator class="log-tabs settings-tabs" role="group" aria-label="系统设置分类"
       ><button
         v-for="item in tabs"

@@ -144,7 +144,7 @@
         <div class="sampling-grid">
           <section class="panel sampling-card"
             ><header
-              ><span class="eyebrow">01 · 采样</span><h2>抽帧方式</h2
+              ><h2>抽帧方式</h2
               ><p class="help">画面在选定范围内均匀抽取，实际帧数也受视频长度限制。</p></header
             >
             <label
@@ -196,7 +196,7 @@
           </section>
           <section class="panel sampling-card"
             ><header
-              ><span class="eyebrow">02 · 图片</span><h2>截图尺寸与质量</h2
+              ><h2>截图尺寸与质量</h2
               ><p class="help">更多帧和更大的图片通常增加请求体积与模型消耗。</p></header
             >
             <label
@@ -225,7 +225,7 @@
         </div>
         <section v-if="showDuration" class="panel sampling-card sampling-rules"
           ><header
-            ><div><span class="eyebrow">时长档位</span><h2>按视频时长取帧</h2></div
+            ><div><h2>按视频时长取帧</h2></div
             ><button type="button" @click="addDuration"
               ><Plus :size="15" />添加时长档位</button
             ></header
@@ -240,6 +240,7 @@
             v-for="(rule, i) in form.sampling.duration_rules"
             :key="ruleKey(rule)"
             class="sampling-rule-row"
+            ><span class="sampling-limit-label">时长上限（毫秒，含）</span
             ><input
               v-if="rule.max_duration_ms !== undefined"
               v-model.number="rule.max_duration_ms"
@@ -250,6 +251,7 @@
               max="9223372036854"
               step="1"
               required /><span v-else class="sampling-fallback">超过以上所有档位</span
+            ><span class="sampling-frames-label">帧数</span
             ><input
               v-model.number="rule.frames"
               :name="`sampling.duration_rules.${i}.frames`"
@@ -270,7 +272,7 @@
         </section>
         <section v-if="showSize" class="panel sampling-card sampling-rules"
           ><header
-            ><div><span class="eyebrow">大小档位</span><h2>按文件大小取帧</h2></div
+            ><div><h2>按文件大小取帧</h2></div
             ><button type="button" @click="addSize"><Plus :size="15" />添加大小档位</button></header
           ><p class="help">上限须递增，MiB = 1024 × 1024 字节。最后一档覆盖其余大小。</p>
           <div class="sampling-rule-head"
@@ -280,6 +282,7 @@
             v-for="(rule, i) in form.sampling.size_rules"
             :key="ruleKey(rule)"
             class="sampling-rule-row"
+            ><span class="sampling-limit-label">大小上限（MiB，含）</span
             ><input
               v-if="rule.max_mib !== undefined"
               v-model.number="rule.max_mib"
@@ -290,6 +293,7 @@
               max="8796093022207"
               step="1"
               required /><span v-else class="sampling-fallback">超过以上所有档位</span
+            ><span class="sampling-frames-label">帧数</span
             ><input
               v-model.number="rule.frames"
               :name="`sampling.size_rules.${i}.frames`"

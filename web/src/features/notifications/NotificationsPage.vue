@@ -2,7 +2,10 @@
   import { vFormErrors } from '../../app/form-errors';
   import { useRouteState, queryInteger } from '../../app/use-route-state';
 
-  import { localTimeZone } from '../../lib/format/date';
+  import DiscardDialog from '../../components/DiscardDialog.vue';
+  import RunLink from '../../components/RunLink.vue';
+  import { useDiscardGuard } from '../../lib/forms/use-dialog-draft';
+  import { formatTime, localTimeZone } from '../../lib/format/date';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
   import DateTime from '../../components/DateTime.vue';
@@ -82,6 +85,7 @@
     error?: ServerRecord;
   };
   type HistoryPage = { items: Delivery[]; total: number; offset: number; limit: number };
+  const lastRead = ref<{ page: number; size: number; at: string }>();
   const pageNumber = ref(1),
     size = ref(50),
     total = ref(0),
@@ -106,9 +110,35 @@
     error = ref(''),
     errors = ref<Record<string, string>>({}),
     busy = ref<Record<string, boolean>>({});
+  // Baselines contain only non-secret fields. Never copy draft credentials.
+  const saved = ref<Record<string, Pick<Channel, 'enabled' | 'failure_only' | 'chat_id'>>>({});
+  function remember(c: Channel) {
+    saved.value[c.kind] = { enabled: c.enabled, failure_only: c.failure_only, chat_id: c.chat_id };
+  }
+  function changed(c: Channel) {
+    const before = saved.value[c.kind];
+    if (!before) return true;
+    return Boolean(
+      c.endpoint ||
+      c.token ||
+      c.secret ||
+      c.clear_secret ||
+      c.enabled !== before.enabled ||
+      c.failure_only !== before.failure_only ||
+      c.chat_id !== before.chat_id
+    );
+  }
+  const unsaved = computed(() => channels.value.filter(changed).map((c) => names[c.kind]));
+  const { pending, decide } = useDiscardGuard({
+    isDirty: () => !!unsaved.value.length,
+    isBusy: () => Object.values(busy.value).some(Boolean)
+  });
+  const loadingChannels = ref(false);
   let alive = true,
     timer: ReturnType<typeof setTimeout> | undefined;
   async function load() {
+    if (loadingChannels.value) return;
+    loadingChannels.value = true;
     try {
       const data = await apiItems<Channel>('/notifications');
       channels.value = data.map((c) => ({
@@ -118,9 +148,12 @@
         secret: '',
         clear_secret: false
       }));
+      channels.value.forEach(remember);
       error.value = '';
     } catch (e) {
       error.value = errorText(e);
+    } finally {
+      loadingChannels.value = false;
     }
   }
   let historyController: AbortController | undefined;
@@ -140,10 +173,17 @@
         total.value = data.total;
         pageNumber.value = Math.floor(data.offset / data.limit) + 1;
         size.value = data.limit;
+        lastRead.value = { page: pageNumber.value, size: data.limit, at: formatTime(new Date()) };
         historyError.value = '';
       }
     } catch (e) {
-      if (alive && seq === historySeq) historyError.value = errorText(e);
+      if (alive && seq === historySeq) {
+        historyError.value = errorText(e);
+        if (lastRead.value) {
+          pageNumber.value = lastRead.value.page;
+          size.value = lastRead.value.size;
+        }
+      }
     } finally {
       if (alive && seq === historySeq) historyLoading.value = false;
     }
@@ -162,6 +202,7 @@
   }
   const errorChannel = ref('');
   async function save(c: Channel) {
+    if (busy.value[c.kind]) return;
     errorChannel.value = c.kind;
     busy.value[c.kind] = true;
     errors.value[c.kind] = '';
@@ -179,8 +220,14 @@
           clear_secret: c.clear_secret
         }
       });
-      const saved = (await apiItems<Channel>('/notifications')).find((x) => x.kind === c.kind);
-      Object.assign(c, saved ?? {}, { endpoint: '', token: '', secret: '', clear_secret: false });
+      // The 204 confirms the write. Refresh only this channel's public fields.
+      if (c.endpoint) c.has_endpoint = !!c.endpoint.trim();
+      if (c.token) c.has_token = !!c.token.trim();
+      c.has_secret = !c.clear_secret && (c.has_secret || !!c.secret);
+      c.chat_id = (c.chat_id || '').trim();
+      c.endpoint = c.token = c.secret = '';
+      c.clear_secret = false;
+      remember(c);
       toast.show(`${names[c.kind]}设置已保存`);
     } catch (e) {
       errors.value[c.kind] = errorText(e);
@@ -189,6 +236,7 @@
     }
   }
   async function test(c: Channel) {
+    if (busy.value[c.kind] || changed(c) || !(c.has_endpoint || c.has_token)) return;
     busy.value[c.kind] = true;
     errors.value[c.kind] = '';
     try {
@@ -225,17 +273,11 @@
 <template>
   <section class="notification-settings"
     ><header class="notification-intro"
-      ><span class="eyebrow">消息推送</span><h2>批次结束后，及时收到结果</h2
+      ><h2>批次结束后，及时收到结果</h2
       ><p class="help">按渠道保存配置，可发送测试通知检查连接。</p></header
-    ><div v-if="error || historyError" class="notice error" role="alert"
-      >{{ error || historyError
-      }}<button
-        @click="
-          void load();
-          void logs();
-        "
-        >重试</button
-      ></div
+    ><div v-if="error" class="notice error" role="alert"
+      >{{ error }}<button :disabled="loadingChannels" @click="load">重试</button></div
+    ><p v-else-if="loadingChannels" role="status">正在读取通知设置…</p
     ><div class="notice notification-note"
       >开启或重新开启后，对新创建的批次生效。通知包含目录、模型、处理数量、提交／开始／完成时间与耗时；发送失败最多尝试
       3 次，不影响文件处理。</div
@@ -280,6 +322,7 @@
           ><label class="check-label"
             ><input
               v-model="c.enabled"
+              :disabled="busy[c.kind]"
               name="enabled"
               type="checkbox"
               role="switch"
@@ -287,7 +330,7 @@
             /><span>启用</span></label
           ></header
         ><p class="help">{{ hints[c.kind] }}</p
-        ><div class="notification-fields"
+        ><fieldset :disabled="busy[c.kind]" class="notification-fields"
           ><template v-if="c.kind === 'telegram'"
             ><label
               >Bot Token<input
@@ -336,24 +379,37 @@
               role="switch"
             /><span>仅失败时通知</span></label
           ><small class="help">包含部分失败、失败与服务中断；关闭此选项也通知完成和取消。</small
+          ><small class="help" aria-live="polite">{{
+            changed(c) ? '有未保存的修改，请先保存再发送测试。' : '发送测试使用已保存的配置。'
+          }}</small
           ><div v-if="errors[c.kind]" class="notice error" role="alert">{{ errors[c.kind] }}</div
           ><footer
             ><button class="primary" :disabled="busy[c.kind]"><Save :size="15" />保存设置</button
             ><button
               type="button"
-              :disabled="busy[c.kind] || !(c.has_endpoint || c.has_token)"
+              :disabled="busy[c.kind] || changed(c) || !(c.has_endpoint || c.has_token)"
               @click="test(c)"
               ><Send :size="15" />发送测试</button
             ></footer
-          ></div
+          ></fieldset
         ></form
       ></div
     >
     <div class="section-heading"
       ><h2>最近发送记录</h2
       ><button :disabled="historyLoading" @click="logs"><RefreshCw :size="14" />刷新</button></div
-    ><div class="panel"
-      ><div class="table-scroll"
+    ><div v-if="historyError" class="notice error" role="alert"
+      >发送记录读取失败。{{ historyError }}
+      <span v-if="lastRead">仍显示 {{ lastRead.at }} 读取的第 {{ lastRead.page }} 页。</span>
+      <button :disabled="historyLoading" @click="logs">重试</button></div
+    ><p v-else-if="historyLoading && !lastRead" role="status">正在读取发送记录…</p>
+    <div class="panel"
+      ><div
+        v-if="lastRead"
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        aria-label="通知记录表格"
         ><table
           ><thead
             ><tr
@@ -362,8 +418,7 @@
             ></thead
           ><tbody
             ><tr v-for="d in history" :key="d.id"
-              ><td>#{{ d.run }}</td
-              ><td>{{ names[d.kind] }}</td
+              ><td><RunLink :run="d.run" /></td><td>{{ names[d.kind] }}</td
               ><td>{{ statuses[d.status] || d.status }}</td
               ><td>{{ d.attempts }}</td
               ><td class="date-cell"><DateTime :value="d.updated" /></td
@@ -374,7 +429,7 @@
           >暂无发送记录。保存并启用渠道后，新批次结束时会在这里显示结果。</p
         ></div
       ><div class="pagination" aria-label="通知发送记录分页"
-        ><span class="subtle"
+        ><span v-if="lastRead" class="subtle"
           >共 {{ total }} 条记录 · 第 {{ pageNumber }} / {{ totalPages }} 页 · 当前页
           {{ history.length }} 条</span
         ><SelectField
@@ -386,6 +441,7 @@
             { value: 200, label: '200 条 / 页' }
           ]"
           @change="changeSize" /><PageNavigation
+          v-if="lastRead && total > 0"
           :page="pageNumber"
           :total-pages="totalPages"
           :disabled="historyLoading"
@@ -393,9 +449,18 @@
           next-label="下一页发送记录"
           @change="changePage" /></div></div
   ></section>
+  <DiscardDialog :open="!!pending" title="放弃通知设置修改？" @decide="decide">
+    {{ unsaved.join('、') }}的修改尚未保存。切换后将清空这些输入。
+  </DiscardDialog>
 </template>
 
 <style scoped>
+  fieldset.notification-fields {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+  }
   .section-heading {
     display: flex;
     justify-content: space-between;

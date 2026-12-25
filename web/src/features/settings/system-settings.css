@@ -126,11 +126,6 @@
   line-height: var(--line-height-1-5);
   letter-spacing: var(--tracking-negative-0-2);
 }
-.system-settings :is(.sampling-page, .notification-settings, .model-toolbar) .eyebrow {
-  color: var(--palette-547e68);
-  letter-spacing: var(--tracking-1-5);
-  font-size: var(--font-size-10);
-}
 .system-settings :is(.sampling-page, .notification-settings, .model-grid, .model-toolbar) .help {
   font-size: var(--font-size-12);
   line-height: var(--line-height-1-75);
@@ -367,4 +362,37 @@
   .system-settings .notification-card footer button {
     flex: 1;
   }
+}
+
+.settings-switcher {
+  display: none;
+}
+@media (max-width: 960px) {
+  .system-settings .settings-tabs {
+    display: none;
+  }
+  .system-settings > .page-heading {
+    margin-bottom: var(--space-12);
+  }
+  .system-settings > .page-heading p {
+    display: none;
+  }
+  .settings-switcher {
+    display: block;
+    margin-bottom: var(--space-16);
+  }
+  .settings-switcher .select-field {
+    width: 100%;
+  }
+  .settings-switcher .select-trigger {
+    min-height: var(--control-touch-area);
+    font-weight: var(--font-weight-600);
+  }
+}
+
+.settings-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
 }

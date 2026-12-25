@@ -72,12 +72,6 @@
 .prompts-failure-card.modified {
   border-color: var(--palette-bcd7cb);
 }
-.prompts-page .card-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 20px;
-}
 .prompts-page .modified-badge {
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-pill);
@@ -212,11 +206,6 @@
   line-height: var(--line-height-1-5);
   letter-spacing: var(--tracking-negative-0-2);
   margin: var(--space-6) 0;
-}
-.prompts-library-head .eyebrow {
-  color: var(--palette-547e68);
-  letter-spacing: var(--tracking-1-5);
-  font-size: var(--font-size-10);
 }
 .prompts-library-head .help {
   font-size: var(--font-size-12);

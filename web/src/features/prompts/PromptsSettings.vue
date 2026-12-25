@@ -275,10 +275,10 @@
             class="panel processing-card prompts-fixed-card"
             :class="{ modified: dirtyFixed }"
             ><div
-              ><div class="card-eyebrow"
-                ><span class="eyebrow">01 · 固定规则</span
+              ><div class="settings-card-title"
+                ><h2>固定提示词</h2
                 ><span v-if="dirtyFixed" class="modified-badge">未保存</span></div
-              ><h2>固定提示词</h2><p class="help">自动附加到命名提示词末尾，统一输出格式。</p></div
+              ><p class="help">自动附加到命名提示词末尾，统一输出格式。</p></div
             >
             <div class="prompts-fixed-controls">
               <textarea
@@ -307,10 +307,9 @@
             :class="{ modified: dirtyFailureKeywords }"
             aria-labelledby="failure-keywords-heading"
             ><div
-              ><div class="card-eyebrow"
-                ><span class="eyebrow">02 · 失败拦截</span
+              ><div class="settings-card-title"
+                ><h2 id="failure-keywords-heading">标题失败关键词</h2
                 ><span v-if="dirtyFailureKeywords" class="modified-badge">未保存</span></div
-              ><h2 id="failure-keywords-heading">标题失败关键词</h2
               ><p class="help"
                 >生成标题包含任意一条关键词或句子，就判定命名失败；英文不区分大小写。</p
               ><p class="help">普通标题也可能包含这些词，若出现误判，可删除对应关键词。</p></div
