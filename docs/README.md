@@ -26,6 +26,7 @@
 
 | 记录 | 状态与范围 |
 | --- | --- |
+| [文件目录、运行记录与模型配置](archive/2026-12-25-library-history-acceptance.md) | 历史验收，记录 21 项首轮改动及当时的验证范围。后续检查补充了登录后逐页断言 |
 | [文件目录与播放器切集回归](archive/2026-12-07-library-player-acceptance.md) | 历史验收，记录方案 A 窄屏多选、返回定位、操作列和播放器对比度 |
 | [文件目录柔和托盘首次验收（方案 A）](archive/2026-12-06-library-tray-acceptance.md) | 历史验收，保留首次桌面和窄屏检查范围；后续回归见 2026-12-07 验收 |
 | [文件目录无框悬浮行验收（方案 D）](archive/2026-12-06-library-floating-rows-acceptance.md) | 历史验收，记录 2026-12-06 方案 D 无框悬浮行重构与回归结果，已由方案 A 替代 |

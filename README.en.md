@@ -121,18 +121,18 @@ To cross-compile, keep the same Web build and set the target for `go build`: `GO
 ## Using the application
 
 1. Open **文件目录** (media library). Opening a directory starts indexing it; the complete listing appears after a refresh.
-2. Check your selection before renaming or numbering. Numbering includes a preview. Renaming never overwrites an existing target; eligible renames can be undone from history.
-3. For automatic naming, create a prompt under **系统设置 → Prompt配置**, then configure the endpoint, model, and API key under **模型配置**. Before submitting, check which hosts may receive frames and prompts, including the fallback service for retries. Try a small sample to check quality and cost first.
-4. Select videos or directories and start extraction or naming. **自动命名整个目录** processes the directory regardless of filters or selections. **自动命名所选项** includes selections on other pages and those hidden by filters. Use **查看已选** to review them.
-5. **批次记录** shows progress and lets you pause or cancel a batch. Filter the details by processing, completed, skipped, or failed files. Files in progress show a timeline with old and new names. **运行记录** shows rename history and failure diagnostics.
+2. Double-click a file name or focus it and press Enter or F2 to edit the name. Click the extension to change it too. The full name must fit within 240 UTF-8 bytes. Moving focus away keeps a draft on this page. Escape or Cancel discards it. Renaming never overwrites an existing target. Eligible renames can be undone. Numbering includes a preview.
+3. For automatic naming, create a prompt under **系统设置 → Prompt配置**, then configure the endpoint, model, and API key under **模型配置**. Before submitting, check which hosts may receive frames and prompts, including the fallback service for retries. If a destination cannot be verified, try again and proceed only if you understand the risk. Try a small sample to check quality and cost first.
+4. Select videos or directories to start extraction or naming. **全选本页** adds only items on this page. Use **查看已选** to search and remove selections across pages and filters. The number beside each batch action counts eligible targets. Each directory can include multiple videos. **整个目录操作** applies to the whole directory regardless of filters or selections.
+5. **批次记录** shows progress and lets you pause or cancel a batch. Filter the details by processing, completed, skipped, or failed files. Files in progress show a timeline with old and new names. **运行记录** shows the old and new names. Open **详情** for available diagnostics. Follow a batch number to its details. After an undo, the original record shows when the name was restored. Use **重新命名所选** to run naming again on eligible successful results. **重试全部失败项** covers automatic naming failures across all pages regardless of filters or selections. The count refers to records. Files are checked at submission.
 
 | Feature | Behavior |
 | --- | --- |
 | Processed marks | Protect existing names: marked images/audio skip numbering, and marked videos skip normal automatic naming |
 | Frame extraction | Does not rename files; cached frames can be reused for naming |
-| Schedules | Naming or extraction per directory with an explicit time zone; missed runs are not replayed after downtime |
+| Schedules | Check full paths across folders and preview run times in the schedule’s time zone. Confirm the model and directories before starting a naming schedule manually. Missed runs are not replayed after downtime |
 | Background scans | Off by default; once enabled, runs after waiting the configured interval (default 1 hour) after startup and after each scan. Scope, exclusions, interval, and manual scans are configurable. Scans only update listings and never start processing |
-| Usage and analysis | Request usage, durations, and failures; when model usage is unavailable, estimates cover text tokens only, not images |
+| Usage and analysis | Review request usage, durations, and failures. The 7-day and 30-day ranges include today. Custom ranges use browser local time and include the entire end date unless you specify an exclusive end time. When model usage is unavailable, estimates cover text tokens only and exclude images |
 
 ## Configuration
 
