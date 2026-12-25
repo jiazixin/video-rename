@@ -1,6 +1,6 @@
 # 开发与测试
 
-应用是 Go 1.27.4 + Vue 3 / TypeScript + SQLite 的单实例服务。安装入口见 [中文 README](../README.md) / [English README](../README.en.md)，行为约定见 [当前设计](DESIGN.md)，文件归属见 [目录规范](../目录规范.md)。
+应用是 Go 1.27.5 + Vue 3 / TypeScript + SQLite 的单实例服务。安装入口见 [中文 README](../README.md) / [English README](../README.en.md)，行为约定见 [当前设计](DESIGN.md)，文件归属见 [目录规范](../目录规范.md)。
 
 ## 模块入口
 
@@ -148,7 +148,7 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
 版本与安全检查需要联网，结果仅代表执行时的公告数据库。依据：[YAML 维护声明](https://github.com/yaml/go-yaml)、[Vite 支持范围](https://vite.dev/releases)、[Vue 类型工具](https://github.com/vuejs/language-tools/tree/master/packages/tsc)。
 
-Go 最低版本为 **1.27.4**。这是 1.27 系列的补丁升级，修复了 net/http 的 HTTP/1 服务端因 `MaxBytesReader` 响应头竞态而崩溃的问题（[GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)，本服务用 `MaxBytesReader` 限制请求体，govulncheck 判定可达）；部署时需要重新构建并替换旧二进制，单独修改 `go.mod` 不会更新已经运行的程序。版本背景见 [Go 发布记录](https://go.dev/doc/devel/release#go1.27.minor)。
+Go 最低版本为 **1.27.5**。该补丁修复了本项目在 Go 1.27.4 上由 `govulncheck` 检出的四项可达标准库漏洞，涉及 HTTP/2、`net/http` 和 `encoding/json/v2`（[GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052)、[GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051)、[GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049)、[GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038)）。CI 从 `go.mod` 读取 Go 版本。已部署的程序需要重新构建并替换二进制文件。详见 [Go 发布记录](https://go.dev/doc/devel/release#go1.27.minor)。
 
 GitHub Actions 使用 Node.js **26**（2026-10-28 起为 LTS；24 已于 2026-10-20 进入维护期），并设置 `check-latest: true`，每次运行取该主版本最新补丁（如 2026-10-21 的 26.12.1 安全版本），不使用 runner 预装缓存中可能落后的版本。本地构建仍只要求 `web/package.json` 声明的 Node.js ≥ 26.0。依据：[Node.js 发布计划](https://github.com/nodejs/Release)、[setup-node check-latest](https://github.com/actions/setup-node#check-latest-version)。
 
