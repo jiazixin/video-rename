@@ -31,29 +31,27 @@ async function setupBatch(page: Page, name: string) {
   return path
 }
 
-test('批量删除跨页文件和非空目录，确认可取消，操作列右对齐', async ({ page }) => {
+test('批量删除跨页文件和非空目录，确认可取消，操作列居中', async ({ page }) => {
   const path = await setupBatch(page, '批量删除-跨页')
   const toolbar = page.getByRole('group', { name: '批量操作' }),
     remove = toolbar.getByRole('button', { name: '删除', exact: true })
   await expect(remove).toBeDisabled()
-  expect(
-    await page
-      .getByRole('columnheader', { name: '操作', exact: true })
-      .evaluate((el) => getComputedStyle(el).textAlign)
-  ).toBe('right')
-  // Measured rather than read from justify-content: Chromium 158 reports flex-end as flow-end.
-  const actionsGap = await page
-    .locator('.file-table .row-actions')
-    .first()
-    .evaluate((el) => {
-      const cell = el.closest('td')
-      const last = el.querySelector('button:last-of-type')
-      if (!cell || !last) return NaN
-      const contentRight =
-        cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight)
-      return contentRight - last.getBoundingClientRect().right
-    })
-  expect(Math.abs(actionsGap)).toBeLessThanOrEqual(1)
+  await expect(page.getByRole('columnheader', { name: '操作', exact: true })).toHaveCSS(
+    'text-align',
+    'center'
+  )
+  const heading = page.locator('.library-table-header').getByText('操作', { exact: true })
+  await expect(heading).toHaveCSS('text-align', 'center')
+  const header = defined(await heading.boundingBox())
+  // The folder and text file have different button counts but share the same axis.
+  for (const name of ['子目录', 'file000.txt']) {
+    const row = bodyRows(page).filter({ has: page.getByLabel(`选择 ${name}`, { exact: true }) })
+    const buttons = row.locator('.row-actions button')
+    const first = defined(await buttons.first().boundingBox())
+    const last = defined(await buttons.last().boundingBox())
+    const center = (first.x + last.x + last.width) / 2
+    expect(Math.abs(center - (header.x + header.width / 2))).toBeLessThanOrEqual(1)
+  }
   expect(await toolbar.getByRole('button').allTextContents()).toEqual([
     '全选本页',
     '反选本页',

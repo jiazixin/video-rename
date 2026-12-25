@@ -19,6 +19,10 @@
   --library-header-divider: #dce5e0;
   --library-header-ink: #46534d;
   --library-row-border: #e5ece8;
+  --library-name-ink: #17231f;
+  --library-name-arrow: #62786d;
+  --library-name-arrow-active: #1f654e;
+  --library-name-shadow: 0 0 0 1px #b0c6ba, 0 2px 4px #153f2d1a, 0 4px 10px #1638240a;
   /* Buttons: white secondary plus tinted families; colors match the status badges. */
   --control-line: #dce0e3;
   --control-line-hover: #c3ccc6;

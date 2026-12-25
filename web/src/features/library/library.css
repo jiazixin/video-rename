@@ -8,6 +8,8 @@
   width: 150px;
 }
 .file-name {
+  --file-symbol-height: 34px;
+
   display: flex;
   align-items: center;
   gap: var(--space-12);
@@ -15,7 +17,7 @@
 }
 .file-symbol {
   width: 33px;
-  height: 34px;
+  height: var(--file-symbol-height);
   border: 1px solid var(--palette-e9ebef);
   border-radius: var(--radius-7);
   display: grid;
@@ -30,19 +32,37 @@
   color: var(--palette-6e887b);
 }
 .name-button {
+  --name-inset: var(--space-8);
+
   border: 0;
+  border-radius: var(--radius-7);
   background: transparent;
-  padding: 0;
+  min-height: var(--file-symbol-height);
+  padding: 0 var(--name-inset);
+  /* Extend the hover surface into the gap without shifting the name. */
+  margin-inline-start: calc(-1 * var(--name-inset));
+  transition: none;
   font-size: var(--font-size-12);
   text-align: left;
   max-width: 320px;
   white-space: normal;
   overflow-wrap: anywhere;
   justify-content: flex-start;
-  line-height: var(--line-height-1-65);
+  line-height: var(--line-height-20);
+}
+.file-name .name-button:is(:hover, :focus-visible) {
+  background: var(--palette-ffffff);
+  color: var(--library-name-ink);
+  box-shadow: var(--library-name-shadow);
+}
+.name-button:focus-visible {
+  outline-offset: var(--space-2);
 }
 .name-button svg {
-  color: var(--palette-b7bbc1);
+  color: var(--library-name-arrow);
+}
+.name-button:is(:hover, :focus-visible) svg {
+  color: var(--library-name-arrow-active);
 }
 .name-text {
   display: block;

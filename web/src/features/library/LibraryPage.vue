@@ -1519,7 +1519,7 @@
                   ><button
                     v-else-if="e.kind === 'file'"
                     type="button"
-                    class="name-text inline-rename-trigger"
+                    class="name-button inline-rename-trigger"
                     :title="draftFor(e) ? `已保留草稿，继续编辑 ${e.name}` : `双击重命名 ${e.name}`"
                     :aria-description="
                       draftFor(e) ? '有未保存的草稿，按 Enter 继续编辑' : undefined
@@ -1531,8 +1531,8 @@
                     @keydown.enter.prevent="beginInlineRename(e)"
                     @keydown.f2.prevent="beginInlineRename(e)"
                     ><span v-if="draftFor(e)" class="rename-draft" aria-hidden="true">草稿</span
-                    ><EntryName :name="e.name"
-                  /></button>
+                    ><span class="name-text"><EntryName :name="e.name" /></span
+                  ></button>
                   <span v-else class="name-text" :title="e.name"><EntryName :name="e.name" /></span>
                   <template v-if="selectable(e) && inlineEntry?.id !== e.id">
                     <button
@@ -1814,6 +1814,7 @@
     place-items: center;
     width: var(--control-touch-area);
     height: var(--control-touch-area);
+    margin: 0;
     vertical-align: middle;
     cursor: pointer;
     pointer-events: auto;
@@ -2216,13 +2217,8 @@
     background: var(--action-bg, var(--tone-green-bg));
     color: var(--action-ink, var(--tone-green-ink));
   }
-  .file-table :deep(th:last-child),
-  .file-table td:last-child {
-    text-align: right;
-  }
   .file-table .row-actions {
     gap: var(--space-6);
-    justify-content: flex-end;
   }
   .batch-delete-group {
     display: inline-flex;
@@ -2233,22 +2229,7 @@
     display: block;
   }
   .inline-rename-trigger {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    text-align: left;
-    justify-content: flex-start;
-    color: var(--ink);
-    font: inherit;
-    font-weight: var(--font-weight-500);
-    /* A block button: the taller line keeps the name centred in its 24px box. */
-    line-height: var(--control-hit-area);
     cursor: text;
-  }
-  .inline-rename-trigger:focus-visible {
-    outline: 2px solid var(--palette-89bca7);
-    outline-offset: 3px;
-    border-radius: var(--radius-2);
   }
   .inline-rename {
     min-width: 0;
@@ -2295,9 +2276,12 @@
     outline-offset: -2px;
   }
   .rename-draft {
+    flex: none;
+    border-radius: var(--radius-4);
+    padding-inline: var(--space-4);
+    background: var(--tone-amber-bg);
     color: var(--tone-amber-ink);
     font-size: var(--font-size-12);
-    margin-right: var(--space-6);
   }
   .inline-rename small[role='status'] {
     color: var(--steel);
@@ -2535,8 +2519,10 @@
     .file-name .file-symbol {
       grid-row: 1 / span 2;
     }
-    .file-name .name-button,
-    .file-name .inline-rename-trigger {
+    .file-name .name-button {
+      /* Keep the button clear of the icon in the compact 6px grid gap. */
+      --name-inset: var(--space-4);
+
       min-height: var(--control-touch-area);
       max-width: 100%;
     }

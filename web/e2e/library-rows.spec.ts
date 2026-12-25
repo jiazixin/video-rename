@@ -73,6 +73,77 @@ async function rowFill(row: Locator) {
   return { fill: defined(sample.colors[0]), leftEdge: sample.leftEdge }
 }
 
+test('多选框与行居中，目录悬停留白不改变名称起点', async ({ page }) => {
+  await openLibrary(page)
+  await page.getByRole('button', { name: '多选', exact: true }).click()
+  const folder = page.getByRole('button', { name: '返回定位测试', exact: true })
+  const row = bodyRows(page).filter({ has: folder })
+  const checkbox = row.getByRole('checkbox')
+  await checkbox.check()
+  await folder.hover()
+  const box = defined(await folder.boundingBox())
+  const label = defined(await folder.locator('.name-text').boundingBox())
+  const arrow = defined(await folder.locator('svg').boundingBox())
+  const icon = defined(await row.locator('.file-symbol').boundingBox())
+  expect.soft(box.height).toBe(icon.height)
+  expect.soft(label.x - box.x).toBe(8)
+  expect.soft(box.x + box.width - arrow.x - arrow.width).toBe(8)
+  expect.soft(label.x - icon.x - icon.width).toBe(12)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const bounds = defined(await row.boundingBox())
+    const check = defined(await checkbox.boundingBox())
+    const target = defined(await row.locator('label').boundingBox())
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44)
+    expect
+      .soft(Math.abs(check.y + check.height / 2 - (bounds.y + bounds.height / 2)))
+      .toBeLessThanOrEqual(1)
+    await expect(checkbox).toBeChecked()
+  }
+})
+
+async function expectNameSurface(button: Locator) {
+  await expect(button).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(button).toHaveCSS('color', 'rgb(23, 35, 31)')
+  await expect(button).toHaveCSS('border-radius', '7px')
+  await expect(button).toHaveCSS(
+    'box-shadow',
+    /rgb\(176, 198, 186\) 0px 0px 0px 1px, .* 0px 2px 4px 0px, .* 0px 4px 10px 0px/
+  )
+}
+
+test('文件名和目录名在普通行、选中行及键盘焦点下均显示白底浮层', async ({ page }) => {
+  await openLibrary(page)
+  await page.getByRole('button', { name: '多选', exact: true }).click()
+  for (const name of ['双击或按 Enter 重命名 VID_20260920_001.mp4', '返回定位测试']) {
+    const button = page.getByRole('button', { name, exact: true })
+    const row = bodyRows(page).filter({ has: button })
+    const checkbox = row.getByRole('checkbox')
+    for (const selected of [false, true]) {
+      if (selected) await checkbox.check()
+      await button.hover()
+      await expect(button).toHaveCSS('height', '34px')
+      await expect(button).toHaveCSS('padding-inline', '8px')
+      await expectNameSurface(button)
+      if (name === '返回定位测试')
+        await expect(button.locator('svg')).toHaveCSS('color', 'rgb(31, 101, 78)')
+      const icon = defined(await row.locator('.file-symbol').boundingBox())
+      const text = defined(await button.locator('.name-text').boundingBox())
+      expect(text.x - icon.x - icon.width).toBe(12)
+      await page.mouse.move(0, 0)
+      await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(button).toHaveCSS('box-shadow', 'none')
+    }
+    await button.focus()
+    await button.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(button).toBeFocused()
+    await expectNameSurface(button)
+    await expect(button).toHaveCSS('outline-style', 'solid')
+    await expect(checkbox).toBeChecked()
+  }
+})
+
 test('行卡在静止、悬停、多选和返回定位时各列无接缝且四角圆角生效', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 })
   await openDirectory(page)
