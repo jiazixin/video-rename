@@ -870,13 +870,15 @@ test('表格内容与下拉面板中轴对齐', async ({ page }) => {
   expect(
     await page.locator('.file-table th,.file-table td').evaluateAll((cells) =>
       cells.every((cell) => {
-        let expected = 'center'
-        if (cell.matches(':last-child')) expected = 'right'
-        else if (cell.classList.contains('filename-cell')) expected = 'left'
+        const expected = cell.classList.contains('filename-cell') ? 'left' : 'center'
         return getComputedStyle(cell).textAlign === expected
       })
     )
   ).toBe(true)
+  await expect(page.locator('.file-table .row-actions').first()).toHaveCSS(
+    'justify-content',
+    'center'
+  )
   for (const label of ['类型筛选', '每页条目数']) {
     const combo = page.getByRole('combobox', { name: label })
     const outer = await combo.boundingBox(),
