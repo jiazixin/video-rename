@@ -56,6 +56,37 @@ const plan = {
   task: 'rename'
 }
 
+test('模型卡片完整显示未配置指引，并保留长地址的完整悬停文本', async ({ page }) => {
+  const url = 'https://model.invalid/' + 'endpoint'.repeat(30)
+  await page.route('**/api/model-configs', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { ...model, ready: false, base_url: '', model: '', title: '待填写' },
+          { ...model, id: 101, base_url: url, title: '已配置' }
+        ]
+      }
+    })
+  )
+  await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  await page.goto('/settings/models')
+  const hint = page.getByRole('article', { name: '待填写' }).getByText('请填写服务地址与模型')
+  const endpoint = page.getByRole('article', { name: '已配置' }).getByText(url, { exact: true })
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(hint).toBeVisible()
+    await expect(endpoint).toHaveAttribute('title', url)
+    expect(
+      await hint.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+      )
+    ).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
 for (const width of [320, 390, 1440]) {
   test(`模型和计划删除确认在 ${width}px 下完整显示最长英文标题`, async ({ page }) => {
     expect(longTitle.length).toBe(80)

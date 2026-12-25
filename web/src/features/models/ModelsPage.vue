@@ -450,7 +450,8 @@
         <div class="model-endpoint"
           ><Server :size="17" /><div
             ><strong>{{ p.model || '尚未选择模型' }}</strong
-            ><span :title="p.base_url">{{ p.base_url || '请填写服务地址与模型' }}</span></div
+            ><span v-if="p.base_url" class="model-url" :title="p.base_url">{{ p.base_url }}</span
+            ><span v-else>请填写服务地址与模型</span></div
           ></div
         ><div class="model-metrics"
           ><span
@@ -589,8 +590,8 @@
             ><Check :size="14" />{{ detectNote }}</p
           ><div v-if="detectError" class="notice error" role="alert">{{ detectError }}</div
           ><p class="help"
-            >检测仅获取服务返回的模型列表，请选择支持图片输入的模型。URL 填 API 基础地址，不包含
-            /chat/completions 或 /messages。</p
+            >模型列表检测的超时时间固定为 5 秒。请选择支持图片输入的模型。URL 填 API
+            基础地址，不包含 /chat/completions 或 /messages。</p
           >
           <label
             >命名提示词<SelectField
@@ -606,11 +607,11 @@
           <div class="vision-probe"
             ><div class="vision-probe-controls"
               ><span class="probe-timeout"
-                ><span class="probe-timeout-text">检测超时</span
+                ><span class="probe-timeout-text">图片测试超时</span
                 ><SelectField
                   v-model="probeTimeout"
                   data-field="probe_timeout_seconds"
-                  label="检测超时"
+                  label="图片测试超时"
                   :options="[
                     { value: 5, label: '5s' },
                     { value: 10, label: '10s' },

@@ -1240,10 +1240,16 @@ test('图片识别测试与智谱 Coding Plan 预设', async ({ page }) => {
   )
   await page.getByLabel('模型名称', { exact: true }).fill('glm-4.6v')
   await page.getByLabel('API 密钥', { exact: true }).fill('fake-key')
-  await expect(page.getByRole('combobox', { name: '检测超时', exact: true })).toHaveText('5s')
-  await page.getByRole('combobox', { name: '检测超时', exact: true }).click()
+  await page.setViewportSize({ width: 320, height: 650 })
+  await expect(page.getByText(/模型列表检测的超时时间固定为 5 秒/)).toBeVisible()
+  await expect(page.getByText('图片测试超时', { exact: true })).toBeVisible()
+  const timeout = page.getByRole('combobox', { name: '图片测试超时', exact: true })
+  await expect(timeout).toHaveText('5s')
+  expect(await timeout.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  await timeout.click()
   await expect(page.getByRole('option')).toHaveText(['5s', '10s', '15s'])
   await page.getByRole('option', { name: '10s', exact: true }).click()
+  await expect(timeout).toHaveText('10s')
   let calls = 0
   await page.route('**/api/model-configs/test-vision', (r) => {
     calls++
