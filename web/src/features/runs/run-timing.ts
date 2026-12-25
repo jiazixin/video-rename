@@ -69,8 +69,8 @@ export function useRunTiming(runs: () => Run[]) {
       let rate = s.rate
       if (!(rate > 0) && p - s.base > 0) rate = (p - s.base) / runFor
       if (total > 0 && p - s.base >= warm && runFor >= 5 && rate > 0)
-        next[r.id] = remaining > 0 ? formatEstimatedTime(remaining / rate) : '<1s'
-      else next[r.id] = '预计时间计算中…'
+        next[r.id] = `剩余约 ${remaining > 0 ? formatEstimatedTime(remaining / rate) : '<1s'}`
+      else next[r.id] = '正在估算剩余时间'
     }
     for (const id of [...etaState.keys()]) if (!live.some((r) => r.id === id)) etaState.delete(id)
     etas.value = next

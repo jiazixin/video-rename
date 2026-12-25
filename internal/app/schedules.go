@@ -101,6 +101,11 @@ func (a *App) scheduleRoutes(api *router) {
 			writeError(w, r, err)
 			return
 		}
+		// Use exactly the plan the operator reviewed, even if another tab
+		// changed the task, model or target directories before confirmation.
+		if !matchVersion(w, r, p.Version) {
+			return
+		}
 		id, err := a.Jobs.Create(r.Context(), job.Request{Task: p.Task, ModelConfigID: p.ModelConfigID, Targets: p.Targets, Recursive: p.Recursive, Key: requestKey(r)}, "manual", p.ID)
 		if err != nil {
 			writeError(w, r, err)

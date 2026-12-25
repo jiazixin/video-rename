@@ -45,6 +45,8 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
   await page.screenshot({ path: 'test-results/picker-batch-mobile.png' })
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('button', { name: '放弃修改', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 1000 })
   await mockRunPages(page, [
     {
@@ -103,6 +105,10 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
         items: [
           {
             id: 999,
+            entry: 73,
+            has_processing_log: true,
+            has_request: false,
+            has_response: false,
             category: 'failure',
             action: 'automatic',
             old_path: 'bad.mp4',
@@ -111,6 +117,7 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
           }
         ],
         total: 1,
+        retryable_total: 1,
         offset: 0,
         limit: 100
       }
@@ -129,6 +136,7 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await page.getByRole('button', { name: '详情', exact: true }).click()
   await expect(dialog.getByText(/decoder unavailable/)).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /原始请求|原始响应/ })).toHaveCount(0)
   await dialog.getByRole('button', { name: '抽帧 / 媒体诊断日志' }).click()
   await expect(dialog.getByText(/decoder unavailable/)).toBeVisible()
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])

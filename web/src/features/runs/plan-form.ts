@@ -1,11 +1,12 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useApi } from '../../app/use-api'
-import { errorText } from '../../app/errors'
+import { formErrorSummary } from '../../app/form-errors'
 import type { Plan } from '../../app/contracts'
 
 export type PlanMode = 'manual' | 'plan'
 
 type PlanFormOptions = {
+  editor: Readonly<Ref<HTMLFormElement | null>>
   /** manual submits one run now; plan creates or edits a schedule. */
   mode: PlanMode
   /** The schedule being edited; null for a new one. */
@@ -16,8 +17,8 @@ type PlanFormOptions = {
 }
 
 // The form of a manual run or a schedule, filled from source when editing.
-export function usePlanForm({ mode, source, notify, onSaved }: PlanFormOptions) {
-  const { api, apiItems, formError } = useApi()
+export function usePlanForm({ editor, mode, source, notify, onSaved }: PlanFormOptions) {
+  const { api, apiItems, formError, invalidFields } = useApi()
   const parts = source?.expression.split(' ')
   const taskType = ref(source?.task || 'rename'),
     modelConfigID = ref(source?.model_config_id || 0),
@@ -32,6 +33,8 @@ export function usePlanForm({ mode, source, notify, onSaved }: PlanFormOptions) 
     hour = ref(parts ? Number(parts[1]) || 0 : 2),
     days = ref(parts?.[4] && source?.kind === 'weekly' ? parts[4].split(',').map(Number) : [1]),
     preview = ref<string[]>([]),
+    previewing = ref(false),
+    previewError = ref(''),
     busy = ref(false),
     error = ref('')
   const expression = computed(() => {
@@ -48,26 +51,70 @@ export function usePlanForm({ mode, source, notify, onSaved }: PlanFormOptions) 
     if (busy.value) return '正在提交…'
     return mode === 'manual' ? '立即运行' : '保存计划'
   })
+  // The initial model comes from the picker after it has loaded the profiles.
+  const initialModel = ref(modelConfigID.value)
+  const snapshot = () =>
+    JSON.stringify([
+      taskType.value,
+      name.value,
+      targets.value,
+      recursive.value,
+      kind.value,
+      timezone.value,
+      enabled.value,
+      expression.value
+    ])
+  const original = snapshot()
+  const isDirty = computed(
+    () => snapshot() !== original || initialModel.value !== modelConfigID.value
+  )
   let previewController: AbortController | undefined
-  async function showPreview() {
+  function invalidatePreview() {
     previewController?.abort()
+    previewController = undefined
+    preview.value = []
+    previewing.value = false
+    if (formError.value) formError.value = undefined
+    previewError.value = ''
+  }
+  watch([expression, timezone, kind], invalidatePreview, { flush: 'sync' })
+  onScopeDispose(invalidatePreview)
+  function validDays() {
+    if (mode !== 'plan' || kind.value !== 'weekly' || days.value.length) return true
+    invalidFields([{ path: 'weekdays', reason: 'required' }])
+    return false
+  }
+  async function showPreview() {
+    if (busy.value) return
+    invalidatePreview()
+    error.value = ''
+    if (!validDays()) return
+    previewing.value = true
     const controller = new AbortController()
     previewController = controller
-    error.value = ''
     try {
-      preview.value = await apiItems<string>('/schedules/preview', {
+      const result = await apiItems<string>('/schedules/preview', {
         method: 'POST',
         feedback: 'inline',
         signal: controller.signal,
         body: { expression: expression.value, timezone: timezone.value }
       })
+      if (!controller.signal.aborted) preview.value = result
     } catch (e) {
-      if (!controller.signal.aborted) error.value = errorText(e)
+      if (!controller.signal.aborted) previewError.value = formErrorSummary(editor.value, e)
+    } finally {
+      if (previewController === controller) {
+        previewController = undefined
+        previewing.value = false
+      }
     }
   }
   async function submit() {
-    busy.value = true
+    if (busy.value) return
+    invalidatePreview()
     error.value = ''
+    if (!validDays()) return
+    busy.value = true
     try {
       const extracting = taskType.value === 'extract'
       if (mode === 'manual') {
@@ -103,7 +150,7 @@ export function usePlanForm({ mode, source, notify, onSaved }: PlanFormOptions) 
       }
       onSaved()
     } catch (e) {
-      error.value = errorText(e)
+      error.value = formErrorSummary(editor.value, e)
     } finally {
       busy.value = false
     }
@@ -123,6 +170,10 @@ export function usePlanForm({ mode, source, notify, onSaved }: PlanFormOptions) 
     hour,
     days,
     preview,
+    previewing,
+    previewError,
+    initialModel,
+    isDirty,
     busy,
     error,
     expression,

@@ -35,9 +35,7 @@
     <header
       ><h3
         >{{ title }} <span>{{ model.length }} / 100</span></h3
-      ><button type="button" :aria-label="`添加${title}`" @click="choose"
-        ><Plus :size="16" />添加目录</button
-      ></header
+      ><button type="button" @click="choose"><Plus :size="16" />添加{{ title }}</button></header
     >
     <p class="help">{{ description }}</p>
     <ul v-if="model.length">

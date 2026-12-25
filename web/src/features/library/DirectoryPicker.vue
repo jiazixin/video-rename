@@ -3,13 +3,14 @@
   import { errorText } from '../../app/errors';
   import DirectoryBreadcrumbs from './DirectoryBreadcrumbs.vue';
   import PageNavigation from '../../components/PageNavigation.vue';
-  import { ref, onMounted, onUnmounted, computed } from 'vue';
+  import { ref, onMounted, onUnmounted, computed, useId } from 'vue';
   import { Folder, ChevronRight } from '@lucide/vue';
   import DirectoryStatus from './DirectoryStatus.vue';
   import './directory-picker.css';
   import { useApi } from '../../app/use-api';
   import { type Page } from '../../app/contracts';
   const { api } = useApi();
+  const id = useId();
   const model = defineModel<number[]>({ required: true });
   const emit = defineEmits<{
     paths: [paths: Record<number, string>];
@@ -53,7 +54,7 @@
         .filter((crumb) => crumb.name)
         .map((crumb) => crumb.name)
         .join(' / ');
-      const paths: Record<number, string> = { [result.directory.id]: prefix || '整个媒体库' };
+      const paths: Record<number, string> = { [result.directory.id]: prefix || '/' };
       for (const entry of result.items)
         paths[entry.id] = prefix ? `${prefix} / ${entry.name}` : entry.name;
       emit('paths', paths);
@@ -119,12 +120,13 @@
           :checked="model.includes(entry.id)"
           @change="toggle(entry.id)" /><button
           type="button"
-          :aria-label="entry.name"
+          :aria-describedby="`${id}-status-${entry.id}`"
           @click="enter(entry.id)"
           ><Folder :size="18" /><span class="picker-entry-name" :title="entry.name">{{
             entry.name
           }}</span
-          ><DirectoryStatus :entry="entry" /><ChevronRight :size="15" /></button></div></div
+          ><ChevronRight :size="15" /></button
+        ><DirectoryStatus :id="`${id}-status-${entry.id}`" :entry="entry" /></div></div
     ><div class="picker-bottom"
       ><span
         >本页已选 {{ selectedOnPage }} / {{ page?.items.length || 0 }} · 共选

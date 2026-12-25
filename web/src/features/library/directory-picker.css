@@ -55,6 +55,8 @@
   max-height: 290px;
 }
 .directory-picker .picker-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: 47px;
   gap: var(--space-10);
   padding: 0 var(--space-14);
@@ -68,7 +70,7 @@
 }
 .directory-picker .picker-row button {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto 15px;
+  grid-template-columns: 18px minmax(0, 1fr) 15px;
   align-items: center;
   gap: var(--space-9);
   padding: var(--space-10) 0;
@@ -141,14 +143,18 @@
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-8);
   }
+  .directory-picker .picker-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
   .directory-picker .picker-row button {
-    grid-template-columns: 18px minmax(0, 1fr) 15px;
     gap: var(--space-4) var(--space-9);
     padding: var(--space-11) 0;
   }
   .directory-picker .picker-row .directory-progress {
     grid-column: 2 / -1;
     grid-row: 2;
+    padding: 0 0 var(--space-8) var(--space-24);
     justify-content: flex-start;
   }
   .directory-picker .picker-row button > svg:last-child {

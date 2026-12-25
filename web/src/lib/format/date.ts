@@ -74,3 +74,26 @@ export function formatElapsedTime(value: number): string {
   parts.push(`${seconds % 60}s`)
   return parts.join('')
 }
+
+/** Preview the schedule in the configured zone, including the offset across DST transitions. */
+export function scheduleTimes(values: string[], timeZone: string) {
+  const options: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'shortOffset'
+  }
+  let formatter: Intl.DateTimeFormat
+  try {
+    formatter = new Intl.DateTimeFormat(zh, { ...options, timeZone })
+  } catch (e) {
+    // Server tzdata may recognize a zone unsupported by this browser.
+    if (!(e instanceof RangeError)) throw e
+    timeZone = 'UTC'
+    formatter = new Intl.DateTimeFormat(zh, { ...options, timeZone })
+  }
+  return { timeZone, times: values.map((value) => formatter.format(new Date(value))) }
+}

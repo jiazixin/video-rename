@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { profileLabeler } from '../../lib/format/model';
   import { useRouteState, queryText, queryChoice, queryInteger } from '../../app/use-route-state';
 
   import { RouterLink } from 'vue-router';
@@ -26,9 +27,18 @@
     Undo2,
     Images
   } from '@lucide/vue';
+  import { ApiError } from '../../app/api';
   import { useApi } from '../../app/use-api';
   import { displayPath } from '../../lib/format/path';
-  import { formatClock, formatLongDate, formatTime } from '../../lib/format/date';
+  import { ModelPicker } from '../models';
+  import PlanTargets from './PlanTargets.vue';
+  import {
+    formatClock,
+    formatLongDate,
+    formatTime,
+    scheduleTimes,
+    localTimeZone
+  } from '../../lib/format/date';
   import { statusNames } from '../../app/labels';
   import { isActiveRunStatus, type Plan, type Run, type ServerRecord } from '../../app/contracts';
   import StatusBadge from '../../components/StatusBadge.vue';
@@ -64,6 +74,7 @@
     profiles?: { id: number; title: string }[];
   };
   const profiles = ref<{ id: number; title: string }[]>([]);
+  const profileLabel = computed(() => profileLabeler(profiles.value));
   const pagination = ref({
     all: { page: 1, size: 50, total: 0 },
     manual: { page: 1, size: 50, total: 0 },
@@ -85,7 +96,8 @@
       currentPage.value.size = value;
     }
   });
-  const detailID = ref(0);
+  const detailID = ref(0),
+    missingDetail = ref(0);
   const routeState = useRouteState(
     {
       detail: queryInteger(detailID),
@@ -148,6 +160,7 @@
     for (const value of Object.values(pagination.value)) value.page = 1;
     resetResults();
   });
+  const emit = defineEmits<{ changed: [] }>();
   const { ready, view } = defineProps<{ ready: boolean; view: string }>();
   const runs = ref<Run[]>([]),
     plans = ref<Plan[]>([]),
@@ -291,9 +304,19 @@
       if (!detailID.value) detail.value = undefined;
       if (detailID.value) {
         const id = detailID.value;
-        const run = await api<Run>(`/runs/${id}`, { signal: controller.signal });
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the compared state can change while awaiting
-        if (alive && sequence === loadSequence && detailID.value === id) detail.value = run;
+        try {
+          const run = await api<Run>(`/runs/${id}`, { signal: controller.signal });
+          if (sequence === loadSequence && detailID.value === id && !controller.signal.aborted) {
+            missingDetail.value = 0;
+            detail.value = run;
+          }
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+          if (sequence !== loadSequence || detailID.value !== id) return;
+          missingDetail.value = id;
+          detail.value = undefined;
+          detailID.value = 0;
+        }
       }
     } catch (e) {
       if (alive && sequence === loadSequence) error.value = errorText(e);
@@ -328,18 +351,74 @@
       // A card has no error region of its own; useApi reports the failure as a toast.
     }
   }
+  const pendingPlans = ref(new Set<number>());
+  const reviewedPlan = ref<Plan>();
+  const verified = ref(false),
+    runError = ref('');
+  const reviewedPaths = computed<Record<number, string>>(() => {
+    const p = reviewedPlan.value;
+    return Object.fromEntries(
+      p?.targets.map((id, index) => [id, p.target_names?.[index] || '']) ?? []
+    );
+  });
+  function requestRun(p: Plan) {
+    if (pendingPlans.value.has(p.id)) return;
+    if (p.task === 'extract') {
+      void runPlan(p);
+      return;
+    }
+    verified.value = false;
+    runError.value = '';
+    reviewedPlan.value = p;
+  }
   async function runPlan(p: Plan) {
+    if (pendingPlans.value.has(p.id)) return;
+    const review = p.task !== 'extract';
+    if (review && (!verified.value || reviewedPlan.value?.id !== p.id)) return;
+    pendingPlans.value.add(p.id);
+    runError.value = '';
     try {
       const r = await api<{ id: number }>(`/schedules/${p.id}/run`, {
         method: 'POST',
+        headers: { 'If-Match': p.etag },
+        ...(review ? { feedback: 'inline' as const } : {}),
         body: {}
       });
+      if (review) reviewedPlan.value = undefined;
       toast.show(`运行 #${r.id} 已加入队列`);
       await load();
-    } catch {
-      // A card has no error region of its own; useApi reports the failure as a toast.
+    } catch (e) {
+      if (review) {
+        runError.value = errorText(e, {
+          precondition_failed: '计划已被修改。请关闭并重新核对最新计划。'
+        });
+        if (e instanceof ApiError && e.status === 412) {
+          verified.value = false;
+          await load();
+        }
+      }
+    } finally {
+      pendingPlans.value.delete(p.id);
     }
   }
+  const scheduledTimes = computed(() => {
+    const local = localTimeZone();
+    return new Map(
+      plans.value.map((p) => {
+        if (!p.enabled || !p.next || !Number.isFinite(Date.parse(p.next)))
+          return [p.id, { time: p.enabled ? '等待调度' : '已暂停', local: '' }] as const;
+        const output = scheduleTimes([p.next], p.timezone);
+        return [
+          p.id,
+          {
+            time:
+              (output.times[0] ?? '—') + (output.timeZone !== p.timezone ? '（按 UTC 显示）' : ''),
+            local: p.timezone === local ? '' : formatTime(p.next)
+          }
+        ] as const;
+      })
+    );
+  });
   function askDelete(p: Plan) {
     deletePlan.value = p;
     deleteError.value = '';
@@ -455,7 +534,7 @@
   });
 </script>
 <template>
-  <section>
+  <section :class="{ 'plans-page': view === 'plans' }">
     <div class="page-heading"
       ><div
         ><h1>{{ view === 'plans' ? '计划管理' : '批次记录' }}<span class="title-dot">.</span></h1
@@ -472,7 +551,12 @@
     ><div v-if="error" role="alert" class="notice error"
       >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
       ><button :disabled="loading" @click="load()">重试</button></div
-    ><template v-if="view === 'plans'">
+    ><div v-if="missingDetail" class="notice" role="status"
+      >批次 #{{ missingDetail }} 不存在或已清理，无法打开详情。<button @click="missingDetail = 0"
+        >知道了</button
+      ></div
+    >
+    <template v-if="view === 'plans'">
       <section class="run-section manual-plan-section" aria-label="手动计划"
         ><div class="plan-section-heading"
           ><div
@@ -480,7 +564,7 @@
             ><p>按需执行一次，选择命名或抽帧以及目标目录。</p></div
           ><button class="primary" @click="manual()"><Plus :size="17" />新建手动计划</button></div
         ><p class="help"
-          >提交后立即加入队列，进度与结果在 <RouterLink to="/runs">批次记录</RouterLink> 中查看。</p
+          >提交后立即入队，在 <RouterLink to="/runs">批次记录</RouterLink> 查看进度。</p
         ></section
       >
       <section class="run-section" aria-label="自动计划"
@@ -502,6 +586,7 @@
                 :class="{ on: p.enabled }"
                 role="switch"
                 :aria-checked="p.enabled"
+                :disabled="pendingPlans.has(p.id)"
                 :aria-label="`${p.enabled ? '暂停' : '启用'} ${p.name}`"
                 @click="toggle(p)"
               ></button></header
@@ -517,16 +602,25 @@
               }}</span
               ><span>{{ p.timezone }}</span></div
             ><div class="plan-next"
-              ><span>下次运行</span
-              ><strong>{{ p.enabled ? formatTime(p.next) : '已暂停' }}</strong></div
+              ><span>下次运行</span><strong>{{ scheduledTimes.get(p.id)?.time }}</strong
+              ><span v-if="scheduledTimes.get(p.id)?.local"
+                >本地 {{ scheduledTimes.get(p.id)?.local }}</span
+              ></div
             ><p v-if="p.last" class="help">上次：{{ errorText(p.last) }}</p
             ><footer
-              ><button :disabled="p.task !== 'extract' && !ready" @click="runPlan(p)"
-                ><Play :size="14" />立即运行</button
-              ><button class="icon-btn" :aria-label="`编辑 ${p.name}`" @click="plan(p)"
+              ><button
+                :disabled="pendingPlans.has(p.id) || (p.task !== 'extract' && !ready)"
+                @click="requestRun(p)"
+                ><Play :size="14" />{{ pendingPlans.has(p.id) ? '正在提交…' : '立即运行' }}</button
+              ><button
+                class="icon-btn"
+                :disabled="pendingPlans.has(p.id)"
+                :aria-label="`编辑 ${p.name}`"
+                @click="plan(p)"
                 ><PenLine :size="15" /></button
               ><button
                 class="icon-btn danger-button"
+                :disabled="pendingPlans.has(p.id)"
                 :aria-label="`删除 ${p.name}`"
                 @click="askDelete(p)"
                 ><Trash2 :size="15" /></button></footer></article></div></section
@@ -553,7 +647,7 @@
             :options="[
               { value: '', label: '全部配置' },
               { value: '0', label: '无模型配置（抽帧）' },
-              ...profiles.map((p) => ({ value: String(p.id), label: p.title || `配置 #${p.id}` }))
+              ...profiles.map((p) => ({ value: String(p.id), label: profileLabel(p) }))
             ]"
         /></label>
         <label
@@ -614,8 +708,8 @@
       >
       <div v-if="!error || runs.length" class="panel run-timeline"
         ><template v-for="day in runDays" :key="day.key"
-          ><h4 class="run-day-label"
-            ><CalendarDays :size="13" aria-hidden="true" />{{ day.label }}</h4
+          ><h2 class="run-day-label"
+            ><CalendarDays :size="13" aria-hidden="true" />{{ day.label }}</h2
           >
           <article
             v-for="(r, runIndex) in day.runs"
@@ -657,7 +751,7 @@
                   ><span class="run-duration-value"
                     ><template v-if="etas[r.id]">已运行 </template>{{ elapsed(r)
                     }}<span v-if="etas[r.id]" class="run-eta-sep" aria-hidden="true">·</span
-                    ><span v-if="etas[r.id]" class="run-eta">剩余约 {{ etas[r.id] }}</span></span
+                    ><span v-if="etas[r.id]" class="run-eta">{{ etas[r.id] }}</span></span
                   ></span
                 ></div
               >
@@ -729,7 +823,10 @@
               ></div> </div></article></template
         ><div v-if="!runs.length" class="empty compact"
           ><span>{{ emptyText }}</span
-          ><RouterLink v-if="lastRead && !hasFilters" to="/plans">前往计划管理</RouterLink></div
+          ><div v-if="lastRead && !hasFilters" class="empty-run-actions"
+            ><RouterLink to="/library">从文件目录开始处理</RouterLink
+            ><RouterLink to="/plans">前往计划管理</RouterLink></div
+          ></div
         ></div
       >
       <div v-if="lastRead" class="pagination" aria-label="批次记录分页"
@@ -745,6 +842,7 @@
             { value: 200, label: '200 条 / 页' }
           ]"
           @change="changeSize" /><PageNavigation
+          v-if="runs.length"
           :page="currentPage.page"
           :total-pages="pageCount"
           :disabled="loading"
@@ -758,7 +856,44 @@
         :ready="ready"
         @close="planDialog = undefined"
         @saved="planSaved"
+        @recheck="emit('changed')"
     /></ModalTransition>
+    <ModalTransition>
+      <ModalDialog
+        v-if="reviewedPlan"
+        title="核对命名计划"
+        @close="!pendingPlans.has(reviewedPlan.id) && (reviewedPlan = undefined)"
+      >
+        <h3>{{ reviewedPlan.name }}</h3>
+        <PlanTargets
+          :targets="reviewedPlan.targets"
+          :paths="reviewedPaths"
+          :recursive="reviewedPlan.recursive"
+        />
+        <ModelPicker
+          locked
+          :model-value="reviewedPlan.model_config_id"
+          @verified="verified = $event"
+          @recheck="emit('changed')"
+        />
+        <p class="help">本次立即执行一次，不修改定时计划。已命名或已标记处理的视频会跳过。</p>
+        <div v-if="runError" class="notice error" role="alert">{{ runError }}</div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="pendingPlans.has(reviewedPlan.id)" @click="reviewedPlan = undefined"
+              >取消</button
+            >
+            <button
+              class="primary"
+              :disabled="!verified || pendingPlans.has(reviewedPlan.id)"
+              @click="runPlan(reviewedPlan)"
+            >
+              {{ pendingPlans.has(reviewedPlan.id) ? '正在提交…' : '确认运行' }}</button
+            ></div
+          >
+        </template>
+      </ModalDialog>
+    </ModalTransition>
     <ModalTransition
       ><ModalDialog
         v-if="restoreTarget"

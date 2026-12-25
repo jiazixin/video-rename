@@ -161,6 +161,10 @@ func TestModelAndScheduleMergePatch(t *testing.T) {
 	if got["enabled"] != false || got["name"] != "scan" || got["recursive"] != true {
 		t.Fatal(got)
 	}
+	runPath := plan.Header().Get("Location") + "/run"
+	requireContractStatus(t, c.call(contractRequest{method: "POST", path: runPath, key: "schedule-run-missing", body: "{}"}), 412)
+	requireContractStatus(t, c.call(contractRequest{method: "POST", path: runPath, tag: plan.Header().Get("ETag"), key: "schedule-run-stale", body: "{}"}), 412)
+	requireContractStatus(t, c.call(contractRequest{method: "POST", path: runPath, tag: changed.Header().Get("ETag"), key: "schedule-run-reviewed", body: "{}"}), 202)
 	requireContractStatus(t, c.call(contractRequest{method: "DELETE", path: plan.Header().Get("Location"), tag: plan.Header().Get("ETag")}), 412)
 }
 func TestConcurrentCreationIdempotency(t *testing.T) {
