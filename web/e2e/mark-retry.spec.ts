@@ -222,7 +222,7 @@ for (const failure of ['断连', '409拒绝']) {
     await page.getByRole('button', { name: '多选', exact: true }).click()
     await page
       .getByRole('group', { name: '批量操作' })
-      .getByRole('button', { name: '全选', exact: true })
+      .getByRole('button', { name: '全选本页', exact: true })
       .click()
     const posts: { key: string; targets: number[] }[] = [],
       queries: string[] = []

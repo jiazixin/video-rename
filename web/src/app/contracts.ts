@@ -357,6 +357,14 @@ export type Operation = {
 
 /** One success or failure record of /logs. */
 export type LogRecord = {
+  can_restore: boolean
+  undone: boolean
+  restored_at?: string
+  restore_operation?: number
+  attempted_name?: string
+  has_request: boolean
+  has_response: boolean
+  has_processing_log: boolean
   id: number
   category: string
   action: string
@@ -375,6 +383,8 @@ export type LogRecord = {
   token_estimated: boolean
 }
 export type LogPage = {
+  /** Global automatic failure candidates before file checks and deduplication. */
+  retryable_total: number
   items: LogRecord[]
   total: number
   offset: number

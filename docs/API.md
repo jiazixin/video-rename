@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | `/api/directories/{id}/entries` | `offset`、`limit`、`q`、`kind`、`status`、`sort` | `items`、`total`、`offset`、`limit`、`generation`、`refreshing`、`refreshed`、`error`、`directory`、`breadcrumbs`；默认 100 |
 | `/api/runs` | `category`、`task`、`offset`、`limit`、`status`、`profile`、`from`、`to`、`duration` | `items`、`total`、`offset`、`limit`、`profiles`；默认 50，缺省 category 为 `all` |
-| `/api/logs` | `category`、`offset`、`limit`、`q`、`action`、`model_source`、`run`、`from`、`to` | `items`、`total`、`offset`、`limit`；默认 100，category 必填 `success` 或 `failure` |
+| `/api/logs` | `category`、`offset`、`limit`、`q`、`action`、`model_source`、`run`、`from`、`to` | `items`、`total`、`offset`、`limit`；默认 100，category 必填 `success` 或 `failure`。另返回 `retryable_total`，失败页为全库自动命名失败且有关联文件 ID 的记录条数，忽略筛选和分页，成功页为 0。每项用 `has_request`、`has_response`、`has_processing_log` 标示可按需读取的诊断数据 |
 | `/api/extractions` | `success_offset`、`failure_offset`、`limit`、`q`、`run`、`from`、`to` | `success` / `failure` 各含 `items`、`total`、`offset`、`limit`，另有 `running` 数量；每组默认 50 |
 | `/api/notifications/history` | `offset`、`limit` | `items`、`total`、`offset`、`limit`；默认 50 |
 | `/api/runs/{id}/items` | `offset`、`directory`、`status` | `items`、`total`、`offset`、`limit` 及整批统计；固定每页 100 |
@@ -30,6 +30,8 @@
 `GET /api/system` 的 `media_roots` 返回配置顺序的根目录 ID 和名称。配置多个媒体目录时，目录分页响应包含 `media_roots` 数组，每项提供稳定的 `id` 和用于切换的 `name`。面包屑首项是当前条目所属的根目录。单目录时省略该数组。
 
 以上接口不再接受 `page`、`size`、`before`、`paged`、`success_page`、`failure_page`、`success_before`、`failure_before` 或目录 `generation` 输入，不保留旧分页实现。目录 `generation` 是只读字符串，用于播放器跨页读取时识别目录变化。目录 `kind` 只接受空值、`file`、`directory`、`video`、`image`、`audio`、`other`；`sort` 为空或 `name` / `size` / `mtime` / `renamed` / `status` 加 `_asc` / `_desc`。
+
+`GET /api/logs` 的 `can_restore` 仅在成功记录对应当前文件最近一次有效且尚未还原的改名时为真。执行还原时仍会校验文件身份和目标。`undone` 表示该操作已还原，查到相应的还原操作时还提供 `restore_operation` 和 `restored_at`。手动改名失败且已有操作日志时，`attempted_name` 表示尝试使用的名称，`new_path` 保持为空。
 
 日期筛选传 RFC 3339 时间（管理台传 UTC 毫秒格式），不接收只有日期而没有时间的值。`GET /api/entries/{id}/history` 使用 `cursor` 返回 `{"items": [...], "next_cursor": "..."}`，每页最多 100 条，末页省略 `next_cursor`；游标为上一页最后一条操作的 ID 字符串，按 ID 降序定位，拒绝无效、非正和重复游标。编号任务结果的 `offset` 是当前预览切片参数。
 
@@ -51,7 +53,9 @@
 
 提示词、模型配置和计划的 PATCH 遵循 JSON Merge Patch（RFC 7396）：未提供的成员保持不变，`null` 清空成员，嵌套对象逐成员合并，数组整体替换。清空必填字段仍须通过领域校验，否则返回 400；未知或只读成员拒绝。模型密钥 `api_key` 缺省保留，`null` 或空字符串清除。
 
-资源 GET、创建和修改响应带强 `ETag`，列表中的资源也带 `etag` 字段。客户端把该值原样放入 `If-Match`，用于上述三个资源的 PATCH/DELETE，以及文件改名/删除。缺失、过期或弱 validator 返回 412 `precondition_failed`；数据库写入仍原子检查内部版本。请求体不接受 `version`、只读 `id` 或响应元数据。读取接口为 `GET /api/prompts/{id}`、`GET /api/model-configs/{id}`、`GET /api/schedules/{id}`，文件可从目录或状态批量接口获取 `etag`。
+资源 GET、创建和修改响应带强 `ETag`，列表中的资源也带 `etag` 字段。客户端把该值原样放入 `If-Match`，用于上述三个资源的 PATCH/DELETE、已有计划的 `POST /api/schedules/{id}/run` 和文件改名/删除。缺失、过期或弱 validator 返回 412 `precondition_failed`；数据库写入仍原子检查内部版本。请求体不接受 `version`、只读 `id` 或响应元数据。读取接口为 `GET /api/prompts/{id}`、`GET /api/model-configs/{id}`、`GET /api/schedules/{id}`，文件可从目录或状态批量接口获取 `etag`。
+
+立即运行已有计划时，请求体为 `{}`。服务端核对读到的计划版本，按该版本的任务、目录、递归选项和模型配置 ID 创建批次。遇到 412 需重新读取并核对计划。计划 ETag 不覆盖独立的模型、提示词和重试设置，这些配置在创建批次时读取并冻结。
 
 文件/目录条目的 `etag` 用于写操作校验。目录的大小和修改时间会随直接子项增删、改名而变化，扫描更新这些展示元数据时不递增目录的写入版本；目录自身改名、还原仍递增版本，路径与设备/inode 身份仍在操作时复核。文件的大小或修改时间变化仍递增版本。扫描发布的新列表使用独立的 `generation`，不能把条目 `etag` 当作整个目录树的内容快照。
 

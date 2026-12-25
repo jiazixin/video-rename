@@ -15,6 +15,7 @@
   import { displayPath } from '../../lib/format/path';
   import { copyText } from '../../lib/clipboard/clipboard';
   import { vTabIndicator } from '../../lib/motion/tab-indicator';
+  import RunLink from '../../components/RunLink.vue';
   import DateTime from '../../components/DateTime.vue';
   import DateField from '../../components/DateField.vue';
   import SelectField from '../../components/SelectField.vue';
@@ -178,6 +179,34 @@
     pages.value = { success: 1, failure: 1 };
     void load();
   }
+  const showFilters = ref(false);
+  const filterCount = computed(() => [run.value, from.value, to.value].filter(Boolean).length);
+  function guidance(error?: ServerRecord) {
+    switch (error?.code) {
+      case 'extraction_cancelled':
+      case 'extraction_interrupted_by_restart':
+        return '如仍需截图，请在文件目录重新发起抽帧。';
+      case 'probe_timeout':
+      case 'extract_timeout':
+        return '请先检查磁盘读取速度和系统负载。若多个视频都超时，可降低并发或增加超时时间后重试。';
+      case 'source_unreadable':
+      case 'source_changed':
+        return '请确认视频仍在原位置，服务有读取权限。等待文件写入完成，刷新目录后重试。';
+      case 'probe_exec_failed':
+        return '请检查 ffprobe 是否已安装、可执行，并确认服务能读取视频文件。';
+      case 'extract_failed':
+      case 'extract_insufficient_frames':
+      case 'probe_json_invalid':
+        return '请先在本地播放源视频，再确认 FFmpeg 能解码视频轨。若其他视频也失败，请检查 FFmpeg 与 ffprobe 的安装和运行权限。';
+      default:
+        return '暂时无法确定具体原因。请核对源视频能否读取和播放，再复制详情排查。';
+    }
+  }
+  const filtered = computed(() => !!(q.value || run.value || from.value || to.value));
+  function resetFilters() {
+    q.value = run.value = from.value = to.value = '';
+    reset();
+  }
   function search() {
     controller?.abort();
     seq++;
@@ -239,7 +268,7 @@
 </script>
 
 <template>
-  <section>
+  <section class="history-page">
     <div class="page-heading"
       ><div
         ><h1>抽帧记录<span class="title-dot">.</span></h1
@@ -269,7 +298,10 @@
         >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
         ><button @click="load">重试</button></div
       >
-      <div class="panel filterbar extraction-filters">
+      <div
+        class="panel filterbar extraction-filters log-filters"
+        :class="{ expanded: showFilters }"
+      >
         <div class="search-input"
           ><Search :size="16" /><input
             v-model="q"
@@ -277,21 +309,26 @@
             placeholder="搜索视频名称或失败原因…"
             @input="search"
         /></div>
+        <button
+          class="record-filter-toggle"
+          :aria-expanded="showFilters"
+          @click="showFilters = !showFilters"
+          >{{ filterCount ? `筛选（${filterCount}）` : '筛选' }}</button
+        >
         <SelectField v-model="run" label="抽帧批次" :options="batchOptions" @change="reset" />
         <div class="record-dates">
           <DateField v-model="from" label="起始日期" :max="to" @change="reset" />
           <span class="subtle">至</span>
           <DateField v-model="to" label="结束日期" :min="from" @change="reset" />
         </div>
+        <button v-if="filtered" @click="resetFilters">重置筛选</button>
         <div class="filter-spacer" /><span v-if="lastRead" class="subtle"
           >共 {{ report[category].total }} 项 · {{ report[category].items.length }} 项 /
           当前页</span
         >
       </div>
       <p class="help extraction-hint"
-        >手动抽帧与重命名过程中的自动抽帧统一记录；有效缓存复用会单独标注。<span
-          v-if="report.running && lastRead"
-          role="status"
+        >包含手动和自动抽帧，已标注缓存复用。<span v-if="report.running && lastRead" role="status"
           >当前 {{ report.running }} 项正在抽帧，完成后自动更新。</span
         ></p
       >
@@ -301,7 +338,7 @@
         class="panel extraction-group"
         :aria-label="group.label"
       >
-        <div class="table-scroll"
+        <div class="table-scroll extraction-scroll"
           ><table class="extraction-table">
             <thead
               ><tr
@@ -316,25 +353,27 @@
                   v-for="(stamp, index) in [row.started, row.finished]"
                   :key="index"
                   class="subtle date-cell"
+                  :class="index === 0 ? 'extraction-start' : 'extraction-end'"
+                  ><span class="record-caption">{{ index === 0 ? '开始' : '结束' }}</span
                   ><DateTime :value="stamp"
                 /></td>
-                <td class="mono">{{ duration(row.duration_ms) }}</td
-                ><td>{{ row.run ? `#${row.run}` : '—' }}</td
-                ><td
+                <td class="mono extraction-duration">{{ duration(row.duration_ms) }}</td
+                ><td class="extraction-run">{{ row.run ? `#${row.run}` : '—' }}</td
+                ><td class="extraction-action"
                   ><span class="action-badge" :data-action="row.source">{{
                     row.source === 'manual' ? '手动抽帧' : '自动抽帧'
                   }}</span></td
                 >
-                <td
+                <td class="extraction-folder"
                   ><span class="log-directory" :title="pathParts(row.path).directory">{{
                     pathParts(row.path).directory
                   }}</span></td
-                ><td
+                ><td class="extraction-file"
                   ><span class="history-filename" :title="pathParts(row.path).name">{{
                     pathParts(row.path).name
                   }}</span></td
                 >
-                <td v-if="group.id === 'success'"
+                <td v-if="group.id === 'success'" class="extraction-result"
                   ><span>{{ row.cached ? '复用缓存' : '抽帧完成' }} · {{ row.frames }} 帧</span></td
                 ><td v-else class="extraction-reason"
                   ><p>{{ errorText(row.error) || '抽帧失败' }}</p
@@ -345,7 +384,13 @@
           ><div
             v-if="!error && (!lastRead || !report[group.id].items.length)"
             class="empty compact"
-            >{{ busy && !lastRead ? '正在读取抽帧记录…' : `暂无${group.label}记录` }}</div
+            role="status"
+          >
+            <span v-if="busy && !lastRead">正在读取抽帧记录…</span>
+            <template v-else-if="filtered"
+              ><strong>没有符合条件的抽帧记录</strong><p>请更改搜索内容或重置筛选。</p></template
+            >
+            <span v-else>暂无{{ group.label }}记录</span></div
           ></div
         >
         <div v-if="lastRead" class="pagination"
@@ -359,6 +404,7 @@
               { value: 200, label: '200 项 / 页' }
             ]"
             @change="reset" /><PageNavigation
+            v-if="report[group.id].total > 0"
             :page="pages[group.id]"
             :total-pages="Math.ceil(report[group.id].total / limit)"
             :disabled="busy"
@@ -380,17 +426,17 @@
       >
         <dl class="detail-list"
           ><dt>文件</dt><dd>{{ displayPath(selected.path) }}</dd
-          ><dt>批次</dt><dd>{{ selected.run ? `#${selected.run}` : '—' }}</dd
-          ><dt>开始时间</dt><dd><DateTime :value="selected.started" /></dd><dt>结束时间</dt
+          ><dt>批次</dt><dd><RunLink :run="selected.run" /></dd><dt>开始时间</dt
+          ><dd><DateTime :value="selected.started" /></dd><dt>结束时间</dt
           ><dd><DateTime :value="selected.finished" /></dd><dt>总耗时</dt
           ><dd>{{ duration(selected.duration_ms) }}</dd
           ><dt>失败原因</dt><dd>{{ errorText(selected.error) }}</dd></dl
         >
+        <p class="help">{{ guidance(selected.error) }}</p>
         <p v-if="detailBusy" role="status">正在读取详细原因…</p
         ><div v-if="detailError" class="notice error" role="alert"
           >{{ detailError }}<button @click="inspect(selected)">重试</button></div
-        ><pre v-if="diagnostics" class="extraction-diagnostics">{{ diagnostics }}</pre
-        ><p v-else-if="!detailBusy && !detailError" class="help">{{ errorText(selected.error) }}</p>
+        ><pre v-if="diagnostics" class="extraction-diagnostics" tabindex="0">{{ diagnostics }}</pre>
         <div v-if="copyError" class="notice error" role="alert">{{ copyError }}</div>
         <div class="modal-actions"
           ><button :disabled="detailBusy || copying" @click="copy"

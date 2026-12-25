@@ -6,7 +6,8 @@
   import { useApi } from '../../app/use-api';
   import { copyText } from '../../lib/clipboard/clipboard';
   const { api } = useApi();
-  const { id, processing } = defineProps<{ id: number; processing?: boolean }>();
+  import type { LogRecord } from '../../app/contracts';
+  const { record } = defineProps<{ record: LogRecord }>();
   const active = ref(''),
     data = ref<Record<string, string>>(),
     error = ref(''),
@@ -49,10 +50,13 @@
     copied.value = false;
     copyError.value = '';
     if (!active.value || data.value || busy.value) return;
+    await load();
+  }
+  async function load() {
     busy.value = true;
     error.value = '';
     try {
-      data.value = await api<Record<string, string>>(`/logs/${id}/diagnostics`);
+      data.value = await api<Record<string, string>>(`/logs/${record.id}/diagnostics`);
     } catch (e) {
       error.value = errorText(e);
     } finally {
@@ -89,19 +93,30 @@
   );
 </script>
 <template>
-  <div class="failure-diagnostics" role="group" aria-label="失败诊断"
+  <div
+    class="failure-diagnostics"
+    role="group"
+    :aria-label="record.category === 'failure' ? '失败诊断' : '模型请求详情'"
     ><div class="diagnostic-buttons"
       ><button
-        v-if="processing"
+        v-if="record.has_processing_log"
         :aria-expanded="active === 'processing'"
         @click="toggle('processing')"
         >抽帧 / 媒体诊断日志</button
-      ><button :aria-expanded="active === 'request'" @click="toggle('request')">原始请求</button
-      ><button :aria-expanded="active === 'response'" @click="toggle('response')"
+      ><button
+        v-if="record.has_request"
+        :aria-expanded="active === 'request'"
+        @click="toggle('request')"
+        >原始请求</button
+      ><button
+        v-if="record.has_response"
+        :aria-expanded="active === 'response'"
+        @click="toggle('response')"
         >原始响应</button
       ></div
     ><section v-if="active" class="diagnostic-content" aria-label="诊断内容"
-      ><p v-if="busy">正在读取…</p><p v-else-if="error" role="alert">{{ error }}</p
+      ><p v-if="busy" role="status">正在读取…</p
+      ><p v-else-if="error" role="alert">{{ error }} <button @click="load">重新读取</button></p
       ><template v-else-if="data?.[active]"
         ><header
           ><span>{{ title }}</span

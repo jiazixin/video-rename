@@ -23,6 +23,8 @@
     Search,
     Info,
     RefreshCw,
+    RotateCcw,
+    Sparkles,
     ScrollText,
     Copy,
     Undo2,
@@ -41,6 +43,7 @@
   import { actionNames } from '../../app/labels';
   import { copyText } from '../../lib/clipboard/clipboard';
   import { vTabIndicator } from '../../lib/motion/tab-indicator';
+  import RunLink from '../../components/RunLink.vue';
   import DateTime from '../../components/DateTime.vue';
   import DateField from '../../components/DateField.vue';
   import ModalDialog from '../../components/ModalDialog.vue';
@@ -69,9 +72,22 @@
     multi = ref(false),
     retrying = ref(false),
     retryRuns = ref<number[]>([]);
-  const retryScope = ref<{ all: boolean; ids: number[]; name: string; category: string }>(),
+  const retryTotal = ref(0);
+  const retryScope = ref<{
+      all: boolean;
+      total: number;
+      ids: number[];
+      name: string;
+      category: string;
+    }>(),
     retryModel = ref(0),
+    retryConfirmed = ref(false),
     retryError = ref('');
+  const retryConfirmation = computed(() => {
+    if (retryScope.value?.all) return '确认重试全部失败项';
+    return retryScope.value?.category === 'success' ? '确认重新命名' : '确认重试';
+  });
+  const repeatAction = computed(() => (category.value === 'success' ? '重新命名' : '重试'));
   let retryKey = '';
   let selectionAnchor: number | undefined;
   const retryable = computed(() => rows.value.filter((r) => chosen.value.has(r.id) && canRetry(r)));
@@ -203,6 +219,7 @@
         selected.value = rows.value.find((row) => row.id === selectedID.value);
         if (chosen.value.size) multi.value = true;
         total.value = data.total;
+        retryTotal.value = data.retryable_total;
         pageNumber.value = Math.floor(data.offset / data.limit) + 1;
         chosen.value = new Set(
           [...chosen.value].filter((id) => rows.value.some((r) => r.id === id))
@@ -292,7 +309,7 @@
     }
   }
   async function restore() {
-    if (!selected.value) return;
+    if (!selected.value?.can_restore || busy.value) return;
     busy.value = true;
     detailError.value = '';
     try {
@@ -314,28 +331,47 @@
     return (
       row.action === 'automatic' &&
       row.entry > 0 &&
-      (row.category === 'failure' || (row.category === 'success' && row.operation > 0))
+      (row.category === 'failure' ||
+        (row.category === 'success' && row.can_restore && row.operation > 0))
     );
   }
+  const canRetryAll = computed(
+    () =>
+      category.value === 'failure' &&
+      !!lastRead.value &&
+      !error.value &&
+      retryTotal.value > 0 &&
+      !busy.value &&
+      !retrying.value &&
+      !clearScope.value
+  );
+  const retryAllLabel = computed(() => {
+    if (retrying.value) return '正在提交…';
+    if (!lastRead.value) return '重试全部失败项';
+    return `重试全部失败项（${retryTotal.value}）`;
+  });
   function openRetry(all = false, row?: LogRecord) {
+    if (all && !canRetryAll.value) return;
     if (retrying.value) return;
     let ids: number[] = [];
     if (!all) ids = row ? [row.id] : retryable.value.map((r) => r.id);
     if (!all && !ids.length) return;
     retryScope.value = {
       all,
+      total: all ? retryTotal.value : ids.length,
       ids,
       name: row ? pathParts(row.category === 'success' ? row.new_path : row.old_path).name : '',
       category: category.value
     };
     retryModel.value = 0;
+    retryConfirmed.value = false;
     retryError.value = '';
     retryKey = newRequestKey();
     if (row) selected.value = undefined;
   }
   async function retry() {
     const scope = retryScope.value;
-    if (retrying.value || !scope || retryModel.value <= 0) return;
+    if (retrying.value || !scope || !retryConfirmed.value || retryModel.value <= 0) return;
     retrying.value = true;
     retryError.value = '';
     try {
@@ -372,7 +408,7 @@
   let polling = false;
   const timer = setInterval(() => void pollOnce(), 3000);
   async function pollOnce() {
-    if (polling || busy.value || !!clearScope.value) return;
+    if (polling || busy.value || !!clearScope.value || retryScope.value) return;
     polling = true;
     try {
       const hadRetries = retryRuns.value.length > 0;
@@ -400,7 +436,8 @@
     clearInterval(timer);
   });
   const retryHint = computed(() => {
-    if (category.value === 'success') return '仅重试选中的有效自动命名结果，保留已处理标记和原记录';
+    if (category.value === 'success')
+      return '仅重新命名选中的有效自动命名结果，保留已处理标记和原记录';
     return retryRuns.value.length
       ? '重试运行中，成功后自动移除失败记录'
       : '自动命名失败可重试，确认时可选择模型';
@@ -417,6 +454,10 @@
     if (!row.tokens) return '—';
     return (row.token_estimated ? '≈' : '') + formatCompact(row.tokens);
   }
+  const showFilters = ref(false);
+  const filterCount = computed(
+    () => [action.value, source.value, run.value, from.value, to.value].filter(Boolean).length
+  );
   const filtered = computed(
     () => q.value || action.value || source.value || run.value || from.value || to.value
   );
@@ -437,7 +478,7 @@
   });
 </script>
 <template>
-  <section>
+  <section class="history-page">
     <div class="page-heading"
       ><div
         ><h1>运行记录<span class="title-dot">.</span></h1
@@ -448,17 +489,13 @@
           :disabled="busy || retrying || !!clearScope || !retryable.length"
           title="使用所选模型重新命名选中的自动命名成功记录"
           @click="openRetry()"
-          ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
-            retrying ? '正在提交…' : '重试选中'
-          }}</button
+          ><Sparkles :size="16" />{{ retrying ? '正在提交…' : '重新命名所选' }}</button
         ><button
           v-if="category === 'failure'"
-          :disabled="retrying || !!clearScope"
+          :disabled="!canRetryAll"
           title="重试所有失败记录中的自动命名失败，不受分页、筛选或勾选限制"
           @click="openRetry(true)"
-          ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
-            retrying ? '正在提交…' : '重试'
-          }}</button
+          ><RotateCcw :size="16" :class="{ spin: retrying }" />{{ retryAllLabel }}</button
         ><button @click="clearScope = { category, ids: [...chosen] }"
           ><Trash2 :size="16" />清除记录</button
         ><button :disabled="busy" @click="load(true)"
@@ -481,9 +518,9 @@
     >
     <div v-if="error" role="alert" class="notice error"
       >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
-      ><button @click="load(true)">重试</button></div
+      ><button @click="load(true)">重新加载记录</button></div
     ><div class="panel"
-      ><div class="filterbar log-filters"
+      ><div class="filterbar log-filters" :class="{ expanded: showFilters }"
         ><button :aria-pressed="multi" @click="toggleMulti">{{
           multi ? '退出多选' : '多选'
         }}</button
@@ -493,7 +530,14 @@
             placeholder="搜索文件名或记录内容…"
             aria-label="搜索运行记录"
             @input="search" /></div
-        ><SelectField
+        ><button
+          class="record-filter-toggle"
+          :aria-expanded="showFilters"
+          @click="showFilters = !showFilters"
+        >
+          {{ filterCount ? `筛选（${filterCount}）` : '筛选' }}</button
+        >
+        <SelectField
           v-model="action"
           label="操作类型"
           :options="[
@@ -517,23 +561,24 @@
           <DateField v-model="from" label="起始日期" :max="to" @change="reset" />
           <span class="subtle">至</span>
           <DateField v-model="to" label="结束日期" :min="from" @change="reset" /> </div
+        ><button v-if="filtered" class="reset-records" @click="resetFilters">重置筛选</button
         ><div class="filter-spacer" /><span v-if="lastRead" class="subtle"
           >共 {{ total }} 项 · {{ rows.length }} 项 / 当前页</span
         ></div
       >
       <div v-if="multi" class="batch-toolbar" role="group" aria-label="批量操作"
         ><strong>已选 {{ chosen.size }} 项</strong
-        ><button :disabled="busy" title="全选本页" @click="selectPage()">全选</button
-        ><button :disabled="busy" title="反选本页" @click="selectPage(true)">反选</button
-        ><button :disabled="!chosen.size" @click="clearSelection">清空</button
+        ><button :disabled="busy" @click="selectPage()">全选本页</button
+        ><button :disabled="busy" @click="selectPage(true)">反选本页</button
+        ><button :disabled="!chosen.size" @click="clearSelection">清空全部选择</button
         ><button :disabled="busy || retrying || !retryable.length" @click="openRetry()"
-          ><RefreshCw :size="15" />{{
-            retrying ? '正在提交…' : `批量重试（${retryable.length}）`
+          ><Sparkles v-if="category === 'success'" :size="15" /><RotateCcw v-else :size="15" />{{
+            retrying ? '正在提交…' : `批量${repeatAction}（${retryable.length}）`
           }}</button
         ><span class="subtle">{{ retryHint }}</span></div
       >
       <div v-if="lastRead || !error" class="table-scroll history-table-scroll"
-        ><table class="history-table" :class="[category, { multi }]"
+        ><table aria-label="运行记录" class="history-table" :class="[category, { multi }]"
           ><thead
             ><tr
               ><th v-if="multi" class="history-select"
@@ -551,89 +596,90 @@
               ><th class="history-tokens">token数</th><th class="history-directory">目录</th
               ><th class="history-old-name">旧文件名</th
               ><th v-if="category === 'success'" class="history-result">新文件名</th
-              ><th v-else class="history-reason">失败原因</th><th></th></tr
-          ></thead>
+              ><th v-else class="history-reason">失败原因</th><th>记录操作</th></tr
+            ></thead
+          >
           <tbody
-            ><template v-for="row in rows" :key="row.id"
-              ><tr :class="{ 'is-selected': multi && chosen.has(row.id) }"
-                ><td v-if="multi" class="history-select"
-                  ><input
-                    type="checkbox"
-                    :aria-label="`选择记录 ${row.id}`"
-                    :checked="chosen.has(row.id)"
-                    title="按住 Shift 点击可连续选择当前页记录"
-                    @click="selectRow(row.id, $event)" /></td
-                ><td class="subtle date-cell"><DateTime :value="row.created" /></td
-                ><td
-                  ><span class="action-badge" :data-action="row.action">{{
-                    actionNames[row.action] || row.action
-                  }}</span></td
-                ><td
-                  ><div class="history-model-content"
-                    ><span class="table-model" :title="modelHint(row)">{{ modelName(row) }}</span
-                    ><span
-                      v-if="row.action === 'automatic'"
-                      class="history-model-source"
-                      role="note"
-                      :data-source="row.model_source"
-                      :title="modelSourceHint(row)"
-                      >{{ modelSource(row) }}</span
-                    ></div
-                  ></td
-                ><td class="subtle history-run-value"
-                  ><span :title="row.run ? `批次 #${row.run}` : '没有关联的批次'">{{
-                    runLabel(row)
-                  }}</span></td
-                ><td class="subtle run-tokens history-token-value" :title="tokenHint(row)">{{
-                  tokenValue(row)
-                }}</td
-                ><td
+            ><tr
+              v-for="row in rows"
+              :key="row.id"
+              :class="{ 'is-selected': multi && chosen.has(row.id) }"
+              ><td v-if="multi" class="history-select"
+                ><input
+                  type="checkbox"
+                  :aria-label="`选择记录 ${row.id}`"
+                  :checked="chosen.has(row.id)"
+                  title="按住 Shift 点击可连续选择当前页记录"
+                  @click="selectRow(row.id, $event)" /></td
+              ><td class="subtle date-cell"><DateTime :value="row.created" /></td
+              ><td class="record-kind"
+                ><span class="action-badge" :data-action="row.action">{{
+                  actionNames[row.action] || row.action
+                }}</span></td
+              ><td class="record-model" :class="{ automatic: row.action === 'automatic' }"
+                ><div class="history-model-content"
+                  ><span class="table-model" :title="modelHint(row)">{{ modelName(row) }}</span
                   ><span
-                    class="log-directory"
-                    :title="pathParts(row.old_path || row.new_path).directory"
-                    >{{ pathParts(row.old_path || row.new_path).directory }}</span
-                  ></td
-                ><td
-                  ><span class="history-filename" :title="pathParts(row.old_path).name">{{
-                    pathParts(row.old_path).name
-                  }}</span></td
-                ><td v-if="category === 'success'"
-                  ><span class="history-filename" :title="pathParts(row.new_path).name">{{
-                    pathParts(row.new_path).name
-                  }}</span></td
-                ><td v-else class="subtle"
-                  ><span class="error-summary" :title="errorText(row.error)">{{
-                    errorText(row.error)
-                  }}</span></td
-                ><td class="history-row-actions"
-                  ><button
-                    v-if="canRetry(row)"
-                    :disabled="retrying"
-                    class="detail-button icon-only-action"
-                    :aria-label="`重试记录 ${row.id}`"
-                    title="重试"
-                    @click="openRetry(false, row)"
-                    ><RefreshCw :size="16" /></button
-                  ><button
-                    class="detail-button icon-only-action"
-                    aria-label="详情"
-                    title="详情"
-                    @click="
-                      selected = row;
-                      detailError = '';
-                      copyError = '';
-                    "
-                    ><Info :size="16" /></button></td></tr
-              ><tr
-                ><td :colspan="multi ? 10 : 9"
-                  ><FailureDiagnostics :id="row.id" /></td></tr></template></tbody
+                    v-if="row.action === 'automatic'"
+                    class="history-model-source"
+                    role="note"
+                    :data-source="row.model_source"
+                    :title="modelSourceHint(row)"
+                    >{{ modelSource(row) }}</span
+                  ></div
+                ></td
+              ><td class="subtle history-run-value"
+                ><span :title="row.run ? `批次 #${row.run}` : '没有关联的批次'">{{
+                  runLabel(row)
+                }}</span></td
+              ><td class="subtle run-tokens history-token-value" :title="tokenHint(row)">{{
+                tokenValue(row)
+              }}</td
+              ><td class="record-folder"
+                ><span
+                  class="log-directory"
+                  :title="pathParts(row.old_path || row.new_path).directory"
+                  >{{ pathParts(row.old_path || row.new_path).directory }}</span
+                ></td
+              ><td class="record-name"
+                ><span class="record-caption" aria-hidden="true">原名</span
+                ><span class="history-filename" :title="pathParts(row.old_path).name">{{
+                  pathParts(row.old_path).name
+                }}</span></td
+              ><td v-if="category === 'success'" class="record-name new-name"
+                ><span class="record-caption" aria-hidden="true">新名</span
+                ><span class="history-filename" :title="pathParts(row.new_path).name">{{
+                  pathParts(row.new_path).name
+                }}</span></td
+              ><td v-else class="record-name record-failure"
+                ><span class="record-caption" aria-hidden="true">失败</span
+                ><span class="error-summary" :title="errorText(row.error)">{{
+                  errorText(row.error)
+                }}</span></td
+              ><td class="history-row-actions"
+                ><button
+                  v-if="canRetry(row)"
+                  :disabled="retrying"
+                  class="detail-button repeat-action"
+                  :aria-label="`${repeatAction}记录 ${row.id}`"
+                  @click="openRetry(false, row)"
+                  >{{ repeatAction }}</button
+                ><button
+                  class="detail-button icon-only-action"
+                  aria-label="详情"
+                  title="详情"
+                  @click="
+                    selected = row;
+                    detailError = '';
+                    copyError = '';
+                  "
+                  ><Info :size="16" /></button></td></tr></tbody
         ></table>
         <div v-if="busy && !rows.length" class="empty" role="status"
-          ><ScrollText :size="35" /><h3>正在读取运行记录…</h3></div
+          ><ScrollText :size="35" /><h2>正在读取运行记录…</h2></div
         ><div v-else-if="!rows.length && !error" class="empty"
-          ><ScrollText :size="35" /><h3>{{ emptyTitle }}</h3
-          ><p>{{ emptyHint }}</p
-          ><button v-if="filtered" @click="resetFilters">重置筛选</button></div
+          ><ScrollText :size="35" /><h2>{{ emptyTitle }}</h2
+          ><p>{{ emptyHint }}</p></div
         ></div
       >
       <div v-if="lastRead" class="pagination"
@@ -647,6 +693,7 @@
             { value: 200, label: '200 项 / 页' }
           ]"
           @change="reset" /><PageNavigation
+          v-if="total > 0"
           :page="pageNumber"
           :total-pages="Math.ceil(total / limit)"
           :disabled="busy"
@@ -660,9 +707,14 @@
           ><dt>时间</dt><dd><DateTime :value="selected.created" /></dd><dt>操作类型</dt
           ><dd>{{ actionNames[selected.action] || selected.action }}</dd
           ><dt>原路径</dt><dd>{{ displayPath(selected.old_path) || '—' }}</dd
-          ><dt>新路径</dt><dd>{{ selected.new_path || '—' }}</dd
-          ><dt>批次</dt><dd>{{ selected.run ? `#${selected.run}` : '—' }}</dd
-          ><dt>模型配置</dt><dd :title="modelHint(selected)">{{ modelName(selected) }}</dd
+          ><template v-if="selected.category === 'success'"
+            ><dt>新路径</dt><dd>{{ displayPath(selected.new_path) || '—' }}</dd></template
+          >
+          <template v-else-if="selected.attempted_name"
+            ><dt>尝试名称</dt><dd>{{ selected.attempted_name }}（未生效）</dd></template
+          >
+          <dt>批次</dt><dd><RunLink :run="selected.run" /></dd><dt>模型配置</dt
+          ><dd :title="modelHint(selected)">{{ modelName(selected) }}</dd
           ><template v-if="selected.action === 'automatic'"
             ><dt>{{ selected.category === 'success' ? '模型来源' : '最后请求来源' }}</dt
             ><dd
@@ -674,29 +726,47 @@
                 >{{ modelSource(selected) }}</span
               ></dd
             ><dt>模型 ID</dt><dd>{{ selected.model || '—' }}</dd></template
-          ><dt>详情</dt><dd>{{ errorText(selected.error) || '操作已成功完成' }}</dd></dl
+          ><dt v-if="selected.tokens">Token 用量</dt
+          ><dd v-if="selected.tokens">{{ tokenValue(selected) }} · {{ tokenHint(selected) }}</dd>
+          <dt>详情</dt
+          ><dd>{{
+            selected.category === 'failure'
+              ? errorText(selected.error) || '操作失败'
+              : '操作已成功完成'
+          }}</dd></dl
         ><FailureDiagnostics
-          :id="selected.id"
+          v-if="selected.has_request || selected.has_response || selected.has_processing_log"
           :key="selected.id"
-          :processing="selected.category === 'failure'"
+          :record="selected"
         /><div v-if="detailError" role="alert" class="notice error">{{ detailError }}</div
         ><div v-if="copyError" role="alert" class="notice error">{{ copyError }}</div
-        ><p v-if="selected.category === 'success' && selected.operation" class="help"
-          >仅最近一次尚未撤销的改名可还原；提交前将重新核验文件和名称占用。</p
+        ><p v-if="selected.undone" class="help"
+          >本次改名已还原<template v-if="selected.restored_at">
+            · <DateTime :value="selected.restored_at" /></template
+          ><template v-if="selected.restore_operation">
+            · 还原操作 #{{ selected.restore_operation }}</template
+          ></p
+        >
+        <p v-else-if="selected.can_restore" class="help"
+          >仅最近一次尚未撤销的改名可还原。提交前将重新核验文件和名称占用。</p
+        >
+        <p
+          v-else-if="
+            selected.category === 'success' && selected.operation && selected.action !== 'restore'
+          "
+          class="help"
+          >这条记录已不可还原。请在文件目录核对当前文件和最近一次命名。</p
         ><div class="modal-actions"
           ><button
             v-if="canRetry(selected)"
             :disabled="retrying"
             @click="openRetry(false, selected)"
-            ><RefreshCw :size="15" />重试</button
+            ><Sparkles v-if="selected.category === 'success'" :size="15" /><RotateCcw
+              v-else
+              :size="15"
+            />{{ selected.category === 'success' ? '重新命名' : '重试' }}</button
           ><button :disabled="copying" @click="copy"><Copy :size="15" />复制详情</button
-          ><button
-            v-if="
-              selected.category === 'success' && selected.operation && selected.action !== 'restore'
-            "
-            :disabled="busy"
-            class="primary"
-            @click="restore"
+          ><button v-if="selected.can_restore" :disabled="busy" class="primary" @click="restore"
             ><Undo2 :size="15" />还原此次命名</button
           ></div
         ></ModalDialog
@@ -705,15 +775,19 @@
     <ModalTransition
       ><ModalDialog
         v-if="retryScope"
-        :title="retryScope.category === 'success' ? '重试成功记录' : '重试失败记录'"
+        :title="retryScope.category === 'success' ? '重新命名成功记录' : '重试失败记录'"
         @close="!retrying && (retryScope = undefined)"
-        ><p v-if="retryScope.all">重试全部自动命名失败记录，包括其他页，不受筛选条件限制。</p
-        ><p v-else-if="retryScope.name">重试文件：{{ retryScope.name }}</p
+        ><p v-if="retryScope.all"
+          >当前共有
+          <strong>{{ retryScope.total }} 条</strong
+          >自动命名失败记录可重试，包括其他页，不受筛选条件限制，也不限于勾选项。提交时按最新记录核对文件。</p
+        ><p v-else-if="retryScope.name">{{ repeatAction }}文件 {{ retryScope.name }}</p
         ><p v-else
-          >重试选中的 {{ retryScope.ids.length }} 条自动命名{{
+          >{{ repeatAction }}选中的 {{ retryScope.ids.length }} 条自动命名{{
             retryScope.category === 'success' ? '成功' : '失败'
           }}记录。</p
-        ><div :inert="retrying"><ModelPicker v-model="retryModel" /></div
+        ><div :inert="retrying"
+          ><ModelPicker v-model="retryModel" @verified="retryConfirmed = $event" /></div
         ><p class="help"
           >使用所选模型配置的最新设置创建一个批次。同一文件只提交一次。{{
             retryScope.category === 'success'
@@ -723,9 +797,12 @@
         ><div v-if="retryError" class="notice error" role="alert">{{ retryError }}</div
         ><div class="modal-actions"
           ><button :disabled="retrying" @click="retryScope = undefined">取消</button
-          ><button class="primary" :disabled="retrying || retryModel <= 0" @click="retry"
+          ><button
+            class="primary"
+            :disabled="retrying || !retryConfirmed || retryModel <= 0"
+            @click="retry"
             ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
-              retrying ? '正在提交…' : '确认重试'
+              retrying ? '正在提交…' : retryConfirmation
             }}</button
           ></div
         ></ModalDialog
@@ -742,7 +819,7 @@
 </template>
 <style scoped>
   .history-table.success {
-    --history-actions-width: 108px;
+    --history-actions-width: 124px;
   }
   .history-model-content {
     display: flex;

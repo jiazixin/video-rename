@@ -17,7 +17,10 @@ const numberingText = '编号现场：原文件 photo.jpg，目标 1.jpg，类�
 const historyItem = {
   id: 9301,
   category: 'success',
-  action: 'manual',
+  action: 'automatic',
+  has_request: true,
+  has_response: true,
+  has_processing_log: false,
   old_path: '复制测试/原名.mp4',
   new_path: '复制测试/新名.mp4',
   created: '2026-10-02T00:00:00.000Z'
@@ -111,7 +114,8 @@ async function installClipboard(page: Page, mode: 'modern' | 'reject' | 'http' |
 
 async function openResponse(page: Page) {
   await page.getByRole('button', { name: '运行记录', exact: true }).click()
-  const diagnostic = page.getByRole('group', { name: '失败诊断' }).first()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  const diagnostic = page.getByRole('group', { name: '模型请求详情' })
   await diagnostic.getByRole('button', { name: '原始响应', exact: true }).click()
   await expect(diagnostic.getByText(responseText, { exact: true })).toBeVisible()
   return diagnostic
@@ -129,6 +133,7 @@ async function copyAllEntrances(page: Page) {
   await diagnostic.getByRole('button', { name: '复制', exact: true }).click()
   await expect(diagnostic.getByRole('button', { name: '已复制', exact: true })).toBeVisible()
 
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '抽帧记录', exact: true }).click()
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await page.getByRole('button', { name: '详细原因', exact: true }).click()
@@ -262,12 +267,12 @@ test('等待复制时阻止重复，迟到拒绝保留当前焦点并显示失�
   const button = diagnostic.getByRole('button', { name: /^(已)?复制$/ })
   await button.click()
   await expect(button).toBeDisabled()
-  await page.getByLabel('搜索运行记录').focus()
+  await page.getByRole('button', { name: '复制详情', exact: true }).focus()
   await page.evaluate(() => {
     window.clipboardTest.reject?.()
   })
   await expect(diagnostic.getByRole('alert')).toHaveText('复制失败，请手动选取文本')
-  await expect(page.getByLabel('搜索运行记录')).toBeFocused()
+  await expect(page.getByRole('button', { name: '复制详情', exact: true })).toBeFocused()
   expect(await page.evaluate(() => window.clipboardTest.modern)).toEqual([responseText])
 })
 
@@ -278,7 +283,6 @@ test('不同入口同时复制时阻止重复，前次失败后可以重试', as
   const diagnostic = await openResponse(page)
   await diagnostic.getByRole('button', { name: '复制', exact: true }).click()
   await expect(diagnostic.getByRole('button', { name: '复制', exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: '详情', exact: true }).click()
   const modal = page.getByRole('dialog', { name: '运行记录详情', exact: true })
   await modal.getByRole('button', { name: '复制详情', exact: true }).click()
   await expect(modal.getByRole('alert')).toHaveText('正在复制，请稍后重试')
@@ -294,7 +298,8 @@ test('不同入口同时复制时阻止重复，前次失败后可以重试', as
     }
   })
   await modal.getByRole('button', { name: '复制详情', exact: true }).click()
-  await expect(modal.getByRole('alert')).toHaveCount(0)
+  await expect(modal.getByText('正在复制，请稍后重试')).toHaveCount(0)
+  await expect(diagnostic.getByRole('alert')).toHaveText('复制失败，请手动选取文本')
   await expect(toasts(page)).toContainText(['已复制运行记录详情'])
   expect(await page.evaluate(() => window.clipboardTest.modern)).toEqual([
     responseText,

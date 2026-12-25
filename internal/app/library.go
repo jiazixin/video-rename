@@ -76,7 +76,12 @@ func (a *App) libraryRoutes(api *router) {
 		}
 		o, err := a.Library.Rename(r.Context(), library.RenameRequest{ID: id, Version: current.Version, Name: v.Name, Key: requestKey(r)})
 		if err != nil {
-			if recordErr := a.Library.Event(r.Context(), library.EventInput{Category: "failure", Action: "manual", Entry: id, Operation: 0, Run: 0, Old: a.Library.Relative(r.Context(), id), New: "", Message: domain.RecordText(err)}); recordErr != nil {
+			// A journaled attempt preserves the validated target name even if the
+			// filesystem refused the rename. Never represent that name as a new path.
+			if recordErr := a.Library.Event(r.Context(), library.EventInput{
+				Category: "failure", Action: "manual", Entry: id, Operation: o.ID,
+				Old: a.Library.Relative(r.Context(), id), Message: domain.RecordText(err),
+			}); recordErr != nil {
 				requestLogger(r).Error("record_operation_failure", "error", recordErr)
 			}
 			writeError(w, r, err)

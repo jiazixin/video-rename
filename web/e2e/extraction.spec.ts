@@ -92,10 +92,10 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     await page.getByRole('button', { name: '多选', exact: true }).click()
     await expect(page.getByRole('group', { name: '批量操作' }).getByRole('button')).toHaveText([
-      '全选',
-      '反选',
-      '清空',
-      '抽帧',
+      '全选本页',
+      '反选本页',
+      '清空全部选择',
+      '抽帧所选项',
       '自动命名所选项',
       '标记已处理',
       '取消标记',
@@ -105,7 +105,7 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByLabel('选择 prepared.mp4', { exact: true }).check()
     await page
       .getByRole('group', { name: '批量操作' })
-      .getByRole('button', { name: '抽帧', exact: true })
+      .getByRole('button', { name: '抽帧所选项', exact: true })
       .click()
     const second = await submitRun(page)
     const secondLog = await (await page.request.get(`/api/extractions?run=${second}`)).json()

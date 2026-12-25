@@ -31,6 +31,14 @@ const historyTokenFrom = ` FROM run_items i INDEXED BY item_entry
 	JOIN token_usage_records t INDEXED BY sqlite_autoindex_token_usage_records_1 ON t.item=i.id
 	WHERE i.entry=e.entry AND t.run=e.run`
 
+// Resolve the latest outstanding rename in the same snapshot as the displayed
+// events. Restore still checks the live file and target before changing anything.
+const historyOperationJoin = ` LEFT JOIN operations o ON o.id=e.operation AND o.entry=e.entry
+	LEFT JOIN entries current_entry ON current_entry.id=o.entry AND current_entry.present=1
+	LEFT JOIN operations undo ON undo.id=(
+		SELECT u.id FROM operations u WHERE o.undone=1 AND u.entry=o.entry
+		AND u.undo_of=o.id AND u.status='committed' ORDER BY u.id DESC LIMIT 1)`
+
 // History returns a filtered page of rename outcomes.
 func (s *Store) History(ctx context.Context, q Query) (any, error) {
 	return storage.ReadValue(ctx, s.db, func(tx *sql.Tx) (_ any, err error) {
@@ -95,12 +103,33 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 				args = append(args, modelSource == "fallback")
 			}
 		}
-		var total int64
+		// Count exactly the candidates of AllRetryableFailures in this read snapshot.
+		// The partial entry index keeps this independent of diagnostic payload sizes.
+		var retryable, total int64
+		if category == "failure" {
+			if err := tx.QueryRowContext(ctx,
+				"SELECT COUNT(*) FROM events WHERE category='failure' AND action='automatic' AND entry>0",
+			).Scan(&retryable); err != nil {
+				return nil, fmt.Errorf("count retryable failures: %w", err)
+			}
+		}
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+countFrom+where, args...).Scan(&total); err != nil {
 			return nil, err
 		}
 		offset := pagination.Offset(number(q.Get("offset")), total, limit)
-		rows, err := tx.QueryContext(ctx, "SELECT e.id,e.category,e.action,e.entry,e.operation,e.run,e.old_path,e.new_path,e.message,e.created,COALESCE(r.config_summary,''),COALESCE(a.model_config_title,r.model_config_title,''),COALESCE(a.model,''),a.fallback,COALESCE((SELECT SUM(t.tokens)"+historyTokenFrom+"),0),COALESCE((SELECT MAX(t.estimated_records)"+historyTokenFrom+"),0)"+from+historyAttemptJoin+where+" ORDER BY e.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+		// octet_length can read payload sizes without loading large text fields.
+		const columns = `SELECT e.id,e.category,e.action,e.entry,e.operation,e.run,e.old_path,e.new_path,e.message,e.created,
+			COALESCE(r.config_summary,''),COALESCE(a.model_config_title,r.model_config_title,''),COALESCE(a.model,''),a.fallback,
+			octet_length(e.raw_request)>0,octet_length(e.raw_response)>0,octet_length(e.processing_log)>0,
+			COALESCE((SELECT SUM(t.tokens)` + historyTokenFrom + `),0),
+			COALESCE((SELECT MAX(t.estimated_records)` + historyTokenFrom + `),0),
+			COALESCE(e.category='success' AND current_entry.name=o.new_name AND o.id=(
+				SELECT latest.id FROM operations latest WHERE latest.entry=o.entry
+				AND latest.status='committed' AND latest.undone=0 AND latest.undo_of=0
+				ORDER BY latest.id DESC LIMIT 1),0),
+			COALESCE(o.undone,0), COALESCE(undo.id,0), COALESCE(undo.created,''),
+			CASE WHEN e.category='failure' AND e.action='manual' THEN COALESCE(o.new_name,'') ELSE '' END`
+		rows, err := tx.QueryContext(ctx, columns+from+historyAttemptJoin+historyOperationJoin+where+" ORDER BY e.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
 		if err != nil {
 			return nil, err
 		}
@@ -111,8 +140,14 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 			var cat, action, old, new, created, summary, modelTitle, attemptModel string
 			var msg domain.Record
 			var fallback sql.NullBool
+			var hasRequest, hasResponse, hasProcessingLog bool
+			var canRestore, undone bool
+			var restoreID int64
+			var restoredAt, attemptedName string
 			var tokens, tokenEstimated int64
-			if err = rows.Scan(&id, &cat, &action, &entry, &op, &run, &old, &new, &msg, &created, &summary, &modelTitle, &attemptModel, &fallback, &tokens, &tokenEstimated); err != nil {
+			if err = rows.Scan(&id, &cat, &action, &entry, &op, &run, &old, &new, &msg, &created, &summary, &modelTitle, &attemptModel, &fallback,
+				&hasRequest, &hasResponse, &hasProcessingLog, &tokens, &tokenEstimated,
+				&canRestore, &undone, &restoreID, &restoredAt, &attemptedName); err != nil {
 				return nil, err
 			}
 			var snapshot struct {
@@ -134,7 +169,20 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 					}
 				}
 			}
-			item := map[string]any{"id": id, "category": cat, "action": action, "entry": entry, "operation": op, "run": run, "old_path": old, "new_path": new, "created": created, "model": snapshot.Model, "model_config_title": modelTitle, "model_source": modelSource, "tokens": tokens, "token_estimated": tokenEstimated > 0}
+			item := map[string]any{
+				"id": id, "category": cat, "action": action, "entry": entry, "operation": op, "run": run,
+				"old_path": old, "new_path": new, "created": created, "model": snapshot.Model,
+				"model_config_title": modelTitle, "model_source": modelSource, "tokens": tokens,
+				"token_estimated": tokenEstimated > 0, "has_request": hasRequest,
+				"has_response": hasResponse, "has_processing_log": hasProcessingLog,
+				"can_restore": canRestore, "undone": undone,
+			}
+			if restoreID > 0 {
+				item["restore_operation"], item["restored_at"] = restoreID, restoredAt
+			}
+			if attemptedName != "" {
+				item["attempted_name"] = attemptedName
+			}
 			if !msg.IsZero() {
 				item["error"] = msg
 			}
@@ -143,6 +191,6 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
-		return map[string]any{"items": out, "total": total, "offset": offset, "limit": limit}, nil
+		return map[string]any{"items": out, "total": total, "retryable_total": retryable, "offset": offset, "limit": limit}, nil
 	})
 }
