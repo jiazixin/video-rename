@@ -313,6 +313,39 @@ for (const width of [1920, 1440, 1280, 1150, 960, 800, 600, 390]) {
   })
 }
 
+test('文件名省略号紧贴尾部，编辑时保留原有空格', async ({ page }) => {
+  const stem = '旅行 记录' + '旅行记录'.repeat(12) + '　日落景'
+  const name = stem + '.mp4'
+  await page.route('**/api/directories/1/entries?*', async (route) => {
+    const response = await route.fetch()
+    const data = (await response.json()) as DirectoryPage
+    const entry = data.items.find((item) => item.name === 'VID_20260920_001.mp4')
+    if (entry) entry.name = name
+    await route.fulfill({ response, json: data })
+  })
+  await openLibrary(page)
+  const file = page.getByRole('button', { name: `双击或按 Enter 重命名 ${name}`, exact: true })
+  await expect(file).toHaveAttribute('title', `双击重命名 ${name}`)
+  for (const width of [1440, 1920, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const label = file.getByText(/^旅行 记录.*\S…日落景\.mp4$/)
+    await expect(label).toBeVisible()
+    await expect
+      .poll(() =>
+        label.evaluate((el) => {
+          const slot = el.parentElement
+          return slot && el.getBoundingClientRect().right <= slot.getBoundingClientRect().right
+        })
+      )
+      .toBe(true)
+  }
+  await file.press('Enter')
+  const editor = page.getByRole('textbox', { name: `编辑 ${name}`, exact: true })
+  await expect(editor).toHaveValue(stem)
+  await editor.press('Escape')
+  await expect(file).toBeFocused()
+})
+
 test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
   const name = '长文件名'.repeat(18) + '.mp4'
   const directoryName = '旅行素材归档'.repeat(10)
