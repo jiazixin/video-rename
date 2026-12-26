@@ -22,6 +22,7 @@ export type Entry = {
   task_status: string
 }
 export type Page = {
+  kind_counts: Record<'all' | 'directory' | 'video' | 'image' | 'audio' | 'other', number>
   media_roots?: { id: number; name: string }[]
   offset: number
   limit: number

@@ -56,6 +56,10 @@ func TestListPageSortingAndFilters(t *testing.T) {
 		t.Run(sort, func(t *testing.T) {
 			refresh(t, l, 1)
 			for _, filter := range []struct{ query, kind string }{{"", ""}, {"", "image"}, {"clip", "video"}} {
+				counts := KindCounts{All: 211, Directory: 1, Video: 105, Image: 105}
+				if filter.query == "clip" {
+					counts = KindCounts{All: 106, Directory: 1, Video: 105}
+				}
 				want := map[string]bool{"clip-folder": true}
 				for i := range 105 {
 					if filter.kind != "image" {
@@ -70,6 +74,9 @@ func TestListPageSortingAndFilters(t *testing.T) {
 					p, err := l.ListPage(t.Context(), ListPageOptions{ID: 1, Offset: max(0, (page)-1) * (50), Limit: 50, Query: filter.query, Kind: filter.kind, SortBy: sort})
 					if err != nil || p.Offset != (page-1)*p.Limit || p.Total != len(want) || len(p.Items) != min(50, len(want)-(page-1)*50) {
 						t.Fatalf("got page %+v, error %v, want page %d and total %d", p, err, page, len(want))
+					}
+					if p.KindCounts != counts {
+						t.Fatalf("filter %+v page %d: got %+v, want %+v", filter, page, p.KindCounts, counts)
 					}
 					if page == 1 && p.Items[0].Name != "clip-folder" {
 						t.Fatal("directory did not sort first")
@@ -90,6 +97,37 @@ func TestListPageSortingAndFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListPageKindCounts(t *testing.T) {
+	t.Parallel()
+	l, root, _ := fixture(t)
+	for _, name := range []string{"clip.MTS", "photo.JPG", "audio.M4B", "note.txt", "joined.jpg|jpeg", "unicode.mKv"} {
+		put(t, filepath.Join(root, name))
+	}
+	if err := os.Mkdir(filepath.Join(root, "folder.jpg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("photo.JPG", filepath.Join(root, "link.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, l, 1)
+	want := KindCounts{All: 8, Directory: 1, Video: 1, Image: 1, Audio: 1, Other: 3}
+	check := func(kind string, total int) {
+		t.Helper()
+		page, err := l.ListPage(t.Context(), ListPageOptions{ID: 1, Kind: kind})
+		if err != nil || page.KindCounts != want || page.Total != total || len(page.Items) != total {
+			t.Fatalf("kind %q: got %+v, %v, want %+v and %d entries", kind, page, err, want, total)
+		}
+	}
+	for kind, total := range map[string]int{"": 8, "directory": 1, "file": 6, "video": 2, "image": 2, "audio": 2, "other": 3} {
+		check(kind, total)
+	}
+	put(t, filepath.Join(root, "cover.avif"))
+	refresh(t, l, 1)
+	want.All++
+	want.Image++
+	check("image", 3)
 }
 
 func TestListPageDuringRescans(t *testing.T) {

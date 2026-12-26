@@ -28,6 +28,7 @@ function makePage(options: {
   const lastCrumb = options.breadcrumbs[options.breadcrumbs.length - 1] ?? entry(1, '')
   return {
     media_roots: options.roots,
+    kind_counts: { all: 0, directory: 0, video: 0, image: 0, audio: 0, other: 0 },
     offset: 0,
     limit: 50,
     total: 0,

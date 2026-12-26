@@ -49,6 +49,7 @@ type Library struct {
 	logger           *slog.Logger
 	progressCacheMu  sync.Mutex
 	progressCache    map[int64]directDirectoryCache
+	lastKindCounts   atomic.Pointer[pageKindCounts]
 	db               *storage.Store
 	roots            []MediaRoot
 	byRootID         map[int64]MediaRoot
@@ -391,6 +392,7 @@ func (l *Library) StartRefresh(ctx context.Context, id int64) {
 // Page is a page of directory entries.
 type Page struct {
 	MediaRoots  []MediaRoot   `json:"media_roots,omitempty"`
+	KindCounts  KindCounts    `json:"kind_counts"`
 	Total       int           `json:"total"`
 	Offset      int           `json:"offset"`
 	Limit       int           `json:"limit"`
@@ -442,7 +444,10 @@ func (l *Library) ListPage(ctx context.Context, params ListPageOptions) (Page, e
 			return p, errNotDirectory
 		}
 		var refreshed sql.NullString
-		err = tx.QueryRowContext(ctx, "SELECT generation,refreshed,error FROM directory_state WHERE dir=?", id).Scan(&p.Generation, &refreshed, &p.Error)
+		var revision int64
+		err = tx.QueryRowContext(ctx, `SELECT generation,refreshed,error,COALESCE(revision,0)
+ FROM directory_state LEFT JOIN directory_revision USING (dir) WHERE dir=?`, id).
+			Scan(&p.Generation, &refreshed, &p.Error, &revision)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return p, err
 		}
@@ -470,52 +475,46 @@ func (l *Library) ListPage(ctx context.Context, params ListPageOptions) (Page, e
 			queryArgs = append(queryArgs, ranks)
 			value = `CASE WHEN kind='directory' THEN COALESCE((SELECT rank FROM directory_status_ranks WHERE status_entry=directory_items.entry),0) ELSE ` + value + ` END`
 		}
-		filter := "(?='' OR kind=?)"
-		if kind == "video" || kind == "audio" || kind == "other" || kind == "image" {
-			videoSQL := `(lower(name) LIKE '%.mp4' OR lower(name) LIKE '%.m4v' OR lower(name) LIKE '%.mkv' OR lower(name) LIKE '%.mov' OR lower(name) LIKE '%.avi' OR lower(name) LIKE '%.webm' OR lower(name) LIKE '%.flv' OR lower(name) LIKE '%.wmv' OR lower(name) LIKE '%.mpg' OR lower(name) LIKE '%.mpeg' OR lower(name) LIKE '%.ts' OR lower(name) LIKE '%.m2ts' OR lower(name) LIKE '%.mts' OR lower(name) LIKE '%.3gp' OR lower(name) LIKE '%.ogv' OR lower(name) LIKE '%.rmvb' OR lower(name) LIKE '%.asf' OR lower(name) LIKE '%.vob')`
-			imageSQL := `(lower(name) LIKE '%.jpg' OR lower(name) LIKE '%.jpeg' OR lower(name) LIKE '%.png' OR lower(name) LIKE '%.gif' OR lower(name) LIKE '%.webp' OR lower(name) LIKE '%.avif' OR lower(name) LIKE '%.bmp')`
-			audioSQL := `(lower(name) LIKE '%.mp3' OR lower(name) LIKE '%.m4a' OR lower(name) LIKE '%.m4b' OR lower(name) LIKE '%.aac' OR lower(name) LIKE '%.flac' OR lower(name) LIKE '%.wav' OR lower(name) LIKE '%.wave' OR lower(name) LIKE '%.ogg' OR lower(name) LIKE '%.oga' OR lower(name) LIKE '%.opus' OR lower(name) LIKE '%.wma' OR lower(name) LIKE '%.aiff' OR lower(name) LIKE '%.aif' OR lower(name) LIKE '%.caf')`
-			mediaSQL := videoSQL
-			if kind == "image" {
-				mediaSQL = imageSQL
-			}
-			if kind == "audio" {
-				mediaSQL = audioSQL
-			}
-			if kind == "other" {
-				mediaSQL = "NOT (" + videoSQL + " OR " + imageSQL + " OR " + audioSQL + ")"
-			}
-			filter = "(?<>'' AND ?<>'' AND kind='file' AND " + mediaSQL + ")"
-			if kind != "other" {
-				filter = "(" + filter + " OR kind='directory')"
-			}
+		filter := "dir=? AND generation=?"
+		filterArgs := []any{id, p.Generation}
+		if q != "" {
+			filter += " AND instr(lower(name),lower(?))>0"
+			filterArgs = append(filterArgs, q)
 		}
-		filterArgs := []any{kind, kind}
+		statusClause := ""
 		if status != "" {
-			directoryIDs := "[]"
-			if kind == "" || kind == "directory" || kind == "video" || kind == "image" || kind == "audio" {
-				directoryIDs, err = directoryStatusIDs(ctx, directoryStatusIDsOptions{Tx: tx, ID: id, Generation: p.Generation, Query: q, Status: status})
-				if err != nil {
-					return p, err
-				}
+			directoryIDs, err := directoryStatusIDs(ctx, directoryStatusIDsOptions{Tx: tx, ID: id, Generation: p.Generation, Query: q, Status: status})
+			if err != nil {
+				return p, err
 			}
-			filter = "(" + filter + ") AND ((kind='directory' AND entry IN (SELECT value FROM json_each(?))) OR (kind<>'directory' AND " + statusFilter + "))"
+			statusClause = " AND ((kind='directory' AND entry IN (SELECT value FROM json_each(?))) OR (kind<>'directory' AND " + statusFilter + "))"
 			filterArgs = append(filterArgs, directoryIDs)
 		}
-		countArgs := append([]any{id, p.Generation, q}, filterArgs...)
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM directory_items WHERE dir=? AND generation=? AND instr(lower(name),lower(?))>0 AND `+filter, countArgs...).Scan(&p.Total); err != nil {
-			return p, err
+		key := pageKindKey{id: id, generation: p.Generation, revision: revision, query: q}
+		if cached := l.lastKindCounts.Load(); status == "" && cached != nil && cached.key == key {
+			p.KindCounts = cached.counts
+		} else {
+			p.KindCounts, err = readKindCounts(ctx, tx, filter+statusClause, filterArgs)
+			if err != nil {
+				return p, err
+			}
+			// Active tasks and marks can change independently of the indexed names.
+			if status == "" {
+				l.lastKindCounts.Store(&pageKindCounts{key: key, counts: p.KindCounts})
+			}
 		}
+		total, kindFilter := p.KindCounts.filter(kind)
+		p.Total = total
+		filter += kindFilter + statusClause
 		order := "ASC"
 		if strings.HasSuffix(sortBy, "_desc") {
 			order = "DESC"
 		}
 		p.Offset = pagination.Offset(offset, p.Total, limit)
 		p.Limit = limit
-		pageArgs := append(append([]any{}, queryArgs...), id, p.Generation, q)
-		pageArgs = append(pageArgs, filterArgs...)
+		pageArgs := append(queryArgs, filterArgs...)
 		pageArgs = append(pageArgs, limit, p.Offset)
-		rows, err := tx.QueryContext(ctx, queryPrefix+`SELECT entry FROM directory_items WHERE dir=? AND generation=? AND instr(lower(name),lower(?))>0 AND `+filter+` ORDER BY CASE WHEN kind='directory' THEN 0 ELSE 1 END,`+value+` `+order+`,name COLLATE NATURAL_NAME `+order+`,entry `+order+` LIMIT ? OFFSET ?`, pageArgs...)
+		rows, err := tx.QueryContext(ctx, queryPrefix+`SELECT entry FROM directory_items WHERE `+filter+` ORDER BY CASE WHEN kind='directory' THEN 0 ELSE 1 END,`+value+` `+order+`,name COLLATE NATURAL_NAME `+order+`,entry `+order+` LIMIT ? OFFSET ?`, pageArgs...)
 		if err != nil {
 			return p, err
 		}

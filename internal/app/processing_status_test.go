@@ -75,6 +75,14 @@ func TestDirectoryProcessingStatusAPI(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Total != 3 || page.Items[0].Name != "2.jpg" {
 		t.Fatalf("aggregate filter: %d %s", w.Code, w.Body.String())
 	}
+	if page.KindCounts != (library.KindCounts{All: 4, Image: 3, Video: 1}) {
+		t.Fatalf("counts before type filter: %+v", page.KindCounts)
+	}
+	w = request("GET", "/api/directories/1/entries?kind=video&q=jpg&status=processed", "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Total != 0 ||
+		page.KindCounts != (library.KindCounts{All: 3, Image: 3}) {
+		t.Fatalf("counts for search and status: %d %s", w.Code, w.Body.String())
+	}
 	w = request("POST", "/api/directories/1/numberings/preview", `{"media":"image","query":"photo","status":"manual","sort":"status_desc"}`)
 	var preview library.Numbering
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Total != 2 || len(preview.Items) != 2 || preview.Items[0].Old != "photo10.jpg" || preview.Items[0].New != "3.jpg" || preview.Items[1].Old != "photo2.jpg" || preview.Items[1].New != "4.jpg" {
@@ -150,6 +158,9 @@ func TestDirectoryStatusAPIFiltersCompletedSubtrees(t *testing.T) {
 		var page library.Page
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Total != len(test.names) || len(page.Items) != len(test.names) {
 			t.Fatalf("%s: %d %s", test.path, w.Code, w.Body.String())
+		}
+		if page.KindCounts != (library.KindCounts{All: len(test.names), Directory: len(test.names)}) {
+			t.Fatalf("%s: filtered directory counts %+v", test.path, page.KindCounts)
 		}
 		for i, name := range test.names {
 			if page.Items[i].Name != name || page.Items[i].Progress == nil {

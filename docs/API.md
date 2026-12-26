@@ -18,7 +18,7 @@
 
 | GET 路径 | 查询字段 | 返回字段与默认大小 |
 | --- | --- | --- |
-| `/api/directories/{id}/entries` | `offset`、`limit`、`q`、`kind`、`status`、`sort` | `items`、`total`、`offset`、`limit`、`generation`、`refreshing`、`refreshed`、`error`、`directory`、`breadcrumbs`；默认 100 |
+| `/api/directories/{id}/entries` | `offset`、`limit`、`q`、`kind`、`status`、`sort` | `items`、`total`、`kind_counts`、`offset`、`limit`、`generation`、`refreshing`、`refreshed`、`error`、`directory`、`breadcrumbs`；默认 100 |
 | `/api/runs` | `category`、`task`、`offset`、`limit`、`status`、`profile`、`from`、`to`、`duration` | `items`、`total`、`offset`、`limit`、`profiles`；默认 50，缺省 category 为 `all` |
 | `/api/logs` | `category`、`offset`、`limit`、`q`、`action`、`model_source`、`run`、`from`、`to` | `items`、`total`、`offset`、`limit`；默认 100，category 必填 `success` 或 `failure`。另返回 `retryable_total`，失败页为全库自动命名失败且有关联文件 ID 的记录条数，忽略筛选和分页，成功页为 0。每项用 `has_request`、`has_response`、`has_processing_log` 标示可按需读取的诊断数据 |
 | `/api/extractions` | `success_offset`、`failure_offset`、`limit`、`q`、`run`、`from`、`to` | `success` / `failure` 各含 `items`、`total`、`offset`、`limit`，另有 `running` 数量；每组默认 50 |
@@ -28,6 +28,8 @@
 | `/api/numberings/{id}/items` | `offset` | `items`（`entry`、`old_name`、`new_name`）、`total`、`offset`、`limit`；固定每页 100 |
 
 `GET /api/system` 的 `media_roots` 返回配置顺序的根目录 ID 和名称。配置多个媒体目录时，目录分页响应包含 `media_roots` 数组，每项提供稳定的 `id` 和用于切换的 `name`。面包屑首项是当前条目所属的根目录。单目录时省略该数组。
+
+目录分页的 `kind_counts` 统计本层匹配 `q` 和 `status` 的所有条目，不受 `kind`、排序或分页影响。`all` 包含目录、普通文件及符号链接等特殊条目，`directory` 只统计目录，`video`、`image`、`audio` 和 `other` 分别统计视频、图片、音频及其余普通文件。`total` 表示应用 `kind` 后的结果数。筛选视频、图片或音频时，列表仍保留匹配的目录以便进入，所以 `total` 包含这些目录。
 
 以上接口不再接受 `page`、`size`、`before`、`paged`、`success_page`、`failure_page`、`success_before`、`failure_before` 或目录 `generation` 输入，不保留旧分页实现。目录 `generation` 是只读字符串，用于播放器跨页读取时识别目录变化。目录 `kind` 只接受空值、`file`、`directory`、`video`、`image`、`audio`、`other`；`sort` 为空或 `name` / `size` / `mtime` / `renamed` / `status` 加 `_asc` / `_desc`。
 
