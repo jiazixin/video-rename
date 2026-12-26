@@ -324,6 +324,7 @@
         clearKey.value ||
         JSON.stringify(form) !== JSON.stringify(initial(selected.value))),
     isBusy: () => saving.value,
+    isSaving: () => saving.value || settingDefault.value,
     discard
   });
   function discard() {

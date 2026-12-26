@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
   import { useFormDraft } from '../../lib/forms/use-form-draft';
+  import { useBeforeUnload } from '../../lib/forms/use-before-unload';
   import { vFormErrors } from '../../app/form-errors';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
@@ -70,6 +71,14 @@
     editId = ref(0),
     editETag = ref(''),
     edit = ref({ title: '', body: '' });
+  useBeforeUnload(() => {
+    if (saving.value) return true;
+    if (!editing.value) return false;
+    const original = rows.value.find((p) => p.id === editId.value);
+    return (
+      edit.value.title !== (original?.title ?? '') || edit.value.body !== (original?.body ?? '')
+    );
+  });
   const deleteTarget = ref<PromptProfile>(),
     deleteError = ref(''),
     deleting = ref(false);

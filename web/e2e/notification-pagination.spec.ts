@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { bodyRows } from './support'
+import { bodyRows, warnsOnLeave } from './support'
 
 async function openNotifications(page: Page) {
   await page.goto('/')
@@ -162,7 +162,9 @@ test('记录失败独立重试，切换设置保护通知草稿，有改动的�
   await expect(notice).toBeVisible()
   await expect(page.getByText(/暂无发送记录|共 0 条记录/)).toHaveCount(0)
   await expect(send).toBeEnabled()
+  expect(await warnsOnLeave(page)).toBe(false)
   await endpoint.fill('https://example.invalid/hook')
+  expect(await warnsOnLeave(page)).toBe(true)
   await form.getByRole('switch', { name: '启用企业微信' }).check()
   await expect(send).toBeDisabled()
   await expect(form).toContainText('请先保存')
@@ -182,10 +184,12 @@ test('记录失败独立重试，切换设置保护通知草稿，有改动的�
   expect(sent).toBe(0)
   expect(saves).toBe(1)
   await expect(endpoint).toHaveValue('')
+  expect(await warnsOnLeave(page)).toBe(false)
   await endpoint.fill('unsubmitted')
   await switchTo.click()
   await leave.getByRole('button', { name: '放弃修改' }).click()
   await expect(page).toHaveURL(/settings\/sampling/)
+  expect(await warnsOnLeave(page)).toBe(false)
   expect(saves).toBe(1)
   expect(sent).toBe(0)
 })

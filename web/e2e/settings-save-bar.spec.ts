@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { defined, settleAnimations, toasts } from './support'
+import { defined, settleAnimations, toasts, warnsOnLeave } from './support'
 
 const pages = [
   { tab: 'processing', field: '同时运行批次上限', label: '保存系统设置', values: ['48', '49'] },
@@ -56,8 +56,10 @@ for (const viewport of [
       await expect(save).toBeDisabled()
       await expect(discard).toBeDisabled()
       await expect(bar.getByRole('status')).toHaveText('设置已同步')
+      expect(await warnsOnLeave(page)).toBe(false)
       await field.fill(original === item.values[0] ? item.values[1] : item.values[0])
       await expect(save).toBeEnabled()
+      expect(await warnsOnLeave(page)).toBe(true)
       await expect(discard).toBeEnabled()
       if (item.tab === 'scan') {
         await expect(bar.getByRole('button', { name: '立即扫描全部范围' })).toBeDisabled()
@@ -82,6 +84,7 @@ for (const viewport of [
       ).toEqual([])
       await discard.click()
       await expect(field).toHaveValue(original)
+      expect(await warnsOnLeave(page)).toBe(false)
       await expect(save).toBeDisabled()
       await expect(discard).toBeDisabled()
     }
@@ -126,6 +129,57 @@ for (const width of [390, 1440]) {
     await expect(bar).not.toBeInViewport()
   })
 }
+
+test('保存期间关闭标签页会提示，选择留下后保存完成并解除保护', async ({ page }) => {
+  await page.goto('/settings/prompts')
+  const field = page.getByLabel('固定提示词', { exact: true })
+  const bar = saveBar(page)
+  const draft = '验证保存期间保留草稿'
+  await field.fill(draft)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/prompts/fixed', async (route) => {
+    await gate
+    await route.fulfill({ json: route.request().postDataJSON() })
+  })
+  try {
+    const request = page.waitForRequest('**/api/prompts/fixed')
+    await bar.getByRole('button', { name: '保存Prompt配置' }).click()
+    await request
+    await expect(field).toBeDisabled()
+    const [dialog] = await Promise.all([
+      page.waitForEvent('dialog', { timeout: 5000 }),
+      page.close({ runBeforeUnload: true })
+    ])
+    await dialog.dismiss()
+    expect(dialog.type()).toBe('beforeunload')
+    await expect(field).toHaveValue(draft)
+  } finally {
+    release()
+  }
+  await expect(bar.getByRole('status')).toHaveText('设置已同步')
+  expect(await warnsOnLeave(page)).toBe(false)
+})
+
+test('计划、模型和提示词弹窗只在内容改变时提醒离开', async ({ page }) => {
+  for (const [path, button, label] of [
+    ['/plans', '新建自动计划', '计划名称'],
+    ['/settings/models', '新增配置', '配置名称'],
+    ['/settings/prompts', '新增提示词', '提示词名称']
+  ] as const) {
+    await page.goto(path)
+    await page.getByRole('button', { name: button, exact: true }).click()
+    const field = page.getByRole('dialog').getByLabel(label, { exact: true })
+    const initial = await field.inputValue()
+    expect(await warnsOnLeave(page), label).toBe(false)
+    await field.fill('尚未保存的名称')
+    expect(await warnsOnLeave(page), label).toBe(true)
+    await field.fill(initial)
+    expect(await warnsOnLeave(page), label).toBe(false)
+  }
+})
 
 test('抽帧下拉可覆盖保存栏，滚动到底部仍能直接保存', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
@@ -183,6 +237,7 @@ test('快捷键走表单校验，失败保留草稿并在保存栏内提示', as
   await expect(frames).toBeFocused()
   await expect(frames).toHaveAccessibleDescription(/1.*32/)
   await expect(frames).toHaveValue('17')
+  expect(await warnsOnLeave(page)).toBe(true)
   await expect(toasts(page)).toHaveCount(0)
   await bar.getByRole('button', { name: '放弃修改' }).click()
   await expect(frames).not.toHaveAttribute('aria-invalid')

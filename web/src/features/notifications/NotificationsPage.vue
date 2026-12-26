@@ -109,7 +109,7 @@
     history = ref<Delivery[]>([]),
     error = ref(''),
     errors = ref<Record<string, string>>({}),
-    busy = ref<Record<string, boolean>>({});
+    busy = ref<Partial<Record<string, 'save' | 'test'>>>({});
   // Baselines contain only non-secret fields. Never copy draft credentials.
   const saved = ref<Record<string, Pick<Channel, 'enabled' | 'failure_only' | 'chat_id'>>>({});
   function remember(c: Channel) {
@@ -131,7 +131,8 @@
   const unsaved = computed(() => channels.value.filter(changed).map((c) => names[c.kind]));
   const { pending, decide } = useDiscardGuard({
     isDirty: () => !!unsaved.value.length,
-    isBusy: () => Object.values(busy.value).some(Boolean)
+    isBusy: () => Object.values(busy.value).some(Boolean),
+    isSaving: () => Object.values(busy.value).includes('save')
   });
   const loadingChannels = ref(false);
   let alive = true,
@@ -204,7 +205,7 @@
   async function save(c: Channel) {
     if (busy.value[c.kind]) return;
     errorChannel.value = c.kind;
-    busy.value[c.kind] = true;
+    busy.value[c.kind] = 'save';
     errors.value[c.kind] = '';
     try {
       await api<unknown>(`/notifications/${c.kind}`, {
@@ -232,12 +233,12 @@
     } catch (e) {
       errors.value[c.kind] = errorText(e);
     } finally {
-      busy.value[c.kind] = false;
+      busy.value[c.kind] = undefined;
     }
   }
   async function test(c: Channel) {
     if (busy.value[c.kind] || changed(c) || !(c.has_endpoint || c.has_token)) return;
-    busy.value[c.kind] = true;
+    busy.value[c.kind] = 'test';
     errors.value[c.kind] = '';
     try {
       await api<unknown>(`/notifications/${c.kind}/test`, {
@@ -249,7 +250,7 @@
     } catch (e) {
       errors.value[c.kind] = errorText(e);
     } finally {
-      busy.value[c.kind] = false;
+      busy.value[c.kind] = undefined;
     }
   }
   onMounted(() => {
@@ -322,7 +323,7 @@
           ><label class="check-label"
             ><input
               v-model="c.enabled"
-              :disabled="busy[c.kind]"
+              :disabled="!!busy[c.kind]"
               name="enabled"
               type="checkbox"
               role="switch"
@@ -330,7 +331,7 @@
             /><span>启用</span></label
           ></header
         ><p class="help">{{ hints[c.kind] }}</p
-        ><fieldset :disabled="busy[c.kind]" class="notification-fields"
+        ><fieldset :disabled="!!busy[c.kind]" class="notification-fields"
           ><template v-if="c.kind === 'telegram'"
             ><label
               >Bot Token<input
@@ -384,10 +385,10 @@
           }}</small
           ><div v-if="errors[c.kind]" class="notice error" role="alert">{{ errors[c.kind] }}</div
           ><footer
-            ><button class="primary" :disabled="busy[c.kind]"><Save :size="15" />保存设置</button
+            ><button class="primary" :disabled="!!busy[c.kind]"><Save :size="15" />保存设置</button
             ><button
               type="button"
-              :disabled="busy[c.kind] || changed(c) || !(c.has_endpoint || c.has_token)"
+              :disabled="!!busy[c.kind] || changed(c) || !(c.has_endpoint || c.has_token)"
               @click="test(c)"
               ><Send :size="15" />发送测试</button
             ></footer

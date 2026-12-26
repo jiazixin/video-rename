@@ -6,6 +6,10 @@ export function defined<T>(value: T | null | undefined, what = 'value'): T {
   return value
 }
 
+export function warnsOnLeave(page: Page) {
+  return page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+}
+
 /** The library directory ID in a page URL such as http://host/library/5. */
 export function libraryDirectory(url: string): number {
   return Number(

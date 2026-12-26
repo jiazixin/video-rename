@@ -1,12 +1,16 @@
 import { onScopeDispose, shallowRef } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { useBeforeUnload } from './use-before-unload'
 
 type DraftGuard = {
   isDirty: () => boolean
   isBusy: () => boolean
+  isSaving?: () => boolean
 }
 
 export function useDiscardGuard(options: DraftGuard) {
+  const isSaving = options.isSaving ?? options.isBusy
+  useBeforeUnload(() => options.isDirty() || isSaving())
   const pending = shallowRef<(discard: boolean) => void>()
   function decide(discard: boolean) {
     pending.value?.(discard)

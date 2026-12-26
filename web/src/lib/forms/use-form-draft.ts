@@ -9,6 +9,7 @@ import {
   type Ref,
   type ShallowRef
 } from 'vue'
+import { useBeforeUnload } from './use-before-unload'
 
 /** Navigation actions for a mounted editor. */
 export type FormDraft = {
@@ -35,6 +36,10 @@ export function useFormDraft<T extends object>(form: Ref<T | undefined>, options
   const saved = shallowRef<T>()
   const dirty = computed(() => JSON.stringify(form.value) !== JSON.stringify(saved.value))
   const canSave = computed(() => dirty.value && !options.isBusy() && !options.isBlocked?.())
+
+  // Saves start dirty and keep the old snapshot until accept(). Other busy actions
+  // (e.g. clearing caches) do not put a draft at risk.
+  useBeforeUnload(() => dirty.value)
 
   function clearErrors() {
     options.saveError.value = ''
