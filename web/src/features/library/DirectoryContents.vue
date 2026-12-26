@@ -6,6 +6,7 @@
     contents?: Entry['contents'];
     inline?: boolean;
   }>();
+  const formatContentCount = (value: number) => formatCount(value, { useGrouping: inline });
   const types = [
     { key: 'directories', label: '子目录', icon: Folder },
     { key: 'videos', label: '视频', icon: FileVideo },
@@ -32,12 +33,12 @@
       class="content-stat"
       role="listitem"
       :class="type.key"
-      :title="`${type.label}：${formatCount(contents[type.key])}`"
-      :aria-label="`${type.label}：${formatCount(contents[type.key])}`"
+      :title="`${type.label}：${formatContentCount(contents[type.key])}`"
+      :aria-label="`${type.label}：${formatContentCount(contents[type.key])}`"
     >
       <component :is="type.icon" :size="14" aria-hidden="true" />
       <span v-if="inline">{{ type.key === 'videos' ? '本层视频' : type.label }}</span>
-      <strong>{{ formatCount(contents[type.key]) }}</strong>
+      <strong>{{ formatContentCount(contents[type.key]) }}</strong>
     </span>
   </div>
   <span v-else class="contents-pending" title="进入目录或扫描后显示本层数量">本层未索引</span>
@@ -72,9 +73,6 @@
     font-size: var(--font-size-11);
     line-height: var(--line-height-18);
     color: var(--steel);
-  }
-  .content-stat strong {
-    margin-left: auto;
   }
   .content-stat strong {
     font-size: var(--font-size-12);

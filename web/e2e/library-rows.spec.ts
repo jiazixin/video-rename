@@ -388,6 +388,29 @@ test('文件名省略号紧贴尾部，编辑时保留原有空格', async ({ pa
   await expect(file).toBeFocused()
 })
 
+test('目录内容计数不加千位分隔符，同列数字左对齐', async ({ page }) => {
+  await page.route('**/api/directories/1/entries?*', async (route) => {
+    const response = await route.fetch()
+    const data = (await response.json()) as DirectoryPage
+    const directory = data.items.find((item) => item.kind === 'directory')
+    if (directory) directory.contents = { directories: 1955, videos: 2, images: 0, audio: 12345 }
+    await route.fulfill({ response, json: data })
+  })
+  await openLibrary(page)
+  const contents = page.getByRole('list', { name: /^目录内容/ }).first()
+  await expect(contents.getByRole('listitem')).toHaveText(['1955', '2', '0', '12345'])
+  await contents.screenshot({ path: 'test-results/directory-counts.png' })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const [folders, videos, images, audio] = await contents
+      .locator('strong')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().left))
+    expect(images).toBe(folders)
+    expect(audio).toBe(videos)
+    expect(defined(videos)).toBeGreaterThan(defined(folders))
+  }
+})
+
 test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
   const name = '长文件名'.repeat(18) + '.mp4'
   const directoryName = '旅行素材归档'.repeat(10)

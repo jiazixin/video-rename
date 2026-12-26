@@ -7,6 +7,7 @@ import { displayPath } from './path'
 describe('format', () => {
   it('formats counts and compact counts', () => {
     expect(formatCount(12345)).toBe('12,345')
+    expect(formatCount(12345, { useGrouping: false })).toBe('12345')
     expect(formatCompact(999)).toBe('999')
     expect(formatCompact(12.34)).toBe('12.3')
     expect(formatCompact(12.34, 0)).toBe('12')

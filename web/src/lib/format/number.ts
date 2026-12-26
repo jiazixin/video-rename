@@ -1,6 +1,6 @@
-/** A count with Chinese digit grouping, such as 12,345. */
-export function formatCount(value: number): string {
-  return value.toLocaleString('zh-CN')
+/** Counts use Chinese digit grouping by default, such as 12,345. */
+export function formatCount(value: number, { useGrouping = true } = {}): string {
+  return useGrouping ? value.toLocaleString('zh-CN') : String(value)
 }
 
 /**
