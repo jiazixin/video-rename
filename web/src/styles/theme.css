@@ -284,6 +284,14 @@ textarea::placeholder {
   color: var(--steel);
   opacity: 1;
 }
+input[type='number'] {
+  appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
 input[type='checkbox'],
 input[type='radio'] {
   flex-shrink: 0;
