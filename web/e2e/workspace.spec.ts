@@ -204,11 +204,12 @@ test('提示词新增、持久化、编辑和计划选择', async ({ page }) => 
       exact: true
     })
   ).toBeVisible()
-  await page.getByRole('radio', { name: '设为全局默认 旅行专用提示词', exact: true }).check()
+  const defaultModel = page.getByRole('radio', { name: '设为全局默认 旅行专用提示词', exact: true })
+  await defaultModel.check()
+  await expect(toasts(page).first()).toContainText('默认模型已更新')
+  await expect(defaultModel).toBeEnabled()
   await page.reload()
-  await expect(
-    page.getByRole('radio', { name: '设为全局默认 旅行专用提示词', exact: true })
-  ).toBeChecked()
+  await expect(defaultModel).toBeChecked()
   await page.getByRole('button', { name: '计划管理', exact: true }).click()
   await page.getByRole('button', { name: '新建自动计划', exact: true }).click()
   await page.getByLabel('计划名称', { exact: true }).fill('提示词绑定测试')

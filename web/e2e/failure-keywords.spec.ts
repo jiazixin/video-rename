@@ -12,6 +12,19 @@ async function login(page: Page) {
   await page.goto('/settings/prompts')
 }
 
+async function saveKeywords(page: Page) {
+  const save = page.getByRole('button', { name: '保存Prompt配置', exact: true })
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/prompts/failure-keywords') && r.request().method() === 'PUT'
+  )
+  await save.click()
+  expect((await saved).ok()).toBe(true)
+  await expect(page.getByRole('region', { name: '顶部保存栏' }).getByRole('status')).toHaveText(
+    '设置已同步'
+  )
+  await expect(save).toBeDisabled()
+}
+
 function removeKeyword(page: Page, keyword: string) {
   return page.getByRole('button', { name: `删除失败关键词 ${keyword}`, exact: true })
 }
@@ -52,9 +65,8 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
 
     // Restore fixed prompt so saving here commits only failure keywords.
     await fixed.fill(originalFixed)
-    await save.click()
+    await saveKeywords(page)
     await expect(toasts(page).first()).toContainText('失败关键词已保存')
-    await expect(save).toBeDisabled()
     await page.reload()
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await expect(removeKeyword(page, '拒绝')).toHaveCount(0)
@@ -63,8 +75,7 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
       await removeKeyword(page, keyword).click()
     }
     await expect(page.getByText(/不检查失败关键词/)).toBeVisible()
-    await save.click()
-    await expect(save).toBeDisabled()
+    await saveKeywords(page)
     await page.reload()
     await expect(page.getByText(/不检查失败关键词/)).toBeVisible()
     for (const keyword of defaults) await expect(removeKeyword(page, keyword)).toHaveCount(0)
@@ -72,22 +83,24 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
     await restore.click()
     for (const keyword of defaults) await expect(removeKeyword(page, keyword)).toBeVisible()
     await expect(save).toBeEnabled()
-    // Restore changes a draft, and reloading still returns the saved empty list.
+    // Explicitly discard the restored draft and reload the persisted empty list.
+    const dialogs: string[] = []
+    page.once('dialog', async (dialog) => {
+      dialogs.push(dialog.type())
+      await dialog.accept()
+    })
     await page.reload()
+    expect(dialogs).toEqual(['beforeunload'])
     await expect(page.getByText(/不检查失败关键词/)).toBeVisible()
     await restore.click()
-    await save.click()
-    await expect(save).toBeDisabled()
+    await saveKeywords(page)
     await page.reload()
     for (const keyword of defaults) await expect(removeKeyword(page, keyword)).toBeVisible()
   } finally {
     await page.goto('/settings/prompts')
     await expect(restore).toBeVisible()
     if (await restore.isEnabled()) await restore.click()
-    if (await save.isEnabled()) {
-      await save.click()
-      await expect(save).toBeDisabled()
-    }
+    if (await save.isEnabled()) await saveKeywords(page)
   }
 })
 
@@ -151,8 +164,7 @@ for (const width of [320, 390, 1440]) {
     await expect(removeKeyword(page, '无法识别这些画面')).toBeVisible()
     await expect(save).toBeEnabled()
     failSave = false
-    await save.click()
-    await expect(save).toBeDisabled()
+    await saveKeywords(page)
     expect(putCalls).toBe(2)
     await page.reload()
     await expect(removeKeyword(page, '无法识别这些画面')).toBeVisible()

@@ -145,7 +145,12 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByLabel('计划名称', { exact: true }).fill('定时抽帧测试')
     await page.getByLabel('选择 独立抽帧测试', { exact: true }).check()
     await page.getByLabel('保存后启用计划', { exact: true }).uncheck()
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith('/api/schedules') && r.request().method() === 'POST'
+    )
     await page.getByRole('button', { name: '保存计划', exact: true }).click()
+    expect((await created).ok()).toBe(true)
+    await expect(page.getByRole('dialog', { name: '新建自动计划' })).toHaveCount(0)
     await page.reload()
     const card = page.getByRole('article', { name: '定时抽帧测试', exact: true })
     await expect(card).toContainText('抽帧')
