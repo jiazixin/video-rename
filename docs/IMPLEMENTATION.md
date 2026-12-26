@@ -127,7 +127,7 @@ go test -run '^$' -bench '^BenchmarkCacheSweepRetained$' -benchtime=1x -count=1 
 
 Vite 不低于 **8.3.7**：8.3.0–8.3.6 受 [GHSA-p4f5-76q4-ffq7](https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7) 影响，开发服务器对外监听时可被远程执行代码。本项目的 `dev` 脚本只监听 127.0.0.1，发布的二进制不包含 Vite；开发时不要改成对外监听。
 
-2026-11-11 `npm audit` 报 14 条 moderate，全部来自开发工具链里的 `minimatch`（[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)，11.0.1 修复）和 `glob`（[GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)，14.0.2 修复），经 ESLint、typescript-eslint 和 `@vue/test-utils` 引入；`npm audit --omit=dev` 为 0。ESLint 10.14.0 仍依赖 minimatch 10.x，上游没有可用的修复版本。不要运行 `npm audit fix`：实测它把 `@vue/test-utils` 从 2.5.1 降到 2.4.11、`glob` 从 13 降到 10，只少一条告警；`--force` 则降到 ESLint 9。
+前端开发依赖在 [package.json](../web/package.json) 中按上游包限定三处 `overrides`。Stylelint 解析 Vue 样式时，`postcss-html` 使用的 `htmlparser2` 依赖 `domutils` 3.x，暂时指定 4.1.2。Vue 测试工具引入的 `js-beautify` 依赖 `glob` 13.x，且经 `editorconfig` 依赖 `minimatch` 10.x，分别指定 `^14.0.6` 和 `11.0.22`。这些版本超出了上游声明的范围。上游支持修复版本后，逐项移除覆盖，更新锁文件，用 `npm ci`、全量 `npm audit` 和 Web 回归验证。避免用 `npm audit fix --force` 降级检查工具。
 
 升级依赖时不采用发布不足两天的版本（安全修复除外），用 `npm install --before=<日期>` 让传递依赖也按同一时间解析，再用 `npm ci` 确认锁文件可复现。
 

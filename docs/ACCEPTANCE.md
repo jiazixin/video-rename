@@ -2,6 +2,16 @@
 
 基于 `9677418` 的本地改动，覆盖文件目录、运行与抽帧记录、计划与批次、设置、用量与分析。操作约定见[当前设计](DESIGN.md#当前-ui-约定文件目录行卡)，前次结果见[历史验收](archive/2026-12-25-library-history-acceptance.md)。
 
+## 前端开发依赖更新后的完整回归
+
+基于 `fe6fe01` 在 macOS arm64 上运行，使用 Node.js 26.15.1、npm 11.21.3 和 Go 1.27.5。依赖覆盖范围与移除条件见[开发说明](IMPLEMENTATION.md#依赖维护与构建版本)。
+
+- `npm ci --ignore-scripts` 和 `npm ls --all` 通过。包含开发依赖的 npm 审计从 21 项告警降至 0，生产依赖审计仍为 0。生产依赖锁定信息未变，升级前后构建的 48 个文件逐字节一致。
+- Web 格式、ESLint、Stylelint、类型检查、98 项单测和生产构建通过。另用隔离样例检查 HTML 解析、文件匹配和格式化，并确认 Stylelint 能检出 Vue 样式中的违规颜色。
+- Go 嵌入构建通过。Playwright 使用 1 个 worker 在同一隔离服务中串行运行 Chromium 测试，283 项全部通过，耗时 11 分钟。
+- Go 模块与格式检查、8 个目标的 vet、带标签 vet、staticcheck、普通测试、两组竞态测试、四组短时 Fuzz 与集成测试通过。`govulncheck` 报告 0 项可达漏洞，仍有未导入的 OpenPGP 包对应的模块级告警 GO-2026-5932。
+- GoReleaser 配置与 8 个目标快照构建通过，校验了归档清单及 SHA-256。未发布，未在其他平台实机运行。
+
 ## CI 失败修复与本地回归
 
 基于 `5a462ac` 的本地改动，在 macOS arm64 隔离副本中对照 [CI 工作流](../.github/workflows/ci.yml) 验证。GitHub Actions [失败记录](https://github.com/jiazixin/video-rename/actions/runs/51824430231) 对应 `d8fb54d`。
