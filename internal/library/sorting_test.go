@@ -137,8 +137,14 @@ func TestDirectoryStatusSorting(t *testing.T) {
 				setTestProcessingSource(t, setTestProcessingSourceOptions{l: l, parent: nested.ID, name: "b.mp4", source: "automatic"})
 			}
 			if group == 0 {
-				if _, err := storage.WriteValue(t.Context(), l.db, func(tx *sql.Tx) (sql.Result, error) {
-					return tx.ExecContext(t.Context(), `INSERT INTO runs(source,targets,recursive,status,created,request_key) VALUES('manual',?,1,'running','2026-10-28T00:00:00.000Z',?)`, fmt.Sprintf("[%d]", dir.ID), name)
+				if err := l.db.Write(t.Context(), func(tx *sql.Tx) error {
+					if _, err := tx.ExecContext(t.Context(), `INSERT INTO runs(source,targets,recursive,status,created,request_key) VALUES('manual',?,1,'running','2026-10-28T00:00:00.000Z',?)`, fmt.Sprintf("[%d]", dir.ID), name); err != nil {
+						return err
+					}
+					_, err := tx.ExecContext(t.Context(), `INSERT INTO run_items(run,entry,identity,size,mtime_ns,status)
+ SELECT r.id,e.id,e.identity,e.size,e.mtime_ns,'running' FROM runs r JOIN entries e ON e.parent=? AND e.name='a.mp4'
+ WHERE r.request_key=?`, nested.ID, name)
+					return err
 				}); err != nil {
 					t.Fatal(err)
 				}

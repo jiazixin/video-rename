@@ -458,6 +458,47 @@ test('保序更新不会保留改名后不匹配搜索或媒体类型的文件',
 })
 
 for (const width of [1440, 390]) {
+  test(`同批目录分别更新状态并保留任务占用（${width}px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const setup = await fixture({
+      page,
+      name: `目录批次进度-${width}`,
+      files: [],
+      directories: ['dir1', 'dir2']
+    })
+    let finished = false
+    const withBatch = (data: { items: Entry[] }) => ({
+      ...data,
+      items: data.items.map((e) => {
+        if (!setup.entries.has(e.name)) return e
+        const done = finished && e.name === 'dir1'
+        return {
+          ...e,
+          task_status: 'running',
+          progress: { total: 1, processed: done ? 1 : 0, unknown: 0, active: done ? 0 : 1 }
+        }
+      })
+    })
+    for (const url of [`**/api/directories/${setup.id}/entries?*`, '**/api/entries/status?*']) {
+      await page.route(url, async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ json: withBatch(await response.json()) })
+      })
+    }
+    await setup.open()
+    await expect(rows(page).first()).toContainText('运行中')
+    await expect(rows(page).last()).toContainText('运行中')
+    finished = true
+    await expect(rows(page).first()).toContainText('全部已处理')
+    await expect(rows(page).first()).not.toContainText('运行中')
+    await expect(rows(page).last()).toContainText('运行中')
+    await expect(rows(page).last()).toContainText('1 个处理中')
+    if (width === 1440)
+      await expect(
+        page.getByRole('button', { name: '标记已处理 dir1', exact: true })
+      ).toBeDisabled()
+  })
+
   test(`目录处理状态排序按显示状态分组（${width}px）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     const setup = await fixture({

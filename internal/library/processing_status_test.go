@@ -395,3 +395,71 @@ func TestDirectoryFiltersUseLiveTaskStateAndUnknownDescendants(t *testing.T) {
 	assertNames("unprocessed", "completed", "unknown")
 	assertNames("processed")
 }
+
+func TestDirectoryProgressWithinRunningBatch(t *testing.T) {
+	t.Parallel()
+	l, root, _ := fixture(t)
+	for _, name := range []string{"a", "b/nested"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(root, name, "clip.mp4"))
+	}
+	refresh(t, l, 1)
+	a := entry(t, entryOptions{l: l, parent: 1, name: "a"})
+	b := entry(t, entryOptions{l: l, parent: 1, name: "b"})
+	refresh(t, l, a.ID)
+	refresh(t, l, b.ID)
+	nested := entry(t, entryOptions{l: l, parent: b.ID, name: "nested"})
+	refresh(t, l, nested.ID)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if err := l.db.Write(t.Context(), func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(t.Context(), query, args...)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO runs(id,source,targets,recursive,status,created,request_key)
+ VALUES(1,'manual',?,1,'running','','multi-dir')`, fmt.Sprintf("[%d,%d]", a.ID, b.ID))
+	exec(`INSERT INTO run_items(run,entry,identity,size,mtime_ns,status)
+ SELECT 1,id,identity,size,mtime_ns,CASE WHEN parent=? THEN 'running' ELSE 'queued' END
+ FROM entries WHERE kind='file'`, a.ID)
+	check := func(filter string, want ...string) {
+		t.Helper()
+		page, err := l.ListPage(t.Context(), ListPageOptions{ID: 1, Limit: 50, Status: filter, SortBy: "status_asc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range page.Items {
+			if e.TaskStatus != "running" {
+				t.Fatalf("%s lost batch protection: got %q, want running", e.Name, e.TaskStatus)
+			}
+			got = append(got, e.Name)
+		}
+		if page.Total != len(want) || !slices.Equal(got, want) {
+			t.Errorf("filter %q: got %v (total %d), want %v", filter, got, page.Total, want)
+		}
+	}
+	check("active", "a", "b")
+	setTestProcessingSource(t, setTestProcessingSourceOptions{l: l, parent: a.ID, name: "clip.mp4", source: "automatic"})
+	check("processed")
+	exec(`UPDATE run_items SET status='done' WHERE status='running'`)
+	check("", "b", "a")
+	check("processed", "a")
+	check("automatic", "a")
+	check("active", "b")
+	check("running", "b")
+	exec(`UPDATE run_items SET status='failed' WHERE status='queued'`)
+	check("unprocessed", "b")
+	check("active")
+
+	// A file indexed after dispatch is outside the batch's frozen work list.
+	put(t, filepath.Join(root, "a", "later.mp4"))
+	refresh(t, l, a.ID)
+	check("unprocessed", "b", "a")
+	check("active")
+	check("queued")
+}

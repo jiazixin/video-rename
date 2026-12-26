@@ -131,6 +131,16 @@ func directoryStatusNodes(ctx context.Context, params directoryStatusNodesOption
 	}
 	for _, id := range ids {
 		if n := nodes[id]; n != nil {
+			// Dispatch starts after discovery. A running batch still reserves
+			// finished directories, but only pending subtree items affect display.
+			if n.taskStatus == "running" && n.progress.Active == 0 {
+				n.taskStatus = ""
+				// File scope can imply "queued" for newly indexed videos
+				// that were never admitted to the running batch.
+				if status == "active" || status == "queued" {
+					n.matches = 0
+				}
+			}
 			selected[id] = n
 		}
 	}
