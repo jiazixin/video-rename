@@ -3,7 +3,7 @@ import { errorText } from '../../app/errors'
 import { computed, ref, nextTick, shallowReactive } from 'vue'
 import { useApi } from '../../app/use-api'
 import type { Entry } from '../../app/contracts'
-import { renameFeedback } from './rename-validation'
+import { renameFeedback, renameTarget } from './rename-validation'
 import { nameWithoutExtension, normalizedExtension } from './entry-types'
 
 export function useInlineRename(options: { beforeSave: () => void; onSaved: () => Promise<void> }) {
@@ -16,16 +16,12 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineETag = ref(''),
     inlineSaving = ref(false),
     submissionError = ref('')
-  const feedback = computed(() =>
-    renameFeedback(inlineName.value, inlineFullName.value ? '' : inlineExtension.value)
-  )
+  const suffix = computed(() => (inlineFullName.value ? '' : inlineExtension.value))
+  const targetName = computed(() => renameTarget(inlineName.value, suffix.value))
+  const feedback = computed(() => renameFeedback(inlineName.value, suffix.value))
   const conflictName = ref('')
   const conflict = computed(
-    () =>
-      !!inlineEntry.value &&
-      conflictName.value ===
-        inlineName.value + (inlineFullName.value ? '' : inlineExtension.value) &&
-      !!conflictName.value
+    () => !!inlineEntry.value && conflictName.value === targetName.value && !!conflictName.value
   )
   const inlineError = computed(
     () =>
@@ -137,7 +133,7 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
       inlineInput.value?.focus()
       return
     }
-    const name = inlineName.value + (inlineFullName.value ? '' : inlineExtension.value)
+    const name = targetName.value
     if (name === e.name) {
       finishInlineRename()
       return

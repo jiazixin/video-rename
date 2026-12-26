@@ -2,7 +2,7 @@
   import { errorText } from '../../app/errors';
   import { vFormErrors } from '../../app/form-errors';
   import './library.css';
-  import { renameFeedback } from './rename-validation';
+  import { renameFeedback, renameTarget } from './rename-validation';
   import { computed, ref } from 'vue';
   import { ArrowRight, FileVideo, Folder, Undo2 } from '@lucide/vue';
   import ModalDialog from '../../components/ModalDialog.vue';
@@ -66,7 +66,8 @@
   const blocked = computed(
     () =>
       saving ||
-      (mode === 'rename' && !!feedback.value.error) ||
+      (mode === 'rename' &&
+        (!!feedback.value.error || renameTarget(newName.value, extension) === entry.name)) ||
       (mode === 'restore' && !history.length) ||
       (mode === 'auto' && (!modelConfigID.value || !confirmed.value))
   );

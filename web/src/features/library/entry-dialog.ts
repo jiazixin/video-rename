@@ -3,6 +3,7 @@ import { useApi } from '../../app/use-api'
 import { errorText } from '../../app/errors'
 import type { Entry, Operation } from '../../app/contracts'
 import { nameWithoutExtension, normalizedExtension } from './entry-types'
+import { renameTarget } from './rename-validation'
 
 export type EntryDialogMode = 'rename' | 'auto' | 'extract' | 'restore' | 'history'
 export type RunTask = 'rename' | 'extract'
@@ -99,7 +100,7 @@ export function useEntryDialog(options: EntryDialogOptions) {
           feedback: 'inline',
           headers: { 'If-Match': e.etag },
           body: {
-            name: newName.value + extension.value
+            name: renameTarget(newName.value, extension.value)
           }
         })
         notify('名称已更新，历史已保存')

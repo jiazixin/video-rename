@@ -20,10 +20,19 @@ describe('renameFeedback', () => {
     expect(renameFeedback('a\u200Bb').error).toContain('不可见字符')
     expect(renameFeedback('a\u0001b').error).toContain('不可见字符')
   })
+  it('validates the trimmed input before counting the suffix', () => {
+    for (const name of ['… ', ' 电影', ' 电影  第一集.mp4 '])
+      expect(renameFeedback(name).error).toBe('')
+    expect(renameFeedback('  ' + '旅'.repeat(78) + 'aa  ', '.mp4')).toEqual({
+      error: '',
+      hint: '含后缀还可输入 0 字节'
+    })
+  })
   it('checks the composed name and requires a non-empty stem', () => {
-    for (const name of ['', '… ', ' 电影', '.', '..', '电影.'])
+    for (const name of ['', '   ', '.', '..', '电影.', '电影. '])
       expect(renameFeedback(name).error).toBeTruthy()
     expect(renameFeedback('', '.mp4').error).toBeTruthy()
+    expect(renameFeedback('   ', '.mp4').error).toBeTruthy()
     expect(renameFeedback('v2.', '.mp4').error).toBe('')
   })
 })
