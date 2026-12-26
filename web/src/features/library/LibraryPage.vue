@@ -688,7 +688,6 @@
     clearSelection();
     overviewExpanded.value = false;
     batchExpanded.value = false;
-    showSelection.value = false;
     moreEntry.value = undefined;
     pendingSelection.value.clear();
     const child = page.value?.items.find((e) => e.id === id && e.kind === 'directory');
@@ -900,7 +899,6 @@
     closeDialog();
     batchAction.value = '';
     moreEntry.value = undefined;
-    showSelection.value = false;
     batchExpanded.value = false;
     marking.value = [];
     closeDeletes();
@@ -926,14 +924,6 @@
     disposed = true;
   });
   const moreEntry = ref<Entry>();
-  const showSelection = ref(false);
-  function reviewSelection(event: MouseEvent) {
-    // Pointer activation in WebKit may leave the body focused when the dialog mounts.
-    if (event.currentTarget instanceof HTMLButtonElement)
-      event.currentTarget.focus({ preventScroll: true });
-    selectionQuery.value = '';
-    showSelection.value = true;
-  }
   const filtersExpanded = ref(false);
   const batchExpanded = ref(false);
   const batchToggle = ref<HTMLButtonElement>();
@@ -968,25 +958,9 @@
   watch([multi, dir], () => {
     directoryExpanded.value = false;
   });
-  const visibleIDs = computed(() => new Set(currentPage.value?.items.map((e) => e.id)));
   const visibleSelected = computed(
     () => currentPage.value?.items.filter((e) => chosen.value.has(e.id)).length ?? 0
   );
-  const selectionQuery = ref('');
-  const reviewedItems = computed(() => {
-    const term = selectionQuery.value.trim().toLowerCase();
-    return [...chosen.value.values()].filter((item) => item.name.toLowerCase().includes(term));
-  });
-  async function removeSelection(id: number, event: MouseEvent) {
-    const row = (event.currentTarget as HTMLElement).closest('li');
-    const next = row?.nextElementSibling ?? row?.previousElementSibling;
-    chosen.value.delete(id);
-    resetSelectionAnchor();
-    await nextTick();
-    const focus =
-      next?.querySelector('button') ?? document.querySelector<HTMLInputElement>('#selection-query');
-    focus?.focus({ preventScroll: true });
-  }
   const viewportWidth = ref(window.innerWidth);
   const compact = computed(() => viewportWidth.value <= 1240);
   const isSelectionInMenu = computed(() => viewportWidth.value <= 600);
@@ -1295,13 +1269,6 @@
           >
           <PageSelectionButtons v-if="!isSelectionInMenu" v-bind="pageSelection" />
           <button
-            v-if="chosen.size"
-            class="review-selection"
-            aria-haspopup="dialog"
-            @click="reviewSelection"
-            >查看已选</button
-          >
-          <button
             ref="batchToggle"
             class="mobile-control"
             :aria-expanded="batchExpanded"
@@ -1605,40 +1572,6 @@
         /> </ModalDialog
     ></ModalTransition>
     <ModalTransition
-      ><ModalDialog v-if="showSelection" title="已选条目" @close="showSelection = false">
-        <p role="status"
-          >已选 {{ chosen.size }} 项，本页可见 {{ visibleSelected }} 项，另有
-          {{ chosen.size - visibleSelected }} 项不在本页。</p
-        >
-        <label class="selection-search"
-          >搜索已选条目<input
-            id="selection-query"
-            v-model="selectionQuery"
-            type="search"
-            placeholder="按名称搜索"
-        /></label>
-        <ul
-          v-if="reviewedItems.length"
-          class="target-names selection-review"
-          tabindex="0"
-          aria-label="已选条目名称"
-          ><li v-for="item in reviewedItems" :key="item.id">
-            <span
-              >{{ item.name }}<span v-if="item.kind === 'directory'">（目录）</span
-              ><small v-if="!visibleIDs.has(item.id)">不在本页</small></span
-            >
-            <button
-              type="button"
-              :aria-label="`移除 ${item.name}`"
-              @click="removeSelection(item.id, $event)"
-              >移除</button
-            >
-          </li></ul
-        >
-        <p v-else>{{ chosen.size ? '没有匹配的已选条目' : '已清空选择' }}</p>
-      </ModalDialog></ModalTransition
-    >
-    <ModalTransition
       ><DeleteEntriesDialog
         v-if="deleting"
         :entries="[deleting]"
@@ -1839,31 +1772,6 @@
   }
   .directory-update-content button:focus-visible {
     outline-color: var(--tone-amber-ink);
-  }
-  .selection-search {
-    display: grid;
-    gap: var(--space-6);
-    margin-top: var(--space-12);
-  }
-  .selection-review {
-    padding: 0;
-  }
-  .selection-review li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-12);
-    overflow-wrap: anywhere;
-    padding-block: var(--space-6);
-    border-top: 1px solid var(--line);
-  }
-  .selection-review small {
-    display: block;
-    color: var(--steel);
-  }
-  .selection-review button {
-    flex: none;
-    min-height: var(--control-touch-area);
   }
   .library-fixed-controls {
     position: sticky;
@@ -2453,7 +2361,6 @@
     }
     .batch-toolbar :deep(.page-selection button),
     .batch-toolbar .selection-actions button,
-    .batch-toolbar .review-selection,
     .batch-toolbar .mobile-control {
       min-height: var(--control-touch-area);
       padding-inline: var(--space-6);
@@ -2586,11 +2493,9 @@
       min-width: 0;
     }
     .batch-toolbar .selection-total strong,
-    .batch-toolbar .review-selection,
     .batch-toolbar .mobile-control {
       font-size: var(--font-size-11);
     }
-    .batch-toolbar .review-selection,
     .batch-toolbar .mobile-control {
       padding-inline: var(--space-4);
     }

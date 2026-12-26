@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
   await expect(button(page, '多选')).toBeVisible()
 })
 
-test('隐藏的选择在筛选和确认时都可核对，自动命名只展示目标主机', async ({ page }) => {
+test('筛选保留已选数量，自动命名确认展示隐藏的选择和目标主机', async ({ page }) => {
   await page.route('**/api/system', (route) =>
     route.fulfill({ json: { ready: true, model: 'fixture' } })
   )
@@ -47,11 +47,9 @@ test('隐藏的选择在筛选和确认时都可核对，自动命名只展示�
   await page.getByLabel('搜索当前目录').fill('片段_0229')
   await expect(page.getByLabel('选择 片段_0000.mp4', { exact: true })).toHaveCount(0)
   await expect(page.getByText('本页可见 0 项')).toBeVisible()
-  await button(page, '查看已选').click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('片段_0000.mp4')
-  await page.keyboard.press('Escape')
+  await expect(page.getByText('已选 1 项', { exact: true })).toBeVisible()
   await button(page, '自动命名所选项').click()
+  const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('片段_0000.mp4')
   await expect(dialog).not.toContainText('片段_0229.mp4')
   await expect(dialog).toContainText('example.invalid:8443')
@@ -195,24 +193,23 @@ test('混合选择时核对递归目录和未参与抽帧的图片', async ({ pa
   await expect(dialog.getByText('photo.png · 不是视频或目录')).toBeVisible()
 })
 
-test('长名单可用键盘滚动，关闭后回到查看已选', async ({ page }) => {
+test('批量抽帧的目标长名单可用键盘滚动，关闭后焦点回到抽帧按钮', async ({ page }) => {
   await button(page, '分页测试').click()
   await button(page, '多选').click()
   await expect(page.getByLabel('选择 片段_0099.mp4', { exact: true })).toBeVisible()
   await button(page, '全选本页').click()
-  await button(page, '查看已选').click()
-  const dialog = page.getByRole('dialog', { name: '已选条目' })
+  const extract = button(page, '抽帧所选项')
+  await extract.press('Enter')
+  const dialog = page.getByRole('dialog', { name: '批量抽帧' })
+  await dialog.getByText('查看处理目标（100）').press('Enter')
   const list = dialog.getByRole('list')
   await expect(list.getByRole('listitem')).toHaveCount(100)
-  await expect(dialog.getByRole('button', { name: '关闭' })).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(dialog.getByRole('searchbox', { name: '搜索已选条目' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(list).toBeFocused()
   await page.keyboard.press('PageDown')
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   await page.keyboard.press('Escape')
-  await expect(button(page, '查看已选')).toBeFocused()
+  await expect(extract).toBeFocused()
 })
 
 test('计划按指定时区预览，修改时间即时清除，放弃前可恢复草稿', async ({ page }) => {
@@ -401,7 +398,7 @@ test('目录在 801 像素有名称旁菜单，1280 像素下可直接看到最�
   }
 })
 
-test('搜索失败时不能操作旧页，重试恢复后能从核对名单移除跨页条目', async ({ page }) => {
+test('搜索失败时不能操作旧页，重试后可清空本页和隐藏的选择', async ({ page }) => {
   await button(page, '分页测试').click()
   await button(page, '多选').click()
   await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
@@ -422,17 +419,14 @@ test('搜索失败时不能操作旧页，重试恢复后能从核对名单移�
   await button(page, '重试').click()
   await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeVisible()
   await button(page, '全选本页').click()
-  await button(page, '查看已选').click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('另有 1 项不在本页')
-  await dialog.getByRole('searchbox').fill('0000')
-  await expect(dialog.getByRole('listitem')).toHaveCount(1)
-  await button(page, '移除 片段_0000.mp4').click()
-  await expect(dialog.getByRole('searchbox')).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(group).toContainText('已选 1 项')
+  await expect(group).toContainText('已选 2 项')
+  await expect(group).toContainText('本页可见 1 项')
   await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeChecked()
   await expect(group.getByRole('button', { name: '删除' })).toBeEnabled()
+  await button(page, '清空全部选择').click()
+  await expect(group).toContainText('已选 0 项')
+  await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).not.toBeChecked()
+  await expect(group.getByRole('button', { name: '删除' })).toBeDisabled()
 })
 test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不重复停靠行操作', async ({
   page,
@@ -766,6 +760,7 @@ test('窄屏选择触控区和批量弹窗返回焦点', async ({ page, browserN
   await expect(row).toBeChecked()
   const launcher = button(page, '批量操作')
   await launcher.press('Enter')
+  await expect(button(page, '查看已选')).toHaveCount(0)
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
   for (let i = 0; i < 4; i++) await page.keyboard.press(tab)
   await expect(button(page, '抽帧所选项')).toBeFocused()
