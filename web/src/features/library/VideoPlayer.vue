@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { usePlaybackKeys } from './use-playback-keys';
   import { formatPlaybackTime } from '../../lib/format/date';
   import PlaybackSpeedMenu from './PlaybackSpeedMenu.vue';
   import { readVideoPreferences, writeVideoPreferences } from './video-preferences';
@@ -6,6 +7,8 @@
   import {
     Play,
     Pause,
+    SkipBack,
+    SkipForward,
     Volume2,
     VolumeX,
     Maximize,
@@ -34,7 +37,8 @@
     error = ref(''),
     fullscreen = ref(false),
     speed = ref(initialPreferences.speed);
-  let isLoadingSource = true;
+  const aspectRatio = ref('16 / 9');
+  const isLoadingSource = ref(true);
   function persistPreferences() {
     writeVideoPreferences({
       speed: speed.value,
@@ -67,8 +71,10 @@
     duration.value = Number.isFinite(v.duration) ? v.duration : 0;
   }
   function onLoadedMetadata() {
+    const v = video.value;
+    if (v?.videoWidth && v.videoHeight) aspectRatio.value = String(v.videoWidth / v.videoHeight);
     applyPreferences();
-    isLoadingSource = false;
+    isLoadingSource.value = false;
     syncTimeline();
   }
   function syncVolume() {
@@ -82,7 +88,7 @@
   function syncRate() {
     const v = video.value;
     if (!v) return;
-    if (isLoadingSource) {
+    if (isLoadingSource.value) {
       if (v.defaultPlaybackRate !== speed.value) v.defaultPlaybackRate = speed.value;
       if (v.playbackRate !== speed.value) v.playbackRate = speed.value;
       return;
@@ -107,7 +113,7 @@
   function retryVideo() {
     if (!video.value) return;
     error.value = '';
-    isLoadingSource = true;
+    isLoadingSource.value = true;
     video.value.load();
     void toggle();
   }
@@ -120,19 +126,7 @@
       syncTimeline();
     }
   }
-  function keyboard(e: KeyboardEvent) {
-    if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest('textarea,select,input,[role="menu"]')) return;
-    const v = video.value;
-    if (!v || !duration.value) return;
-    e.preventDefault();
-    v.currentTime = Math.max(
-      0,
-      Math.min(duration.value, v.currentTime + (e.key === 'ArrowRight' ? 10 : -10))
-    );
-    syncTimeline();
-  }
+  usePlaybackKeys({ media: video, toggle, sync: syncTimeline });
   function changeVolume(e: Event) {
     const nextVolume = Math.min(1, Math.max(0, Number((e.target as HTMLInputElement).value)));
     volume.value = nextVolume;
@@ -165,7 +159,7 @@
   watch(
     () => src,
     () => {
-      isLoadingSource = true;
+      isLoadingSource.value = true;
       error.value = '';
       current.value = 0;
       duration.value = 0;
@@ -177,12 +171,10 @@
   onMounted(() => {
     applyPreferences();
     document.addEventListener('fullscreenchange', fullChanged);
-    document.addEventListener('keydown', keyboard);
   });
   onBeforeUnmount(() => {
-    isLoadingSource = true;
+    isLoadingSource.value = true;
     document.removeEventListener('fullscreenchange', fullChanged);
-    document.removeEventListener('keydown', keyboard);
     const v = video.value;
     if (v) {
       v.pause();
@@ -193,7 +185,7 @@
 </script>
 <template>
   <div ref="shell" class="video-theater">
-    <div class="video-stage">
+    <div class="media-stage" :style="{ '--media-ratio': aspectRatio }">
       <video
         ref="video"
         aria-label="视频画面"
@@ -219,16 +211,17 @@
         <button v-if="error === '当前浏览器无法进入全屏。'" @click="error = ''">知道了</button>
         <button v-else @click="retryVideo">重新播放</button>
       </div>
+      <span v-else-if="isLoadingSource" class="loading-media" role="status">正在加载视频…</span>
       <button
-        v-if="paused && !error"
-        class="stage-play"
+        v-else-if="paused"
+        class="stage-button stage-play"
         tabindex="-1"
         aria-hidden="true"
         @click="toggle"
         ><Play :size="28"
       /></button>
       <button
-        class="episode previous"
+        class="stage-button previous"
         aria-label="上一集"
         title="上一集"
         :disabled="switching"
@@ -236,7 +229,7 @@
         ><ChevronLeft :size="24"
       /></button>
       <button
-        class="episode next"
+        class="stage-button next"
         aria-label="下一集"
         title="下一集"
         :disabled="switching"
@@ -245,30 +238,46 @@
       /></button>
     </div>
     <div class="video-bar">
-      <input
-        class="media-seek"
-        type="range"
-        aria-label="播放进度"
-        :aria-valuetext="`${formatPlaybackTime(current)} / ${formatPlaybackTime(duration)}`"
-        min="0"
-        :max="duration || 1"
-        step="0.1"
-        :value="current"
-        :disabled="!duration"
-        :style="{ '--progress': `${progress}%` }"
-        @input="seek"
-      />
+      <div class="timeline">
+        <span>{{ formatPlaybackTime(current) }}</span>
+        <input
+          class="media-seek"
+          type="range"
+          aria-label="播放进度"
+          :aria-valuetext="`${formatPlaybackTime(current)} / ${formatPlaybackTime(duration)}`"
+          min="0"
+          :max="duration || 1"
+          step="0.1"
+          :value="current"
+          :disabled="!duration"
+          :style="{ '--progress': `${progress}%` }"
+          @input="seek"
+        />
+        <span>{{ formatPlaybackTime(duration) }}</span>
+      </div>
       <div class="bar-row">
-        <button :aria-label="paused ? '播放视频' : '暂停视频'" @click="toggle"
-          ><Play v-if="paused" :size="19" /><Pause v-else :size="19"
-        /></button>
-        <span class="media-time"
-          >{{ formatPlaybackTime(current) }} <span>/ {{ formatPlaybackTime(duration) }}</span></span
-        >
-        <p class="bar-status" role="status">
-          <span v-if="notice">{{ notice }}</span
-          ><span v-else class="bar-hint">← → 快退 / 快进 10 秒 · 两侧切换上一集 / 下一集</span>
-        </p>
+        <div class="transport">
+          <button
+            class="step"
+            aria-label="上一个视频"
+            title="上一集"
+            :disabled="switching"
+            @click="emit('previous')"
+            ><SkipBack :size="17"
+          /></button>
+          <button class="play" :aria-label="paused ? '播放视频' : '暂停视频'" @click="toggle"
+            ><Play v-if="paused" :size="19" /><Pause v-else :size="19"
+          /></button>
+          <button
+            class="step"
+            aria-label="下一个视频"
+            title="下一集"
+            :disabled="switching"
+            @click="emit('next')"
+            ><SkipForward :size="17"
+          /></button>
+        </div>
+        <p v-if="notice" class="bar-status" role="status">{{ notice }}</p>
         <PlaybackSpeedMenu v-model="speed" @update:model-value="changeSpeed" />
         <div class="media-volume"
           ><button :aria-label="muted ? '取消静音' : '静音'" @click="mute"
@@ -283,7 +292,7 @@
             :style="{ '--progress': `${(muted ? 0 : volume) * 100}%` }"
             @input="changeVolume"
         /></div>
-        <button :aria-label="fullscreen ? '退出全屏' : '全屏播放'" @click="expand"
+        <button class="expand" :aria-label="fullscreen ? '退出全屏' : '全屏播放'" @click="expand"
           ><Minimize v-if="fullscreen" :size="18" /><Maximize v-else :size="18"
         /></button>
       </div>
@@ -291,129 +300,73 @@
   </div>
 </template>
 <style scoped>
-  /* Theater layout: the picture takes every spare pixel; the control bar stays fixed below it. */
   .video-theater {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
     min-width: 0;
-    border-radius: var(--radius-10);
-    overflow: hidden;
-    background: var(--stage);
-    color: var(--stage-ink);
-  }
-  .video-stage {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    background: var(--palette-000000);
+    background: var(--palette-ffffff);
   }
   .video-player {
+    position: absolute;
+    inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    min-height: 0;
     object-fit: contain;
-    background: var(--palette-000000);
+    background: var(--library-tray);
     cursor: pointer;
   }
-  .stage-play {
-    position: absolute;
+  .media-stage .stage-play {
     left: 50%;
-    top: 50%;
-    width: 64px;
-    height: 64px;
-    padding: 0 0 0 var(--space-4);
-    border: 0;
-    border-radius: var(--radius-round);
+    width: 68px;
+    height: 68px;
+    padding-left: var(--space-4);
     transform: translate(-50%, -50%);
-    background: var(--palette-rgba-255-255-255-0_92);
-    color: var(--palette-0c1110);
+    color: var(--library-name-arrow-active);
   }
-  .stage-play:hover:not(:disabled) {
-    background: var(--palette-ffffff);
-    border: 0;
-  }
-  /* Previous/next: floating circular buttons at the edges, matching ImageViewer while keeping contrast over bright video frames. */
-  .episode {
-    position: absolute;
-    top: 50%;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 1px solid var(--stage-line);
-    border-radius: var(--radius-round);
-    transform: translateY(-50%);
-    color: var(--stage-ink);
-    background: var(--palette-rgba-0-0-0-0_55);
-    backdrop-filter: blur(6px);
-    transition:
-      background var(--motion-hover) linear,
-      border-color var(--motion-hover) linear;
-  }
-  .episode.previous {
-    left: 16px;
-  }
-  .episode.next {
-    right: 16px;
-  }
-  .episode:hover:not(:disabled),
-  .episode:focus-visible {
-    background: var(--palette-rgba-6-9-8-0_78);
-    border-color: var(--palette-rgba-255-255-255-0_22);
-  }
-  .episode:disabled {
-    opacity: 0.25;
+  .stage-play svg {
+    fill: currentColor;
   }
   .video-bar {
-    flex-shrink: 0;
-    padding: var(--space-12) var(--space-14) var(--space-10);
-    background: var(--stage-bar);
-    border-top: 1px solid var(--stage-line);
+    flex: none;
   }
-  .bar-row {
+  .timeline,
+  .bar-row,
+  .transport {
     display: flex;
     align-items: center;
     gap: var(--space-10);
-    margin-top: var(--space-8);
   }
-  .bar-row button {
-    border: 0;
-    background: transparent;
-    color: var(--stage-ink);
-    padding: var(--space-7);
-    border-radius: var(--radius-8);
-  }
-  .bar-row button:hover:not(:disabled) {
-    background: var(--stage-hover);
-    border: 0;
-  }
-  .media-time {
+  .timeline {
+    min-height: 34px;
     font-size: var(--font-size-12);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    color: var(--steel);
   }
-  .media-time span {
-    color: var(--stage-dim);
+  .timeline span:first-child {
+    color: var(--library-name-ink);
+    font-weight: var(--font-weight-600);
+  }
+  .media-seek {
+    flex: 1;
+    width: 0;
+  }
+  .transport {
+    margin-right: auto;
   }
   .bar-status {
-    flex: 1;
-    min-width: 0;
     margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-size-12);
-    line-height: var(--line-height-1-5);
-    color: var(--stage-ink);
-  }
-  .bar-hint {
-    color: var(--stage-dim);
+    min-width: 0;
+    color: var(--steel);
+    overflow-wrap: anywhere;
+    text-align: center;
+    flex: 1;
   }
   .stage-error {
     position: absolute;
-    inset: var(--space-8) 20%;
+    inset: var(--space-8) var(--space-60);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -421,135 +374,69 @@
     text-align: center;
     gap: var(--space-12);
     overflow: auto;
-    color: var(--stage-ink);
   }
   .stage-error p {
     margin: 0;
-    background: var(--palette-0c1110);
+    background: var(--tone-red-bg);
+    color: var(--tone-red-ink);
+    border-radius: var(--radius-8);
     padding: var(--space-8);
     line-height: var(--line-height-1-65);
   }
   .stage-error button {
     flex: none;
     min-height: var(--control-touch-area);
-    background: var(--palette-ffffff);
-    color: var(--palette-0c1110);
   }
   .media-volume {
-    display: flex;
-    align-items: center;
-    gap: var(--space-5);
-  }
-  .video-theater input[type='range'] {
-    display: block;
-    appearance: none;
-    -webkit-appearance: none;
-    border: 0;
-    border-radius: var(--radius-10);
-    height: 5px;
-    min-height: 0;
-    padding: 0;
-    background: linear-gradient(
-      to right,
-      var(--stage-accent) var(--progress),
-      var(--palette-rgba-255-255-255-0_2) var(--progress)
-    );
-    cursor: pointer;
-    box-shadow: none;
-  }
-  .media-seek {
-    width: 100%;
-    margin: var(--space-4) 0;
+    border-left: 1px solid var(--library-header-divider);
+    padding-left: var(--space-10);
   }
   .media-volume input {
     width: 76px;
   }
-  .video-theater input::-webkit-slider-thumb {
-    appearance: none;
-    width: 13px;
-    height: 13px;
-    border-radius: var(--radius-round);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-15);
-  }
-  .video-theater input::-moz-range-thumb {
-    width: 10px;
-    height: 10px;
+  .expand {
     border: 0;
-    border-radius: var(--radius-round);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-15);
+    background: transparent;
+    padding: 0;
+    width: var(--space-36);
+    height: var(--space-36);
   }
   .video-theater:fullscreen {
-    border-radius: 0;
+    padding: var(--space-12);
+    background: var(--palette-ffffff);
   }
-  @media (max-width: 700px) {
-    .bar-hint {
-      display: none;
+  @media (max-width: 700px), (pointer: coarse) {
+    .expand {
+      width: var(--control-touch-area);
+      height: var(--control-touch-area);
     }
-  }
-  @media (max-width: 600px) {
-    .episode {
-      width: 38px;
-      height: 38px;
+    .bar-row {
+      flex-wrap: wrap;
+      gap: var(--space-4);
     }
-    .episode.previous {
-      left: 8px;
+    .bar-status {
+      flex-basis: 100%;
+      order: 1;
     }
-    .episode.next {
-      right: 8px;
+    .transport {
+      gap: 0;
+    }
+    .media-volume {
+      padding: 0;
+      border: 0;
+      gap: 0;
     }
   }
   @media (max-width: 500px) {
-    .video-bar {
-      padding: var(--space-10);
-    }
-    .bar-row {
-      gap: var(--space-4);
-    }
-    .media-volume input {
-      width: 48px;
-    }
-    .media-time {
-      font-size: var(--font-size-11);
-    }
-  }
-  @media (max-width: 400px) {
-    .bar-row {
-      display: grid;
-      grid-template-columns: auto 1fr auto auto;
-    }
-    .media-time {
-      min-width: 0;
-      white-space: normal;
-    }
-    .media-time span {
-      white-space: nowrap;
-    }
-    .media-volume {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-    .media-volume input {
-      flex: 1;
-      min-width: 0;
-    }
-    .bar-status {
-      grid-column: 1 / -1;
-      grid-row: 3;
-      white-space: normal;
-    }
-    .bar-status:not(:has(span:not(.bar-hint))) {
+    .transport .step {
       display: none;
     }
-  }
-  .video-theater :deep(:focus-visible) {
-    outline-color: var(--stage-accent);
-  }
-  @media (pointer: coarse) {
-    .episode {
-      width: 44px;
-      height: 44px;
+    .media-volume input {
+      width: clamp(44px, 16vw, 72px);
+    }
+    .media-stage .stage-play {
+      width: 50px;
+      height: 50px;
     }
   }
 </style>

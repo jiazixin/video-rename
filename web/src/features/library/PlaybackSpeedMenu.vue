@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
-  import { Check } from '@lucide/vue';
+  import { Check, ChevronDown } from '@lucide/vue';
   import { PLAYBACK_SPEEDS } from './video-preferences';
   const speeds = PLAYBACK_SPEEDS;
   const speed = defineModel<number>({ required: true });
@@ -70,8 +70,8 @@
       :aria-controls="open ? id : undefined"
       @click="open ? close(false) : show()"
       @keydown="triggerKeys"
-      >{{ speed }}×</button
-    >
+      >{{ speed }}×<ChevronDown :size="13"
+    /></button>
     <Transition name="speed-menu">
       <div
         v-if="open"
@@ -104,25 +104,27 @@
   .speed-picker button {
     border: 0;
     background: transparent;
-    color: var(--stage-ink);
+    color: var(--library-name-ink);
     border-radius: var(--radius-8);
   }
   .speed-picker button:hover:not(:disabled),
   .speed-picker .speed-menu button:focus-visible {
     border: 0;
-    background: var(--stage-hover);
+    background: var(--control-hover);
   }
   .speed-picker .speed-trigger {
     min-width: 46px;
+    min-height: var(--space-36);
+    gap: var(--space-4);
     padding: var(--space-4) var(--space-8);
-    border: 1px solid var(--stage-line);
+    border: 0;
     font-size: var(--font-size-12);
     font-variant-numeric: tabular-nums;
   }
   .speed-picker .speed-trigger:hover:not(:disabled),
   .speed-picker .speed-trigger.open {
-    border: 1px solid var(--stage-line);
-    background: var(--stage-hover);
+    border: 0;
+    background: var(--control-hover);
   }
   /* Opens upward from the control bar into the picture, inside the fullscreen element. */
   .speed-menu {
@@ -137,10 +139,10 @@
     overflow-y: auto;
     padding: var(--space-5);
     transform: translateX(50%);
-    border: 1px solid var(--stage-line);
+    border: 1px solid var(--library-header-divider);
     border-radius: var(--radius-9);
-    background: var(--stage-bar);
-    box-shadow: var(--shadow-11);
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-6);
   }
   .speed-picker .speed-menu button {
     position: relative;
@@ -152,13 +154,23 @@
     font-variant-numeric: tabular-nums;
   }
   .speed-picker .speed-menu button[aria-checked='true'] {
-    color: var(--stage-accent);
+    color: var(--tone-green-ink);
+    background: var(--tone-green-bg);
   }
   .speed-menu svg {
     position: absolute;
     right: var(--space-8);
     top: 50%;
     transform: translateY(-50%);
+  }
+  @media (max-width: 700px), (pointer: coarse) {
+    .speed-picker .speed-trigger {
+      min-height: var(--control-touch-area);
+      padding: var(--space-4);
+    }
+    .speed-picker .speed-menu button {
+      min-height: var(--control-touch-area);
+    }
   }
   @media (max-height: 420px) {
     .speed-menu {

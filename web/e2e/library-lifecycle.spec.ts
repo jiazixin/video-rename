@@ -6,7 +6,7 @@ const entry = (id: number, name: string, kind = 'file') => ({
   parent: 1,
   name,
   kind,
-  size: 1,
+  size_bytes: 1024,
   mtime: '2026-10-01T00:00:00.000Z',
   etag: '"v1"',
   version: 1,
@@ -180,6 +180,76 @@ test('音频弹窗使用自己的宽度', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'first.wav', exact: true })
   await expect(dialog).toBeVisible()
   expect(await dialog.evaluate((el) => getComputedStyle(el).width)).toBe('860px')
+  await expect(dialog.getByRole('button', { name: /02.*second\.wav.*1\.0 KiB/ })).toBeVisible()
+})
+
+test('浅色媒体窗口在窄屏保留扩展名、图片操作和关闭按钮', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const name = '沿海旅行记录_夏天的海岸线与灯塔_傍晚的列车_原始图片_0001.png'
+  const items = [entry(12, name), entry(13, 'second.png')]
+  await page.route('**/api/directories/*/entries?*', (route) =>
+    route.fulfill({ json: directoryPage(items) })
+  )
+  await page.route('**/api/entries/status?*', (route) => route.fulfill({ json: { items } }))
+  await page.route('**/api/entries/*/image', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="teal"/></svg>'
+    })
+  )
+  await login(page)
+  await page.getByRole('button', { name: '预览图片 ' + name, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name })
+  await expect(dialog).toBeFocused()
+  await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(dialog.getByText('1 / 2', { exact: true })).toBeVisible()
+  const extension = dialog.getByText('.png', { exact: true })
+  await expect(extension).toBeInViewport({ ratio: 1 })
+  expect(
+    await extension.evaluate((el) => el.getClientRects().length === 1 && el.clientHeight < 30)
+  ).toBe(true)
+  await expect(dialog.getByRole('button', { name: '关闭' })).toBeInViewport({ ratio: 1 })
+  const image = dialog.getByRole('img', { name })
+  await expect(image).toBeVisible()
+  await dialog.getByRole('button', { name: '旋转' }).click()
+  await expect
+    .poll(() =>
+      image.evaluate((el) => {
+        const box = el.getBoundingClientRect(),
+          stage = el.parentElement?.getBoundingClientRect()
+        return (
+          stage && Math.abs(box.width - stage.width) < 1 && Math.abs(box.height - stage.height) < 1
+        )
+      })
+    )
+    .toBe(true)
+  await dialog.getByRole('button', { name: '放大' }).click()
+  await expect(dialog.getByText('150%')).toBeVisible()
+  await dialog.getByRole('button', { name: '适应窗口' }).click()
+  await expect(dialog.getByText('100%')).toBeVisible()
+})
+
+test('音频横屏可直接操作，列表为空和加载失败分开显示', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await mockLibrary(page)
+  await login(page)
+  for (const failed of [false, true]) {
+    await page.route('**/api/directories/*/entries?*', (route) => {
+      if (new URL(route.request().url()).searchParams.get('kind') !== 'audio')
+        return route.fallback()
+      return failed
+        ? route.fulfill({ status: 400, json: { code: 'invalid_argument' } })
+        : route.fulfill({ json: directoryPage([]) })
+    })
+    await page.getByRole('button', { name: '播放音频 first.wav', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'first.wav' })
+    await expect(dialog.getByText(failed ? /同目录列表读取失败/ : /没有其他音频/)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '下一首' })).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('slider', { name: '音量' })).toBeInViewport({ ratio: 1 })
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    await expect(dialog).toHaveCount(0)
+  }
 })
 
 test('关闭后重开音频不会被旧的下一首响应切换', async ({ page }) => {

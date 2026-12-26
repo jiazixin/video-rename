@@ -77,6 +77,7 @@
 }
 .audio-dialog {
   --modal-width: 860px;
+  --modal-height: auto;
 }
 .extension-input {
   display: flex;

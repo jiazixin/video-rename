@@ -12,6 +12,9 @@
   --line: #e0e1e6;
   --mint: #19896d;
   --surface: #f7f8f9;
+  --media-backdrop: #39524638;
+  --media-shadow: 0 18px 48px #1d402f24, 0 3px 10px #1d402f0a;
+  --media-thumb-shadow: 0 0 0 1px #19896d77;
   --workspace-canvas: #f7f8f8;
   --sidebar-bg: #f2f4f3;
   --library-tray: #edf2ef;
@@ -1103,11 +1106,9 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-6e7770: #6e7770;
   --palette-6a736d: #6a736d;
   --palette-000000: #000;
-  --palette-0c1110: #0c1110;
   --palette-0c7f52: #0c7f52;
   --palette-0e8a5c: #0e8a5c;
   --palette-0e8a5c14: #0e8a5c14;
-  --palette-121a17: #121a17;
   --palette-124d39: #124d39;
   --palette-16251e26: #16251e26;
   --palette-17191c: #17191c;
@@ -1115,7 +1116,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-182c201a: #182c201a;
   --palette-185c4a: #185c4a;
   --palette-19976a: #19976a;
-  --palette-1a2421: #1a2421;
   --palette-1c322706: #1c322706;
   --palette-20382a12: #20382a12;
   --palette-205c4b: #205c4b;
@@ -1173,7 +1173,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-6c8479: #6c8479;
   --palette-6e7774: #6e7774;
   --palette-6e917a: #6e917a;
-  --palette-6fcf9f: #6fcf9f;
   --palette-707781: #707781;
   --palette-7251a1: #7251a1;
   --palette-73551b: #73551b;
@@ -1196,7 +1195,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-996314: #996314;
   --palette-9ba59f: #9ba59f;
   --palette-9ca1a8: #9ca1a8;
-  --palette-9db0a6: #9db0a6;
   --palette-9db8ac: #9db8ac;
   --palette-70747e: #70747e;
   --palette-a65c33: #a65c33;
@@ -1257,7 +1255,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-edf6f5: #edf6f5;
   --palette-eef0f2: #eef0f2;
   --palette-eef4f0: #eef4f0;
-  --palette-eef5f1: #eef5f1;
   --palette-eef6f1: #eef6f1;
   --palette-eff0f3: #eff0f3;
   --palette-f0f1f4: #f0f1f4;
@@ -1290,7 +1287,6 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-fcfdfc: #fcfdfc;
   --palette-fcfdfd: #fcfdfd;
   --palette-fdf4f4: #fdf4f4;
-  --palette-ffc9c9: #ffc9c9;
   --palette-fff0eb: #fff0eb;
   --palette-fff4df: #fff4df;
   --palette-fff8eb: #fff8eb;
@@ -1300,17 +1296,9 @@ button.delete-confirm:hover:not(:disabled) {
   --palette-ffffffd9: #ffffffd9;
   --palette-rgba-0-0-0-0_06: rgba(0, 0, 0, 0.06);
   --palette-rgba-0-0-0-0_45: rgba(0, 0, 0, 0.45);
-  --palette-rgba-0-0-0-0_5: rgba(0, 0, 0, 0.5);
-  --palette-rgba-0-0-0-0_55: rgba(0, 0, 0, 0.55);
   --palette-rgba-20-40-30-0_18: rgba(20, 40, 30, 0.18);
-  --palette-rgba-238-245-241-0_14: rgba(238, 245, 241, 0.14);
-  --palette-rgba-255-255-255-0_1: rgba(255, 255, 255, 0.1);
-  --palette-rgba-255-255-255-0_12: rgba(255, 255, 255, 0.12);
-  --palette-rgba-255-255-255-0_2: rgba(255, 255, 255, 0.2);
-  --palette-rgba-255-255-255-0_22: rgba(255, 255, 255, 0.22);
   --palette-rgba-255-255-255-0_55: rgba(255, 255, 255, 0.55);
   --palette-rgba-255-255-255-0_92: rgba(255, 255, 255, 0.92);
-  --palette-rgba-6-9-8-0_78: rgba(6, 9, 8, 0.78);
 }
 
 /* Shared form validation, with control association managed by v-form-errors. */

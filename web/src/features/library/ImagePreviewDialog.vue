@@ -1,9 +1,8 @@
 <script setup lang="ts">
   import { RotateCw, Scan, ZoomIn, ZoomOut } from '@lucide/vue';
-  import ModalDialog from '../../components/ModalDialog.vue';
+  import MediaDialog from './MediaDialog.vue';
   import ImageViewer from './ImageViewer.vue';
   import type { Entry } from '../../app/contracts';
-  import './theater.css';
   // Theater view of one image with zoom and rotation tools and the folder strip.
   const { entry, strip, busy, notice, position } = defineProps<{
     entry: Entry;
@@ -22,9 +21,8 @@
 </script>
 
 <template>
-  <ModalDialog :title="entry.name" theater @close="emit('close')"
-    ><template #header
-      ><span v-if="position" class="theater-count">第 {{ position }} 张</span
+  <MediaDialog :name="entry.name" kind="image" :position="position" @close="emit('close')">
+    <template #tools
       ><span class="theater-tools" role="group" aria-label="图片查看"
         ><button
           aria-label="缩小"
@@ -54,7 +52,7 @@
       @next="emit('next')"
       @select="emit('select', $event)"
       @zoom="zoom = $event"
-  /></ModalDialog>
+  /></MediaDialog>
 </template>
 
 <style scoped>
@@ -69,22 +67,28 @@
     border: 0;
     border-radius: var(--radius-8);
     background: transparent;
-    color: var(--stage-ink);
+    color: var(--library-header-ink);
   }
   .theater-tools button:hover:not(:disabled) {
-    background: var(--stage-hover);
+    background: var(--control-hover);
     border: 0;
   }
   .theater-zoom {
     min-width: 44px;
     text-align: center;
     font-size: var(--font-size-12);
-    color: var(--stage-dim);
+    color: var(--steel);
     font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 600px) {
-    .theater-zoom {
-      display: none;
+  @media (max-width: 700px) {
+    .theater-tools {
+      order: 1;
+      flex-basis: 100%;
+      justify-content: center;
+    }
+    .theater-tools button {
+      width: var(--control-touch-area);
+      height: var(--control-touch-area);
     }
   }
 </style>

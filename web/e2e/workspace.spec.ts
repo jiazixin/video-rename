@@ -2318,6 +2318,13 @@ test('大播放器、方向键十秒跳转与跨页切集', async ({ page }) => 
     v.pause()
     v.currentTime = 15
   })
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: '暂停视频', exact: true })).toBeVisible()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: '播放视频', exact: true })).toBeVisible()
+  await media.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 15
+  })
   await page.keyboard.press('ArrowLeft')
   await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(5, 0)
   await page.keyboard.press('ArrowRight')

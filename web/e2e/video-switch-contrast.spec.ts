@@ -27,10 +27,11 @@ async function switchContrast(button: Locator) {
     const cx = Math.floor(canvas.width / 2),
       cy = Math.floor(canvas.height / 2)
     const fill = luminance(5, cy)
-    let arrow = 0
+    // The light viewer uses a dark, opaque chevron on a translucent white disc.
+    let arrow = 1
     for (let y = cy - 8; y <= cy + 8; y++)
-      for (let x = cx - 6; x <= cx + 6; x++) arrow = Math.max(arrow, luminance(x, y))
-    return { frame: luminance(0, 0), contrast: (arrow + 0.05) / (fill + 0.05) }
+      for (let x = cx - 6; x <= cx + 6; x++) arrow = Math.min(arrow, luminance(x, y))
+    return { frame: luminance(0, 0), contrast: (fill + 0.05) / (arrow + 0.05) }
   }, screenshot.toString('base64'))
 }
 

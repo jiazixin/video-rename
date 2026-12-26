@@ -36,7 +36,6 @@
   --space-56: 56px;
   --space-96: 96px;
   --radius-14: 14px;
-  --shadow-3: 0 24px 80px var(--palette-rgba-0-0-0-0_55);
   --space-2: 2px;
   --space-6: 6px;
   --font-size-15: 15px;
@@ -90,10 +89,7 @@
   --shadow-10: 0 0 0 3px var(--tone-green-ink);
   --radius-1: 1px;
   --duration-900: 0.9s;
-  --duration-3000: 3s;
-  --duration-6000: 6s;
   --line-height-18: 18px;
-  --shadow-11: 0 12px 40px var(--palette-rgba-0-0-0-0_5);
   --space-72: 72px;
   --space-17: 17px;
   --shadow-12: 0 8px 30px var(--palette-49340b1a);
@@ -103,7 +99,6 @@
   --line-height-1-7: 1.7;
   --font-size-19: 19px;
   --line-height-1-65: 1.65;
-  --shadow-15: 0 0 0 3px var(--stage-accent);
   --radius-pill: 999px;
   --line-height-1-9: 1.9;
   --line-height-1-8: 1.8;

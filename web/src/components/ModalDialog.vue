@@ -101,9 +101,10 @@
       :class="{ wide, 'theater-modal': theater, 'contained-modal': contained }"
       ><header role="none"
         ><div class="modal-heading"
-          ><h2>{{ title }}</h2
+          ><h2
+            ><slot name="title">{{ title }}</slot></h2
           ><slot name="header" /></div
-        ><button class="icon-btn" aria-label="关闭" @click="emit('close')"
+        ><slot name="tools" /><button class="icon-btn" aria-label="关闭" @click="emit('close')"
           ><X :size="20" /></button></header
       ><div ref="feedback" class="modal-feedback"></div><div class="modal-content"><slot /></div
       ><footer v-if="$slots.footer" role="none" class="modal-footer">
@@ -207,37 +208,27 @@
   .modal-content {
     overflow-wrap: anywhere;
   }
-  /* Theater: media viewers sit in a large dark frame. A clear margin of dimmed page stays
-     around it so clicking outside closes the viewer. */
   .modal-backdrop.theater {
     padding: clamp(var(--space-16), 5vh, var(--space-56))
       clamp(var(--space-16), 6vw, var(--space-96));
-    background: var(--palette-rgba-6-9-8-0_78);
-    backdrop-filter: blur(6px);
+    background: var(--media-backdrop);
+    backdrop-filter: blur(4px);
   }
   .modal.theater-modal {
-    --stage: var(--palette-0c1110);
-    --stage-bar: var(--palette-121a17);
-    --stage-ink: var(--palette-eef5f1);
-    --stage-dim: var(--palette-9db0a6);
-    --stage-line: var(--palette-rgba-238-245-241-0_14);
-    --stage-hover: var(--palette-rgba-255-255-255-0_12);
-    --stage-accent: var(--palette-6fcf9f);
-    width: min(100%, 1440px);
-    max-width: none;
-    height: 100%;
-    max-height: 960px;
-    padding: var(--space-12);
-    background: var(--stage);
-    border: 1px solid var(--stage-line);
-    border-radius: var(--radius-14);
-    box-shadow: var(--shadow-3);
-    color: var(--stage-ink);
+    width: min(100%, var(--modal-width, 1440px));
+    height: var(--modal-height, 100%);
+    max-height: min(100%, 960px);
+    padding: 0 var(--space-16) var(--space-12);
+    border-color: var(--library-tray-border);
+    border-radius: var(--radius-16);
+    box-shadow: var(--media-shadow);
+    color: var(--library-name-ink);
     outline: none;
   }
   .theater-modal > header {
+    flex: none;
     gap: var(--space-12);
-    padding: var(--space-2) var(--space-4) var(--space-10) var(--space-6);
+    padding: var(--space-14) 0;
     border-bottom: 0;
   }
   .theater-modal .modal-heading {
@@ -248,26 +239,40 @@
   }
   .theater-modal .modal-heading h2 {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: flex;
+    align-items: center;
     font-size: var(--font-size-15);
-    color: var(--stage-ink);
   }
   .theater-modal > header .icon-btn {
-    color: var(--stage-ink);
-    border-radius: var(--radius-8);
+    flex: none;
+    width: var(--space-36);
+    height: var(--space-36);
+    color: var(--library-header-ink);
   }
   .theater-modal > header .icon-btn:hover {
-    background: var(--stage-hover);
+    color: var(--tone-red-ink);
+    background: var(--tone-red-bg);
   }
   .theater-modal > .modal-content {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
     padding: 0;
-    overflow: hidden;
+  }
+  @media (max-width: 700px) {
+    .theater-modal > header {
+      flex-wrap: wrap;
+      gap: 0 var(--space-6);
+      padding: var(--space-6) 0;
+    }
+    .theater-modal .modal-heading {
+      gap: var(--space-6);
+    }
+    .theater-modal > header .icon-btn {
+      width: var(--control-touch-area);
+      height: var(--control-touch-area);
+    }
   }
   .contained-modal > .modal-content {
     display: flex;
@@ -301,7 +306,7 @@
       padding: var(--space-12);
     }
     .modal.theater-modal {
-      padding: var(--space-8);
+      padding: 0 var(--space-8) var(--space-8);
     }
     .contained-modal > .modal-content {
       padding: var(--space-12) var(--space-16);
@@ -311,6 +316,16 @@
     }
   }
   @media (max-height: 500px) {
+    .modal-backdrop.theater {
+      padding: var(--space-8) var(--space-12);
+    }
+    .modal.theater-modal {
+      padding-bottom: var(--space-6);
+    }
+    .theater-modal > header {
+      padding: var(--space-2) 0;
+    }
+
     .modal > header,
     .modal-footer {
       padding: var(--space-6) var(--space-14);

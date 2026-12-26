@@ -1,7 +1,9 @@
 <script setup lang="ts">
+  import { usePlaybackKeys } from './use-playback-keys';
   import { formatPlaybackTime } from '../../lib/format/date';
-  import { ref, onMounted, onBeforeUnmount, computed, nextTick } from 'vue';
-  import { Play, Pause, Volume2, VolumeX, Music, SkipBack, SkipForward } from '@lucide/vue';
+  import { ref, watch, onBeforeUnmount, computed } from 'vue';
+  import { Play, Pause, Volume2, VolumeX, ListMusic, SkipBack, SkipForward } from '@lucide/vue';
+  import { nameWithoutExtension } from './entry-types';
   import type { Entry } from '../../app/contracts';
   import type { MediaQueue } from './media-preview';
   import { formatSize } from '../../lib/format/bytes';
@@ -9,13 +11,11 @@
     entry,
     switching,
     notice = '',
-    position = '',
     queue
   } = defineProps<{
     entry: Entry;
     switching?: boolean;
     notice?: string;
-    position?: string;
     // eslint-disable-next-line vue/require-default-prop -- undefined means still loading, null means failed
     queue?: MediaQueue | null;
   }>();
@@ -25,6 +25,8 @@
   const tone = computed(() =>
     Array.from(entry.name).reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 6, 1)
   );
+  const trackName = computed(() => nameWithoutExtension(entry.name));
+  const format = computed(() => entry.name.slice(trackName.value.length + 1).toUpperCase());
   const audio = ref<HTMLAudioElement>(),
     paused = ref(true),
     current = ref(0),
@@ -63,19 +65,7 @@
       sync();
     }
   }
-  function keyboard(e: KeyboardEvent) {
-    if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest('textarea,select,input,[role="menu"]')) return;
-    const a = audio.value;
-    if (!a || !duration.value) return;
-    e.preventDefault();
-    a.currentTime = Math.max(
-      0,
-      Math.min(duration.value, a.currentTime + (e.key === 'ArrowRight' ? 10 : -10))
-    );
-    sync();
-  }
+  usePlaybackKeys({ media: audio, toggle, sync: sync });
   function changeVolume(e: Event) {
     if (audio.value) {
       audio.value.volume = Number((e.target as HTMLInputElement).value);
@@ -89,10 +79,7 @@
       sync();
     }
   }
-  onMounted(() => {
-    document.addEventListener('keydown', keyboard);
-    void nextTick(revealCurrent);
-  });
+  watch(list, revealCurrent, { flush: 'post' });
   // Keep the playing track in view inside the list without scrolling the dialog itself.
   function revealCurrent() {
     const box = list.value,
@@ -104,9 +91,7 @@
     )
       box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
   }
-  defineExpose({ revealCurrent });
   onBeforeUnmount(() => {
-    document.removeEventListener('keydown', keyboard);
     const a = audio.value;
     if (a) {
       a.pause();
@@ -122,10 +107,29 @@
 <template>
   <div class="audio-deck">
     <section class="now-playing" aria-label="正在播放">
-      <div class="cover" :data-tone="tone" aria-hidden="true"
-        ><Music :size="38" :class="{ pulsing: !paused }"
-      /></div>
-      <p class="track-position">{{ position ? `第 ${position} 首` : '同目录音频' }}</p>
+      <svg class="cover" :data-tone="tone" aria-hidden="true" viewBox="0 0 200 200">
+        <circle cx="138" cy="62" r="23" fill="currentColor" />
+        <path d="M0 118Q40 92 75 108T139 104T200 85V200H0Z" fill="var(--cover-ink)" opacity=".32" />
+        <path
+          d="M0 100L31 107L72 139Q118 118 147 128T200 119V200H0Z"
+          fill="var(--cover-ink)"
+          opacity=".54"
+        />
+        <path d="M0 139Q55 132 84 153T200 131V200H0Z" fill="var(--cover-ink)" opacity=".9" />
+        <path d="M0 166Q37 149 90 178T200 163V200H0Z" fill="var(--cover-ink)" />
+        <path
+          d="M35 47q7 -2 10 4q2 -6 10 -6M60 32q5 0 7 4q2 -4 7 -5"
+          fill="none"
+          stroke="var(--cover-ink)"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <path d="M99 142h24l-5 5h-14zM110 116v24h-10zM113 122l8 18h-8z" fill="currentColor" />
+      </svg>
+      <div class="track-info">
+        <h3 :title="entry.name">{{ trackName }}</h3>
+        <span>{{ format }} · {{ formatSize(entry.size_bytes) }}</span>
+      </div>
       <audio
         ref="audio"
         aria-label="音频播放器"
@@ -133,6 +137,7 @@
         autoplay
         preload="metadata"
         @loadedmetadata="sync"
+        @playing="error = ''"
         @durationchange="sync"
         @timeupdate="sync"
         @play="sync"
@@ -159,36 +164,37 @@
           ><span>{{ formatPlaybackTime(duration) }}</span></span
         >
       </div>
-      <div class="transport">
-        <button aria-label="上一首" title="上一首" :disabled="switching" @click="emit('previous')"
-          ><SkipBack :size="18"
-        /></button>
-        <button class="play" :aria-label="paused ? '播放音频' : '暂停音频'" @click="toggle"
-          ><Play v-if="paused" :size="20" /><Pause v-else :size="20"
-        /></button>
-        <button aria-label="下一首" title="下一首" :disabled="switching" @click="emit('next')"
-          ><SkipForward :size="18"
-        /></button>
-      </div>
-      <div class="media-volume"
-        ><button :aria-label="muted ? '取消静音' : '静音'" @click="mute"
-          ><VolumeX v-if="muted || !volume" :size="17" /><Volume2 v-else :size="17" /></button
-        ><input
-          type="range"
-          aria-label="音量"
-          min="0"
-          max="1"
-          step="0.05"
-          :value="muted ? 0 : volume"
-          :style="{ '--progress': `${(muted ? 0 : volume) * 100}%` }"
-          @input="changeVolume"
-      /></div>
-      <p v-if="error" class="deck-status error" role="alert">{{ error }}</p>
+      <div class="controls"
+        ><div class="transport">
+          <button aria-label="上一首" title="上一首" :disabled="switching" @click="emit('previous')"
+            ><SkipBack :size="18"
+          /></button>
+          <button class="play" :aria-label="paused ? '播放音频' : '暂停音频'" @click="toggle"
+            ><Play v-if="paused" :size="20" /><Pause v-else :size="20"
+          /></button>
+          <button aria-label="下一首" title="下一首" :disabled="switching" @click="emit('next')"
+            ><SkipForward :size="18"
+          /></button>
+        </div>
+        <div class="media-volume"
+          ><button :aria-label="muted ? '取消静音' : '静音'" @click="mute"
+            ><VolumeX v-if="muted || !volume" :size="17" /><Volume2 v-else :size="17" /></button
+          ><input
+            type="range"
+            aria-label="音量"
+            min="0"
+            max="1"
+            step="0.05"
+            :value="muted ? 0 : volume"
+            :style="{ '--progress': `${(muted ? 0 : volume) * 100}%` }"
+            @input="changeVolume"
+        /></div> </div
+      ><p v-if="error" class="deck-status error" role="alert">{{ error }}</p>
       <p v-else-if="notice" class="deck-status" role="status">{{ notice }}</p>
     </section>
     <section class="track-list" aria-label="同目录音频">
       <header
-        ><strong>同目录音频</strong
+        ><ListMusic :size="18" /><strong>同目录音频</strong
         ><span v-if="queue"
           >{{ queue.items.length }}{{ queue.complete ? '' : '+' }} 首</span
         ></header
@@ -196,169 +202,120 @@
       <ol v-if="queue?.items.length" ref="list"
         ><li v-for="(item, index) in queue.items" :key="item.id"
           ><button
-            :aria-label="`播放 ${item.name}`"
+            :title="`播放 ${item.name}`"
             :aria-current="item.id === entry.id ? 'true' : undefined"
             :class="{ playing: item.id === entry.id && !paused }"
             @click="item.id !== entry.id && emit('select', item)"
             ><span class="n">{{ String(index + 1).padStart(2, '0') }}</span
-            ><span class="t" :title="item.name">{{ item.name }}</span
+            ><span class="t">{{ item.name }}</span
             ><span v-if="item.id === entry.id" class="eq" aria-hidden="true"><i /><i /><i /></span
             ><span v-else class="d">{{ formatSize(item.size_bytes) }}</span></button
           ></li
         ></ol
       >
-      <p v-else class="list-empty">{{ queueHint }}</p>
-      <p class="list-hint">← → 快退 / 快进 10 秒 · 使用浏览器原生解码</p>
+      <p v-else class="list-empty" :role="queue === null ? 'alert' : 'status'">{{ queueHint }}</p>
     </section>
   </div>
 </template>
 <style scoped>
   /* Two panes: the track that is playing on the left, the folder it came from on the right. */
   .audio-deck {
+    flex: none;
     display: grid;
-    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
-    min-height: 0;
-    height: min(460px, 70vh);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-12);
-    overflow: hidden;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: var(--space-16);
+    padding-bottom: var(--space-4);
   }
   .now-playing {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
     justify-content: center;
-    gap: var(--space-12);
-    padding: var(--space-22) var(--space-20);
-    background: var(--tone-green-bg);
+    text-align: center;
+    gap: var(--space-16);
+    padding: var(--space-24);
+    background: var(--library-tray);
+    border-radius: var(--radius-12);
     min-width: 0;
   }
   .cover {
-    align-self: center;
-    width: 132px;
     aspect-ratio: 1;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius-16);
-    color: var(--palette-rgba-255-255-255-0_92);
-    background: linear-gradient(135deg, var(--audio-cover-0-start), var(--audio-cover-0-end));
+    align-self: center;
+    width: clamp(116px, 23vh, 220px);
+    border-radius: var(--radius-12);
+    color: var(--palette-ffffff);
+    --cover-ink: var(--audio-cover-0-start);
+    --cover-sky: var(--audio-cover-0-end);
+    background: linear-gradient(165deg, var(--cover-sky), var(--palette-ffffff));
     box-shadow: var(--shadow-9);
   }
   .cover[data-tone='1'] {
-    background: linear-gradient(135deg, var(--audio-cover-1-start), var(--audio-cover-1-end));
+    --cover-ink: var(--audio-cover-1-start);
+    --cover-sky: var(--audio-cover-1-end);
   }
   .cover[data-tone='2'] {
-    background: linear-gradient(135deg, var(--audio-cover-2-start), var(--audio-cover-2-end));
+    --cover-ink: var(--audio-cover-2-start);
+    --cover-sky: var(--audio-cover-2-end);
   }
   .cover[data-tone='3'] {
-    background: linear-gradient(135deg, var(--audio-cover-3-start), var(--audio-cover-3-end));
+    --cover-ink: var(--audio-cover-3-start);
+    --cover-sky: var(--audio-cover-3-end);
   }
   .cover[data-tone='4'] {
-    background: linear-gradient(135deg, var(--audio-cover-4-start), var(--audio-cover-4-end));
+    --cover-ink: var(--audio-cover-4-start);
+    --cover-sky: var(--audio-cover-4-end);
   }
   .cover[data-tone='5'] {
-    background: linear-gradient(135deg, var(--audio-cover-5-start), var(--audio-cover-5-end));
+    --cover-ink: var(--audio-cover-5-start);
+    --cover-sky: var(--audio-cover-5-end);
   }
-  .cover .pulsing {
-    animation: cover-pulse var(--duration-1600) linear infinite;
+  .track-info h3 {
+    font-size: var(--font-size-19);
+    margin: 0 0 var(--space-4);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  @keyframes cover-pulse {
-    50% {
-      transform: scale(1.08);
-    }
-  }
-  .track-position {
-    margin: 0;
-    text-align: center;
-    font-size: var(--font-size-12);
+  .track-info span,
+  .media-time {
     color: var(--steel);
+    font-size: var(--font-size-12);
     font-variant-numeric: tabular-nums;
-  }
-  .seek {
-    display: grid;
-    gap: var(--space-4);
   }
   .media-time {
     display: flex;
     justify-content: space-between;
-    font-size: var(--font-size-11);
-    color: var(--ash);
-    font-variant-numeric: tabular-nums;
+  }
+  /* The ticks indicate progress without downloading and decoding the entire track. */
+  .seek input.media-seek {
+    width: 100%;
+    height: var(--control-touch-area);
+    background-size: 100% var(--space-24);
+    background-image:
+      repeating-linear-gradient(to right, transparent 0 3px, var(--library-tray) 3px 6px),
+      linear-gradient(to right, var(--mint) var(--progress), var(--palette-b9d6c7) var(--progress));
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
   }
   .transport {
+    grid-column: 2;
     display: flex;
-    justify-content: center;
     align-items: center;
-    gap: var(--space-14);
+    gap: var(--space-8);
   }
-  .transport button,
-  .media-volume button {
-    border: 0;
-    background: transparent;
-    color: var(--steel);
-    padding: var(--space-8);
-    border-radius: var(--radius-round);
-  }
-  .transport button:hover:not(:disabled),
-  .media-volume button:hover:not(:disabled) {
-    background: var(--palette-rgba-0-0-0-0_06);
-    border: 0;
-  }
-  .transport .play,
-  .transport .play:hover:not(:disabled) {
-    width: 46px;
-    height: 46px;
-    padding: 0;
-    background: var(--tone-green-ink);
-    color: var(--palette-ffffff);
-  }
-  .transport .play:hover:not(:disabled) {
-    filter: brightness(1.08);
+  .audio-deck .transport .play {
+    background: var(--palette-ffffff);
+    box-shadow: var(--shadow-card);
+    height: 48px;
+    width: 48px;
   }
   .media-volume {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-6);
+    justify-self: end;
   }
   .media-volume input {
-    width: 110px;
-  }
-  .audio-deck input[type='range'] {
-    display: block;
-    appearance: none;
-    -webkit-appearance: none;
-    border: 0;
-    border-radius: var(--radius-10);
-    height: 5px;
-    min-height: 0;
-    padding: 0;
-    background: linear-gradient(
-      to right,
-      var(--tone-green-ink) var(--progress),
-      var(--tone-green-line) var(--progress)
-    );
-    cursor: pointer;
-    box-shadow: none;
-  }
-  .media-seek {
-    width: 100%;
-  }
-  .audio-deck input::-webkit-slider-thumb {
-    appearance: none;
-    width: 13px;
-    height: 13px;
-    border-radius: var(--radius-round);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-10);
-  }
-  .audio-deck input::-moz-range-thumb {
-    width: 10px;
-    height: 10px;
-    border: 0;
-    border-radius: var(--radius-round);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-10);
+    width: 54px;
   }
   .deck-status {
     margin: 0;
@@ -378,18 +335,19 @@
   }
   .track-list header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-8);
     padding: var(--space-14) var(--space-16) var(--space-10);
-    border-bottom: 1px solid var(--line);
-    font-size: var(--font-size-13);
+    font-size: var(--font-size-14);
   }
   .track-list header span {
+    margin-left: auto;
     font-size: var(--font-size-12);
-    color: var(--ash);
+    color: var(--steel);
   }
   ol {
-    flex: 1;
+    flex: 1 1 0;
+    height: 0;
     min-height: 0;
     overflow: auto;
     list-style: none;
@@ -400,6 +358,7 @@
   ol button {
     width: 100%;
     display: grid;
+    min-height: var(--control-touch-area);
     grid-template-columns: 24px minmax(0, 1fr) auto;
     gap: var(--space-10);
     align-items: center;
@@ -421,11 +380,12 @@
     background: var(--tone-green-bg);
     color: var(--tone-green-ink);
     font-weight: var(--font-weight-600);
+    box-shadow: var(--shadow-14);
   }
   .n,
   .d {
     font-size: var(--font-size-11);
-    color: var(--ash);
+    color: var(--steel);
     font-variant-numeric: tabular-nums;
   }
   .t {
@@ -449,10 +409,10 @@
     animation: eq var(--duration-900) linear infinite;
   }
   .playing .eq i:nth-child(2) {
-    animation-delay: -0var (--duration-3000);
+    animation-delay: calc(var(--duration-900) / -3);
   }
   .playing .eq i:nth-child(3) {
-    animation-delay: -0var (--duration-6000);
+    animation-delay: calc(var(--duration-900) * -2 / 3);
   }
   @keyframes eq {
     0%,
@@ -468,30 +428,74 @@
     margin: 0;
     padding: var(--space-24) var(--space-16);
     font-size: var(--font-size-12);
-    color: var(--ash);
+    color: var(--steel);
     text-align: center;
   }
-  .list-hint {
-    margin: 0;
-    padding: var(--space-8) var(--space-16) var(--space-10);
-    border-top: 1px solid var(--line);
-    font-size: var(--font-size-11);
-    color: var(--ash);
+  @media (max-width: 900px) {
+    .controls {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: var(--space-8);
+    }
+    .now-playing {
+      padding: var(--space-16);
+      gap: var(--space-10);
+    }
   }
   @media (max-width: 700px) {
     .audio-deck {
       grid-template-columns: minmax(0, 1fr);
-      height: auto;
-    }
-    .track-list {
-      max-height: 240px;
-      border-top: 1px solid var(--line);
+      gap: var(--space-4);
     }
     .cover {
-      width: 96px;
+      width: 110px;
     }
-    .list-hint {
+    .track-list {
+      height: clamp(180px, 30dvh, 260px);
+    }
+    .controls .transport {
+      gap: 0;
+    }
+    .track-info h3 {
+      font-size: var(--font-size-16);
+    }
+    .track-list header {
+      padding: var(--space-10);
+    }
+  }
+  @media (max-height: 500px) {
+    .audio-deck {
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: var(--space-8);
+    }
+    .track-list {
+      height: auto;
+    }
+    .track-list header {
+      padding: var(--space-8);
+    }
+    .now-playing {
+      padding: var(--space-8);
+      gap: var(--space-6);
+    }
+    .track-info h3 {
+      font-size: var(--font-size-15);
+    }
+    .cover {
       display: none;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-4);
+    }
+    .controls .transport {
+      gap: 0;
+    }
+    .media-volume input {
+      width: var(--space-46);
     }
   }
 </style>

@@ -35,7 +35,7 @@
     Trash2
   } from '@lucide/vue';
   import './library-actions.css';
-  import './theater.css';
+  import MediaDialog from './MediaDialog.vue';
   import { useApi } from '../../app/use-api';
   import { formatTime } from '../../lib/format/date';
   import { formatSize } from '../../lib/format/bytes';
@@ -1707,34 +1707,35 @@
         @submit="submitMark"
     /></ModalTransition>
     <ModalTransition
-      ><ModalDialog v-if="playing" :title="playing.name" theater @close="closePlayback"
-        ><template #header
-          ><span v-if="videoPosition" class="theater-count"
-            >第 {{ videoPosition }} 个</span
-          ></template
+      ><MediaDialog
+        v-if="playing"
+        :name="playing.name"
+        kind="video"
+        :position="videoPosition"
+        @close="closePlayback"
         ><VideoPlayer
           :src="`/api/entries/${playing.id}/video`"
           :switching="videoBusy"
           :notice="videoNotice"
           @previous="switchVideo(true)"
-          @next="switchVideo(false)" /></ModalDialog
+          @next="switchVideo(false)" /></MediaDialog
     ></ModalTransition>
     <ModalTransition
-      ><ModalDialog
+      ><MediaDialog
         v-if="audioPlaying"
-        :title="audioPlaying.name"
-        class="audio-dialog"
+        :name="audioPlaying.name"
+        kind="audio"
+        :position="audioPosition"
         @close="closeAudio()"
         ><AudioPlayer
           :key="audioPlaying.id"
           :entry="audioPlaying"
           :switching="audioBusy"
           :notice="audioNotice"
-          :position="audioPosition"
           :queue="audioQueue"
           @previous="switchAudio(true)"
           @next="switchAudio(false)"
-          @select="selectAudio" /></ModalDialog
+          @select="selectAudio" /></MediaDialog
     ></ModalTransition>
     <ModalTransition
       ><ImagePreviewDialog

@@ -1,11 +1,152 @@
-/* The "3 / 12" position counter in the header of the theater viewers. */
-.theater-count {
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-9);
-  border: 1px solid var(--stage-line);
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-12);
-  color: var(--stage-dim);
-  font-variant-numeric: tabular-nums;
+/* Shared picture controls must contrast with both the light mat and arbitrary frames. */
+.media-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--radius-10);
+  overflow: hidden;
+  background: var(--library-tray);
+}
+.media-stage .stage-button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--control-touch-area);
+  height: var(--control-touch-area);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  color: var(--library-name-ink);
+  background: var(--palette-rgba-255-255-255-0_92);
+  box-shadow: var(--shadow-6);
+  backdrop-filter: blur(6px);
+}
+.media-stage .stage-button:hover:not(:disabled),
+.media-stage .stage-button:focus-visible {
+  background: var(--palette-ffffff);
+  color: var(--tone-green-ink);
+}
+.media-stage .previous {
+  left: var(--space-16);
+}
+.media-stage .next {
+  right: var(--space-16);
+}
+.theater-modal input[type='range'] {
+  display: block;
+  appearance: none;
+  border: 0;
+  height: var(--space-28);
+  min-height: var(--control-hit-area);
+  margin: 0;
+  padding: 0;
+  background: linear-gradient(
+      to right,
+      var(--mint) var(--progress),
+      var(--library-header-divider) var(--progress)
+    )
+    center / 100% var(--space-4) no-repeat;
+  cursor: pointer;
+}
+.theater-modal input::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--palette-ffffff);
+  border-radius: var(--radius-round);
+  background: var(--mint);
+  box-shadow: var(--media-thumb-shadow);
+}
+.theater-modal input::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--palette-ffffff);
+  border-radius: var(--radius-round);
+  background: var(--mint);
+  box-shadow: var(--media-thumb-shadow);
+}
+.theater-modal .media-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.theater-modal .transport button,
+.theater-modal .media-volume button {
+  flex: none;
+  width: var(--space-36);
+  height: var(--space-36);
+  padding: 0;
+  color: var(--library-name-ink);
+  background: transparent;
+  border: 0;
+}
+.theater-modal .transport button:hover:not(:disabled),
+.theater-modal .media-volume button:hover:not(:disabled) {
+  background: var(--control-hover);
+  color: var(--tone-green-ink);
+}
+.theater-modal .transport > button svg {
+  fill: currentColor;
+}
+.theater-modal .transport .play {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--tone-green-line);
+  border-radius: var(--radius-round);
+  color: var(--tone-green-ink);
+  background: var(--tone-green-bg);
+}
+.theater-modal .transport .play:hover:not(:disabled) {
+  background: var(--tone-green-line);
+}
+.theater-modal .modal-content :focus-visible {
+  outline-offset: calc(-1 * var(--space-2));
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .media-stage .previous {
+    left: var(--space-8);
+  }
+  .media-stage .next {
+    right: var(--space-8);
+  }
+  .theater-modal .transport button,
+  .theater-modal .media-volume button {
+    min-height: var(--control-touch-area);
+    min-width: var(--control-touch-area);
+  }
+  .theater-modal input[type='range'] {
+    height: var(--control-touch-area);
+  }
+}
+
+.media-stage .loading-media {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--font-size-13);
+  color: var(--steel);
+  pointer-events: none;
+  background: var(--library-tray);
+  border-radius: var(--radius-8);
+  padding: var(--space-4) var(--space-8);
   white-space: nowrap;
+}
+/* A landscape clip on a phone only needs a short mat. Keep enough room for
+   the speed menu, and allow a portrait frame to fill the available height. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .theater-modal {
+    --modal-height: auto;
+  }
+  .theater-modal .video-theater:not(:fullscreen),
+  .theater-modal .image-theater {
+    flex: 1 1 auto;
+  }
+  .video-theater:not(:fullscreen) .media-stage,
+  .image-theater .media-stage {
+    width: 100%;
+    flex: 1 1 auto;
+    aspect-ratio: var(--media-ratio);
+    min-height: min(248px, 46dvh);
+  }
 }

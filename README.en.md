@@ -33,7 +33,7 @@ video-rename combines a Go server, an embedded Vue 3 interface, and SQLite in a 
 
 ## Features
 
-- **Media browsing and preview**: indexed, paginated directory listings; native browser video/audio decoding with seeking and playback speed; videos and images open in a dark full-screen viewer, images with zoom, rotation and a same-folder thumbnail strip; audio shows the same-folder track list. No server-side transcoding.
+- **Media browsing and preview**: indexed, paginated directory listings; a shared light viewer for video, images and audio. Seek in video and audio, change video speed or play video full screen. Zoom and rotate images or switch via the thumbnail strip. The audio player lists tracks from the same folder. The browser decodes media without server-side transcoding.
 - **Safe renaming**: manual renames never overwrite an existing file. The operation is journaled before the move and uses the platform's atomic no-replace rename; eligible renames can be undone from history.
 - **AI naming**: frames are sampled from each video and sent to an image-capable model to produce a Chinese filename. Presets cover Zhipu, DeepSeek, OpenAI, Claude and Ollama, plus custom OpenAI-compatible or Anthropic Messages endpoints, with thinking parameters and an image-recognition test.
 - **Batch processing**: standalone frame extraction (frames are reused for later naming), image/audio numbering with a frozen preview and two-phase moves, and processed marks that protect existing names.
