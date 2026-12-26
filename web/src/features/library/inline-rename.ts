@@ -171,17 +171,14 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineSaving,
     inlineError,
     inlineHint,
-    conflict,
     submissionError,
     draftFor,
     setInlineInput,
-    finishInlineRename,
     cancelInlineRename,
     beginInlineRename,
     editInlineExtension,
     inlineFocusOut,
     inlineKeydown,
-    composingName,
-    saveInlineRename
+    composingName
   }
 }

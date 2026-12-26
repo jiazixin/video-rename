@@ -301,17 +301,14 @@
     inlineError,
     inlineHint,
     submissionError,
-    conflict,
     draftFor,
     setInlineInput,
-    finishInlineRename,
     cancelInlineRename,
     beginInlineRename,
     editInlineExtension,
     inlineFocusOut,
     inlineKeydown,
-    composingName,
-    saveInlineRename
+    composingName
   } = useInlineRename({
     beforeSave: () => {
       statusRequest++;
@@ -1471,6 +1468,8 @@
                         :ref="setInlineInput"
                         v-model="inlineName"
                         :aria-label="`编辑 ${e.name}`"
+                        aria-keyshortcuts="Enter Escape"
+                        enterkeyhint="done"
                         :aria-invalid="inlineError ? true : undefined"
                         :aria-describedby="
                           inlineError || inlineHint ? 'inline-rename-feedback' : undefined
@@ -1489,18 +1488,6 @@
                         @mousedown.prevent
                         @click="editInlineExtension"
                         >{{ inlineExtension }}</button
-                      ></div
-                    ><div class="edit-actions"
-                      ><button
-                        :disabled="inlineSaving || conflict || (!!inlineError && !submissionError)"
-                        @mousedown.prevent
-                        @click="saveInlineRename"
-                        >保存</button
-                      ><button
-                        :disabled="inlineSaving"
-                        @mousedown.prevent
-                        @click="finishInlineRename"
-                        >取消</button
                       ></div
                     ><small
                       v-if="inlineError || inlineHint"
@@ -2248,6 +2235,7 @@
   }
   .inline-rename-field input {
     min-width: 0;
+    min-height: var(--file-symbol-height);
     width: 100%;
     padding: var(--space-6) var(--space-8);
     border: 0;
@@ -2365,19 +2353,11 @@
   }
   .numbering-actions,
   .selection-page,
-  .selection-jobs,
-  .edit-actions {
+  .selection-jobs {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-6);
-  }
-  .edit-actions {
-    margin-top: var(--space-6);
-  }
-  .edit-actions button {
-    min-height: var(--space-32);
-    padding: var(--space-4) var(--space-8);
   }
   .batch-toolbar .mobile-control,
   .mobile-control,
@@ -2543,7 +2523,6 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .edit-actions button,
     .rename-extension,
     .inline-rename-field input {
       min-height: var(--control-touch-area);

@@ -1,5 +1,28 @@
 import { test, expect } from '@playwright/test'
-import { bodyRows } from './support'
+import { bodyRows, defined } from './support'
+
+test('行内改名不加高文件行，也不显示保存或取消按钮', async ({ page }) => {
+  const login = await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  expect(login.ok()).toBe(true)
+  await page.goto('/library')
+  const name = 'VID_20260920_001.mp4'
+  const file = page.getByRole('button', { name: '双击或按 Enter 重命名 ' + name })
+  const editor = page.getByRole('textbox', { name: '编辑 ' + name })
+  const row = bodyRows(page).filter({ has: page.getByRole('button', { name: '播放视频 ' + name }) })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(file).toBeVisible()
+    const height = defined(await row.boundingBox()).height
+    await file.press('F2')
+    await expect(editor).toBeFocused()
+    expect(defined(await row.boundingBox()).height).toBeLessThanOrEqual(height)
+    await expect(row.getByRole('button', { name: /^(保存|取消)$/ })).toHaveCount(0)
+    await editor.press('Escape')
+    await expect(file).toBeFocused()
+  }
+})
 
 test('目录改名保留编辑中的空格，保存时只去掉首尾空格', async ({ page }) => {
   await page.goto('/')
@@ -75,13 +98,19 @@ test('文件名双击进入行内编辑，保存与取消保留扩展名', async
   ).toHaveCount(0)
 
   await renamed.dblclick()
+  let conflictRequests = 0
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/rename')) conflictRequests++
+  })
   await again.fill(' 已占用名称 ')
   await again.press('Enter')
   await expect(bodyRows(page).getByRole('alert')).toContainText('目标已存在')
   await again.fill('已占用名称  ')
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await again.press('Enter')
+  await expect(again).toHaveAccessibleDescription(/目标已存在/)
   await again.press('Escape')
   await expect(renamed).toBeVisible()
+  expect(conflictRequests).toBe(1)
 
   // Restore the shared fixture name: renaming again would leave new rename history,
   // while restoring returns to the original state for later VID_20260920_001.mp4 assertions.
