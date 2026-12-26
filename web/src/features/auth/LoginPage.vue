@@ -38,7 +38,7 @@
     ><aside class="login-story" aria-label="视频重命名示例"
       ><a class="brand" href="/"
         ><span class="brand-mark"><img src="/logo.png" alt="" width="32" height="32" /></span
-        >video-rename<span class="edition">LOCAL WORKSPACE</span></a
+        >video-rename</a
       ><div class="story-copy"
         ><p class="story-title">视频重命名</p
         ><div class="story-demo" aria-hidden="true"
@@ -81,7 +81,7 @@
           ><button class="primary login-submit" :disabled="busy"
             >{{ busy ? '正在登录…' : '登录' }}<ArrowRight :size="17" /></button></form
         ><div class="login-hint"><ShieldCheck :size="16" /> 仅限已授权的媒体库管理员访问</div></div
-      ><div class="login-bottom">video-rename </div></main
+      ></main
     ></div
   >
 </template>
