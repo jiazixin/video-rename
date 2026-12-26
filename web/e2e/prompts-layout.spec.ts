@@ -155,7 +155,13 @@ for (const width of [320, 390, 1440]) {
     const fixed = page.getByLabel('固定提示词', { exact: true })
     await fixed.fill(fixedDraft)
     await page.getByRole('button', { name: `编辑提示词 ${longTitle}`, exact: true }).click()
-    const editor = page.getByRole('dialog', { name: '编辑提示词', exact: true })
+    const card = page.getByRole('article', { name: longTitle, exact: true })
+    const editor = card.getByRole('form', { name: '编辑提示词', exact: true })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(editor.getByLabel('提示词名称')).toBeFocused()
+    await expect(page.getByRole('button', { name: '新增提示词' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: `编辑提示词 ${ordinaryTitle}` })).toBeDisabled()
+    expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     await expect(editor.getByLabel('提示词名称', { exact: true })).toHaveValue(longTitle)
     await page.screenshot({
       path: `test-results/prompts-editor-${width}.png`,
@@ -167,6 +173,7 @@ for (const width of [320, 390, 1440]) {
     await editor.getByLabel('提示词内容', { exact: true }).fill('更新后的提示词正文。')
     await editor.getByRole('button', { name: '保存提示词', exact: true }).click()
     await expect(editor).toHaveCount(0)
+    await expect(card.getByRole('button', { name: `编辑提示词 ${longTitle}` })).toBeFocused()
     await expect(page.getByRole('article', { name: longTitle })).toContainText(
       '更新后的提示词正文。'
     )
@@ -197,3 +204,118 @@ for (const width of [320, 390, 1440]) {
     await expect(fixed).toHaveValue(fixedDraft)
   })
 }
+
+test('新增表单在窄屏空列表中可取消，校验失败后能用快捷键单独保存', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.route('**/api/prompts', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        json: {
+          fixed_prompt: fixedPrompt,
+          default_fixed_prompt: fixedPrompt,
+          failure_keywords: [],
+          default_failure_keywords: [],
+          prompts: []
+        }
+      })
+      return
+    }
+    const { title, body } = route.request().postDataJSON()
+    if (!body.trim()) {
+      await route.fulfill({
+        status: 400,
+        json: {
+          error: {
+            code: 'invalid_argument',
+            details: { fields: [{ path: 'body', reason: 'invalid_length' }] }
+          }
+        }
+      })
+      return
+    }
+    await route.fulfill({
+      status: 201,
+      json: { id: 1, title, body, version: 1, etag: '"v1"', updated: '2026-10-01T00:00:00.000Z' }
+    })
+  })
+  await login(page)
+  const add = page.getByRole('button', { name: '新增提示词' })
+  const empty = page.getByText('暂无提示词，点击“新增提示词”创建。')
+  const editor = page.getByRole('form', { name: '新增提示词' })
+  const title = editor.getByLabel('提示词名称')
+  const body = editor.getByLabel('提示词内容')
+  const fixed = page.getByLabel('固定提示词', { exact: true })
+  await fixed.fill(fixedDraft)
+  await expect(empty).toBeVisible()
+  await add.click()
+  await expect(empty).toHaveCount(0)
+  await expect(title).toBeFocused()
+  const bar = defined(await page.getByRole('region', { name: '顶部保存栏' }).boundingBox())
+  expect(defined(await title.boundingBox()).y).toBeGreaterThan(bar.y + bar.height)
+  await title.fill('取消的草稿')
+  await title.press('Escape')
+  await expect(add).toBeFocused()
+  await expect(empty).toBeVisible()
+  await add.click()
+  await expect(title).toHaveValue('')
+  await title.fill(ordinaryTitle)
+  await body.fill('   ')
+  await editor.getByRole('button', { name: '保存提示词' }).click()
+  await expect(body).toBeFocused()
+  await expect(body).toHaveAccessibleDescription(/提示词内容不能为空/)
+  await expect(title).toHaveValue(ordinaryTitle)
+  await body.fill('修改后的正文')
+  await body.press('Control+s')
+  await expect(page.getByRole('article', { name: ordinaryTitle })).toContainText('修改后的正文')
+  await expect(fixed).toHaveValue(fixedDraft)
+  await expect(page.getByRole('button', { name: '保存Prompt配置' })).toBeEnabled()
+})
+
+test('卡片和顶部草稿共用离开提醒，失败保留草稿并允许保存后切换', async ({ page }) => {
+  await mockPrompts(page)
+  await login(page)
+  const edit = page.getByRole('button', { name: `编辑提示词 ${ordinaryTitle}` })
+  const editor = page.getByRole('form', { name: '编辑提示词' })
+  const body = editor.getByLabel('提示词内容')
+  const tab = page.getByRole('button', { name: '模型配置', exact: true })
+  const leave = page.getByRole('dialog', { name: '有未保存的修改' })
+  await edit.click()
+  await body.fill('取消的编辑')
+  await editor.getByRole('button', { name: '取消' }).click()
+  await expect(edit).toBeFocused()
+  await edit.click()
+  await expect(body).toHaveValue(`用于测试 ${ordinaryTitle} 的提示词正文。`)
+  await body.fill('新的提示词正文')
+  await tab.click()
+  await leave.getByRole('button', { name: '继续编辑' }).click()
+  await expect(body).toHaveValue('新的提示词正文')
+  const fixed = page.getByLabel('固定提示词', { exact: true })
+  await fixed.fill(fixedDraft)
+  let fixedWrites = 0
+  await page.route('**/api/prompts/fixed', (route) => {
+    fixedWrites++
+    return route.fulfill({ json: { fixed_prompt: fixedDraft } })
+  })
+  await page.route(
+    '**/api/prompts/100',
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: { error: { code: 'internal' } }
+      }),
+    { times: 1 }
+  )
+  const save = leave.getByRole('button', { name: '保存并切换' })
+  await tab.click()
+  await save.click()
+  await expect(editor.getByRole('alert')).toContainText('服务暂时无法完成请求')
+  await expect(body).toHaveValue('新的提示词正文')
+  await expect(fixed).toHaveValue(fixedDraft)
+  expect(fixedWrites).toBe(0)
+  await tab.click()
+  const submitted = page.waitForRequest('**/api/prompts/100')
+  await save.click()
+  expect((await submitted).postDataJSON()).toEqual({ title: ordinaryTitle, body: '新的提示词正文' })
+  await expect(page).toHaveURL(/\/settings\/models$/)
+  expect(fixedWrites).toBe(1)
+})

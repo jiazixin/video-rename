@@ -2,12 +2,12 @@
   import SettingsSaveBar from '../../components/SettingsSaveBar.vue';
   import { useFormDraft } from '../../lib/forms/use-form-draft';
   import { useBeforeUnload } from '../../lib/forms/use-before-unload';
-  import { vFormErrors } from '../../app/form-errors';
+  import { formErrorSummary, vFormErrors } from '../../app/form-errors';
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
   import { formatCount } from '../../lib/format/number';
   import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
-  import { PenLine, Plus, RotateCcw, Trash2, X } from '@lucide/vue';
+  import { PenLine, Plus, RotateCcw, Save, Trash2, X } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import { formatTime } from '../../lib/format/date';
   import { type PromptProfile } from '../../app/contracts';
@@ -34,12 +34,39 @@
     composingKeyword = ref(false),
     keywordInputElement = ref<HTMLInputElement>(),
     keywordListElement = ref<HTMLUListElement>();
+  const { api: libraryApi, formError: libraryError } = useApi();
+  const library = useTemplateRef<HTMLElement>('library');
+  const editing = ref<{ original?: PromptProfile; title: string; body: string }>();
+  const saving = ref(false);
+  const promptError = ref('');
+  const cards = computed(() =>
+    editing.value && !editing.value.original ? [undefined, ...rows.value] : rows.value
+  );
+  const promptDirty = computed(() => {
+    const draft = editing.value;
+    return (
+      !!draft &&
+      (draft.title !== (draft.original?.title ?? '') || draft.body !== (draft.original?.body ?? ''))
+    );
+  });
+  const canSavePrompt = computed(() => promptDirty.value && !saving.value);
+  useBeforeUnload(() => saving.value || promptDirty.value);
   const { dirty, canSave, accept, discard, saved } = useFormDraft(form, {
     editor: useTemplateRef<HTMLFormElement>('editor'),
     formError,
     saveError,
     isBusy: () => savingSettings.value,
-    save: saveSettings
+    save: saveSettings,
+    additionalDraft: {
+      dirty: promptDirty,
+      isBusy: () => saving.value,
+      canSave: canSavePrompt,
+      async saveBeforeLeaving() {
+        if (!promptForm()?.reportValidity()) return false;
+        await save();
+        return !editing.value;
+      }
+    }
   });
   const dirtyFixed = computed(
     () => !!form.value && !!saved.value && form.value.fixed_prompt !== saved.value.fixed_prompt
@@ -65,24 +92,10 @@
   const settingsBusy = computed(
     () => !promptsLoaded.value || loading.value || savingSettings.value
   );
-  const editing = ref(false),
-    saving = ref(false),
-    dialogError = ref(''),
-    editId = ref(0),
-    editETag = ref(''),
-    edit = ref({ title: '', body: '' });
-  useBeforeUnload(() => {
-    if (saving.value) return true;
-    if (!editing.value) return false;
-    const original = rows.value.find((p) => p.id === editId.value);
-    return (
-      edit.value.title !== (original?.title ?? '') || edit.value.body !== (original?.body ?? '')
-    );
-  });
   const deleteTarget = ref<PromptProfile>(),
     deleteError = ref(''),
     deleting = ref(false);
-  async function load(preserveDrafts = false) {
+  async function load() {
     loading.value = true;
     error.value = '';
     try {
@@ -93,14 +106,11 @@
         default_failure_keywords: string[];
         prompts: PromptProfile[];
       }>('/prompts');
-      if (!preserveDrafts || !promptsLoaded.value) {
-        accept({
-          fixed_prompt: page.fixed_prompt,
-          failure_keywords: [...page.failure_keywords]
-        });
-        keywordInput.value = '';
-        keywordInputError.value = '';
-      }
+
+      accept({
+        fixed_prompt: page.fixed_prompt,
+        failure_keywords: [...page.failure_keywords]
+      });
       defaultFixed.value = page.default_fixed_prompt;
       defaultFailureKeywords.value = [...page.default_failure_keywords];
       rows.value = page.prompts;
@@ -208,30 +218,76 @@
     keywordInputError.value = '';
     saveError.value = '';
   }
-  function open(p?: PromptProfile) {
-    formError.value = undefined;
-    editId.value = p?.id || 0;
-    editETag.value = p?.etag || '';
-    edit.value = { title: p?.title || '', body: p?.body || '' };
-    dialogError.value = '';
-    editing.value = true;
+  function promptForm() {
+    return library.value?.querySelector('form');
+  }
+  function revealFocus(event: FocusEvent) {
+    const field = event.target;
+    if (!(field instanceof HTMLElement)) return;
+    const bar = field.closest('.prompts-page')?.querySelector('.settings-save-bar');
+    const top = Math.max(0, bar?.getBoundingClientRect().bottom ?? 0);
+    const rect = field.getBoundingClientRect();
+    if (rect.top < top || rect.top >= window.innerHeight) {
+      window.scrollBy(0, rect.top - top - (window.innerHeight - top - rect.height) / 2);
+    }
+  }
+  async function open(original?: PromptProfile) {
+    if (editing.value) return;
+    libraryError.value = undefined;
+    promptError.value = '';
+    editing.value = { original, title: original?.title ?? '', body: original?.body ?? '' };
+    await nextTick();
+    const editor = promptForm();
+    editor?.scrollIntoView({ block: 'nearest' });
+    editor?.querySelector('input')?.focus({ preventScroll: true });
+  }
+  async function closeEditor(id = editing.value?.original?.id) {
+    editing.value = undefined;
+    await nextTick();
+    const trigger = library.value?.querySelector<HTMLButtonElement>(
+      `[data-edit-id="${id ?? 'new'}"]`
+    );
+    trigger?.focus();
+  }
+  function editorKey(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      if (!saving.value) void closeEditor();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 's'
+    ) {
+      event.preventDefault();
+      if (!event.repeat && !saving.value) promptForm()?.requestSubmit();
+    }
   }
   async function save() {
-    if (saving.value) return;
+    if (!editing.value || !canSavePrompt.value) return;
+    const { original, title, body } = editing.value;
     saving.value = true;
-    dialogError.value = '';
+    promptError.value = '';
     try {
-      await api<unknown>(editId.value ? `/prompts/${editId.value}` : '/prompts', {
-        method: editId.value ? 'PATCH' : 'POST',
-        feedback: 'inline',
-        headers: editId.value ? { 'If-Match': editETag.value } : {},
-        body: edit.value
-      });
-      editing.value = false;
+      const result = await libraryApi<PromptProfile>(
+        original ? `/prompts/${original.id}` : '/prompts',
+        {
+          method: original ? 'PATCH' : 'POST',
+          feedback: 'inline',
+          headers: original ? { 'If-Match': original.etag } : {},
+          body: { title, body }
+        }
+      );
+      if (original) rows.value = rows.value.map((row) => (row.id === original.id ? result : row));
+      else rows.value.unshift(result);
       toast.show('提示词已保存');
-      await load(true);
+      await closeEditor(result.id);
     } catch (e) {
-      dialogError.value = errorText(e);
+      promptError.value = formErrorSummary(promptForm() ?? null, e);
+      if (promptError.value) {
+        await nextTick();
+        promptForm()?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+      }
     } finally {
       saving.value = false;
     }
@@ -241,15 +297,15 @@
     deleting.value = true;
     deleteError.value = '';
     try {
-      await api<unknown>(`/prompts/${deleteTarget.value.id}`, {
+      await libraryApi<unknown>(`/prompts/${deleteTarget.value.id}`, {
         method: 'DELETE',
         feedback: 'inline',
         headers: { 'If-Match': deleteTarget.value.etag },
         body: {}
       });
+      rows.value = rows.value.filter((row) => row.id !== deleteTarget.value?.id);
       deleteTarget.value = undefined;
       toast.show('提示词已删除');
-      await load(true);
     } catch (e) {
       deleteError.value = errorText(e);
     } finally {
@@ -261,18 +317,18 @@
 <template>
   <section class="prompts-page">
     <div v-if="error" class="notice error" role="alert"
-      >{{ error }}<button @click="load(true)">重试</button></div
+      >{{ error }}<button @click="load">重试</button></div
     >
     <p v-if="loading && !promptsLoaded" role="status">正在加载提示词…</p>
     <template v-else-if="promptsLoaded && form">
-      <form
-        ref="editor"
-        v-form-errors="editing ? undefined : formError"
-        @submit.prevent="saveSettings"
-      >
+      <form ref="editor" v-form-errors="formError" @submit.prevent="saveSettings">
         <SettingsSaveBar
           label="保存Prompt配置"
-          hint="保存后对新批次生效，已有批次沿用创建时的设置；恢复默认后也需保存。"
+          :hint="
+            editing
+              ? '顶部只保存固定提示词和失败关键词。请在卡片内保存提示词。'
+              : '保存后对新批次生效，已有批次沿用创建时的设置；恢复默认后也需保存。'
+          "
           :dirty="dirty"
           :busy="savingSettings"
           :error="saveError"
@@ -398,69 +454,99 @@
           >
         </fieldset>
       </form>
-      <section class="panel prompts-library"
+      <section ref="library" class="panel prompts-library" @focusin="revealFocus"
         ><header class="prompts-library-head"
           ><div><h2>提示词库</h2><p class="help">在模型配置中选择使用，修改后对新批次生效。</p></div
-          ><button class="primary" @click="open()"><Plus :size="17" />新增提示词</button></header
+          ><button class="primary" data-edit-id="new" :disabled="!!editing" @click="open()"
+            ><Plus :size="17" />新增提示词</button
+          ></header
         >
-        <div v-if="rows.length" class="prompt-list"
-          ><article v-for="p in rows" :key="p.id" class="panel prompt-card" :aria-label="p.title"
-            ><header
-              ><div class="prompt-card-heading"
-                ><h2>{{ p.title }}</h2
-                ><span class="subtle">更新于 {{ formatTime(p.updated) }}</span></div
-              ><div class="prompt-card-actions"
-                ><button :aria-label="`编辑提示词 ${p.title}`" @click="open(p)"
-                  ><PenLine :size="15" />编辑</button
-                ><button
-                  :aria-label="`删除提示词 ${p.title}`"
-                  class="danger-button"
-                  @click="
-                    deleteTarget = p;
-                    deleteError = '';
-                  "
-                  ><Trash2 :size="15" />删除</button
-                ></div
-              ></header
-            ><p class="prompt-body" tabindex="0">{{ p.body }}</p></article
-          ></div
-        >
-        <p v-else class="help">暂无提示词，点击“新增提示词”创建。</p></section
-      >
+        <div v-if="cards.length" class="prompt-list">
+          <article
+            v-for="p in cards"
+            :key="p?.id ?? 'new'"
+            class="panel prompt-card"
+            :aria-label="p?.title ?? '新增提示词'"
+          >
+            <form
+              v-if="editing && editing.original?.id === p?.id"
+              v-form-errors.announce="libraryError"
+              class="prompt-form"
+              :aria-label="p ? '编辑提示词' : '新增提示词'"
+              @submit.prevent="save"
+              @keydown="editorKey"
+            >
+              <label
+                >提示词名称<input
+                  v-model="editing.title"
+                  name="title"
+                  aria-label="提示词名称"
+                  required
+                  maxlength="80"
+                  placeholder="例如：旅行视频标题"
+                  :disabled="saving"
+              /></label>
+              <label
+                >提示词内容<textarea
+                  v-model="editing.body"
+                  name="body"
+                  aria-label="提示词内容"
+                  required
+                  rows="7"
+                  maxlength="16000"
+                  placeholder="输入用于生成视频标题的提示词"
+                  :disabled="saving"
+                />
+              </label>
+              <div v-if="promptError" role="alert" tabindex="-1" class="notice error">{{
+                promptError
+              }}</div>
+              <footer>
+                <button type="button" :disabled="saving" @click="closeEditor()">取消</button>
+                <button
+                  class="primary"
+                  :disabled="!canSavePrompt"
+                  aria-keyshortcuts="Control+S Meta+S"
+                >
+                  <Save :size="16" aria-hidden="true" />{{ saving ? '正在保存…' : '保存提示词' }}
+                </button>
+              </footer>
+            </form>
+            <template v-else-if="p">
+              <header>
+                <div class="prompt-card-heading">
+                  <h2>{{ p.title }}</h2>
+                  <span class="subtle">更新于 {{ formatTime(p.updated) }}</span>
+                </div>
+                <div class="prompt-card-actions">
+                  <button
+                    :data-edit-id="p.id"
+                    :disabled="!!editing"
+                    :aria-label="`编辑提示词 ${p.title}`"
+                    @click="open(p)"
+                  >
+                    <PenLine :size="15" />编辑</button
+                  >
+                  <button
+                    :disabled="!!editing"
+                    :aria-label="`删除提示词 ${p.title}`"
+                    class="danger-button"
+                    @click="
+                      deleteTarget = p;
+                      deleteError = '';
+                    "
+                  >
+                    <Trash2 :size="15" />删除</button
+                  >
+                </div>
+              </header>
+              <p class="prompt-body" tabindex="0">{{ p.body }}</p>
+            </template>
+          </article>
+        </div>
+        <p v-else class="help">暂无提示词，点击“新增提示词”创建。</p>
+      </section>
     </template>
-    <ModalTransition
-      ><ModalDialog
-        v-if="editing"
-        :title="editId ? '编辑提示词' : '新增提示词'"
-        @close="!saving && (editing = false)"
-        ><form v-form-errors="formError" class="prompt-form" @submit.prevent="save"
-          ><label
-            >提示词名称<input
-              v-model="edit.title"
-              name="title"
-              aria-label="提示词名称"
-              required
-              maxlength="80"
-              placeholder="例如：旅行视频标题" /></label
-          ><label
-            >提示词内容<textarea
-              v-model="edit.body"
-              name="body"
-              aria-label="提示词内容"
-              required
-              rows="10"
-              maxlength="16000"
-            /></label
-          ><div v-if="dialogError" role="alert" class="notice error">{{ dialogError }}</div
-          ><div class="modal-actions"
-            ><button type="button" :disabled="saving" @click="editing = false">取消</button
-            ><button class="primary" :disabled="saving">{{
-              saving ? '正在保存…' : '保存提示词'
-            }}</button></div
-          ></form
-        ></ModalDialog
-      ></ModalTransition
-    >
     <ModalTransition
       ><ModalDialog
         v-if="deleteTarget"

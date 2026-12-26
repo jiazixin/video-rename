@@ -29,6 +29,7 @@ type Options = {
   isBusy: () => boolean
   isBlocked?: () => boolean
   save: () => Promise<void>
+  additionalDraft?: FormDraft
 }
 
 /** Keeps a detached snapshot of a JSON form, independent of background reads. */
@@ -60,14 +61,21 @@ export function useFormDraft<T extends object>(form: Ref<T | undefined>, options
 
   const active = inject(activeDraftKey, undefined)
   if (active) {
-    const draft = {
-      dirty,
-      canSave,
-      isBusy: options.isBusy,
+    // Independent editors share the leave prompt, but keep their own save buttons.
+    const extra = options.additionalDraft
+    const draft: FormDraft = {
+      dirty: computed(() => dirty.value || !!extra?.dirty.value),
+      canSave: computed(() => {
+        if (!extra?.dirty.value) return canSave.value
+        return extra.canSave.value && (!dirty.value || canSave.value)
+      }),
+      isBusy: () => options.isBusy() || !!extra?.isBusy(),
       async saveBeforeLeaving() {
-        if (!canSave.value || !options.editor.value?.reportValidity()) return false
-        await options.save()
-        return !dirty.value
+        if (!draft.canSave.value || draft.isBusy()) return false
+        if (dirty.value && !options.editor.value?.reportValidity()) return false
+        if (extra?.dirty.value && !(await extra.saveBeforeLeaving())) return false
+        if (canSave.value) await options.save()
+        return !dirty.value && !extra?.dirty.value
       }
     }
     active.value = draft

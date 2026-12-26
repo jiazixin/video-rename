@@ -163,7 +163,7 @@ test('保存期间关闭标签页会提示，选择留下后保存完成并解�
   expect(await warnsOnLeave(page)).toBe(false)
 })
 
-test('计划、模型和提示词弹窗只在内容改变时提醒离开', async ({ page }) => {
+test('计划、模型和提示词编辑器只在内容改变时提醒离开', async ({ page }) => {
   for (const [path, button, label] of [
     ['/plans', '新建自动计划', '计划名称'],
     ['/settings/models', '新增配置', '配置名称'],
@@ -171,7 +171,11 @@ test('计划、模型和提示词弹窗只在内容改变时提醒离开', async
   ] as const) {
     await page.goto(path)
     await page.getByRole('button', { name: button, exact: true }).click()
-    const field = page.getByRole('dialog').getByLabel(label, { exact: true })
+    const editor =
+      path === '/settings/prompts'
+        ? page.getByRole('form', { name: button })
+        : page.getByRole('dialog')
+    const field = editor.getByLabel(label, { exact: true })
     const initial = await field.inputValue()
     expect(await warnsOnLeave(page), label).toBe(false)
     await field.fill('尚未保存的名称')

@@ -47,14 +47,16 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await removeKeyword(page, '拒绝').click()
 
-    // Prompt library refreshes must preserve both unsaved settings drafts.
+    // Prompt library changes must preserve both unsaved settings drafts.
     await fixed.fill('未保存的固定提示词草稿')
     await page.getByRole('button', { name: '新增提示词', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: '新增提示词', exact: true })
-    await dialog.getByLabel('提示词名称', { exact: true }).fill('失败关键词草稿测试')
-    await dialog.getByLabel('提示词内容', { exact: true }).fill('测试刷新不会丢失关键词草稿。')
-    await dialog.getByRole('button', { name: '保存提示词', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
+    const editor = page.getByRole('form', { name: '新增提示词', exact: true })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(editor.getByLabel('提示词名称')).toBeFocused()
+    await editor.getByLabel('提示词名称', { exact: true }).fill('失败关键词草稿测试')
+    await editor.getByLabel('提示词内容', { exact: true }).fill('测试刷新不会丢失关键词草稿。')
+    await editor.getByRole('button', { name: '保存提示词', exact: true }).click()
+    await expect(editor).toHaveCount(0)
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await expect(removeKeyword(page, '拒绝')).toHaveCount(0)
     await expect(fixed).toHaveValue('未保存的固定提示词草稿')
