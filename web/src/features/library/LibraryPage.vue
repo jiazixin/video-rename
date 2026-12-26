@@ -10,6 +10,7 @@
   import './library.css';
   import { errorText } from '../../app/errors';
   import PageNavigation from '../../components/PageNavigation.vue';
+  import PageSelectionButtons from '../../components/PageSelectionButtons.vue';
   import { useToast } from '../../app/use-toast';
   import { ref, onActivated, onDeactivated, onUnmounted, computed, nextTick, watch } from 'vue';
   import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -937,6 +938,12 @@
   const batchExpanded = ref(false);
   const batchToggle = ref<HTMLButtonElement>();
   const batchMenu = ref<HTMLElement>();
+  const pageSelection = computed(() => ({
+    canSelect: !busy.value && !!currentPage.value?.items.length,
+    canClear: chosen.value.size > 0,
+    onSelect: selectPage,
+    onClear: clearSelection
+  }));
   async function toggleBatchMenu() {
     batchExpanded.value = !batchExpanded.value;
     if (batchExpanded.value) {
@@ -980,9 +987,11 @@
       next?.querySelector('button') ?? document.querySelector<HTMLInputElement>('#selection-query');
     focus?.focus({ preventScroll: true });
   }
-  const compact = ref(window.innerWidth <= 1240);
+  const viewportWidth = ref(window.innerWidth);
+  const compact = computed(() => viewportWidth.value <= 1240);
+  const isSelectionInMenu = computed(() => viewportWidth.value <= 600);
   function updateCompact() {
-    compact.value = window.innerWidth <= 1240;
+    viewportWidth.value = window.innerWidth;
   }
   window.addEventListener('resize', updateCompact);
   onUnmounted(() => {
@@ -1284,6 +1293,7 @@
               >本页可见 {{ visibleSelected }} 项</small
             ></div
           >
+          <PageSelectionButtons v-if="!isSelectionInMenu" v-bind="pageSelection" />
           <button
             v-if="chosen.size"
             class="review-selection"
@@ -1304,20 +1314,20 @@
             :class="{ 'mobile-open': batchExpanded }"
             @click.capture="closeBatchMenu"
           >
-            <div class="selection-page"
-              ><button :disabled="busy || !currentPage?.items.length" @click="selectPage()"
-                >全选本页</button
-              ><button :disabled="busy || !currentPage?.items.length" @click="selectPage(true)"
-                >反选本页</button
-              ><button :disabled="!chosen.size" @click="clearSelection()">清空全部选择</button></div
-            ><div class="selection-jobs"
+            <PageSelectionButtons
+              v-if="isSelectionInMenu"
+              class="selection-page"
+              v-bind="pageSelection" />
+            <div class="selection-jobs"
               ><button
                 class="library-action action-extract"
+                aria-label="抽帧所选项"
                 :disabled="!currentPage || !extractEntries.length"
+                :title="`抽帧所选项，符合 ${extractEntries.length} 项`"
                 :aria-description="`符合 ${extractEntries.length} 项`"
                 @click="startBatch('extract')"
-                ><Images :size="15" />抽帧所选项<span
-                  v-if="chosen.size"
+                ><Images :size="15" />抽帧<span
+                  v-if="compact && chosen.size"
                   class="target-count"
                   aria-hidden="true"
                   >{{ extractEntries.length }}</span
@@ -1325,44 +1335,46 @@
               ><button
                 class="library-action action-name"
                 :disabled="!currentPage || !ready || !autoEntries.length"
+                :title="`符合 ${autoEntries.length} 项`"
                 :aria-description="`符合 ${autoEntries.length} 项`"
                 @click="startBatch('auto')"
                 ><Sparkles :size="15" />自动命名所选项<span
-                  v-if="chosen.size"
+                  v-if="compact && chosen.size"
                   class="target-count"
                   aria-hidden="true"
                   >{{ autoEntries.length }}</span
                 ></button
               ><span class="batch-divider" aria-hidden="true" /><button
                 class="library-action action-mark"
-                title="标记选中媒体：视频跳过自动命名，图片和音频跳过编号；目录包含子目录"
+                :title="`符合 ${markEntries.length} 项。标记选中媒体：视频跳过自动命名，图片和音频跳过编号；目录包含子目录`"
                 :disabled="!currentPage || !markEntries.length"
                 :aria-description="`符合 ${markEntries.length} 项`"
                 @click="openMark(markEntries, true)"
                 ><CircleCheck :size="15" />标记已处理<span
-                  v-if="chosen.size"
+                  v-if="compact && chosen.size"
                   class="target-count"
                   aria-hidden="true"
                   >{{ markEntries.length }}</span
                 ></button
               ><button
                 class="library-action action-unmark"
-                title="清除选中媒体的标记，允许再次自动命名或编号；文件名不变"
+                :title="`符合 ${markEntries.length} 项。清除选中媒体的标记，允许再次自动命名或编号；文件名不变`"
                 :disabled="!currentPage || !markEntries.length"
                 :aria-description="`符合 ${markEntries.length} 项`"
                 @click="openMark(markEntries, false)"
                 ><CircleMinus :size="15" />取消标记<span
-                  v-if="chosen.size"
+                  v-if="compact && chosen.size"
                   class="target-count"
                   aria-hidden="true"
                   >{{ markEntries.length }}</span
                 ></button
               ><button
                 :disabled="!currentPage || !restoreEntries.length"
+                :title="`符合 ${restoreEntries.length} 项`"
                 :aria-description="`符合 ${restoreEntries.length} 项`"
                 @click="startBatch('restore')"
                 ><Undo2 :size="15" />还原<span
-                  v-if="chosen.size"
+                  v-if="compact && chosen.size"
                   class="target-count"
                   aria-hidden="true"
                   >{{ restoreEntries.length }}</span
@@ -1371,10 +1383,11 @@
                 ><span class="batch-divider" aria-hidden="true" /><button
                   class="delete-confirm"
                   :disabled="saving || !currentPage || !chosen.size"
+                  :title="`符合 ${chosen.size} 项`"
                   :aria-description="`符合 ${chosen.size} 项`"
                   @click="confirmBatchDelete"
                   ><Trash2 :size="15" />删除<span
-                    v-if="chosen.size"
+                    v-if="compact && chosen.size"
                     class="target-count"
                     aria-hidden="true"
                     >{{ chosen.size }}</span
@@ -2352,7 +2365,6 @@
     font-size: var(--font-size-11);
   }
   .numbering-actions,
-  .selection-page,
   .selection-jobs {
     display: flex;
     align-items: center;
@@ -2384,23 +2396,10 @@
   .selection-actions {
     display: contents;
   }
-  .selection-page {
-    margin-left: auto;
-  }
-  .selection-jobs {
-    flex-basis: 100%;
-  }
-  .batch-delete-group {
-    margin-left: auto;
-  }
-  .batch-toolbar .selection-page button {
-    background: transparent;
-    color: var(--tone-green-ink);
-    border-color: transparent;
-    padding-inline: var(--space-6);
-  }
-  .batch-toolbar .selection-page button:hover:enabled {
-    background: var(--palette-ffffff);
+  @media (width > 1240px) {
+    .batch-toolbar :deep(button) {
+      padding-inline: clamp(var(--space-6), calc(5vw - var(--space-60)), var(--space-12));
+    }
   }
   .entry-more {
     padding: 0;
@@ -2432,16 +2431,10 @@
       display: inline-flex;
       min-height: var(--control-touch-area);
     }
-    .batch-toolbar .selection-total {
-      margin-right: auto;
-    }
     .batch-toolbar .selection-page {
-      margin-left: 0;
+      margin-right: 0;
       padding-bottom: var(--space-6);
       border-bottom: 1px solid var(--line);
-    }
-    .batch-toolbar .batch-delete-group {
-      margin-left: 0;
     }
     .batch-toolbar .selection-actions.mobile-open {
       display: grid;
@@ -2458,6 +2451,7 @@
       max-height: 45dvh;
       overflow: auto;
     }
+    .batch-toolbar :deep(.page-selection button),
     .batch-toolbar .selection-actions button,
     .batch-toolbar .review-selection,
     .batch-toolbar .mobile-control {
@@ -2570,6 +2564,9 @@
     }
     .library-panel-controls .batch-toolbar {
       margin-bottom: var(--space-6);
+    }
+    .batch-toolbar .selection-total {
+      margin-right: auto;
     }
     .library-panel-controls .pagination.single-page :deep(.page-navigation) {
       display: none;

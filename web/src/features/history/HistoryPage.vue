@@ -15,6 +15,7 @@
   import { formatCompact } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
   import PageNavigation from '../../components/PageNavigation.vue';
+  import PageSelectionButtons from '../../components/PageSelectionButtons.vue';
   import { useToast } from '../../app/use-toast';
   import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
   import {
@@ -572,10 +573,12 @@
       >
       <div v-if="multi" class="batch-toolbar" role="group" aria-label="批量操作"
         ><strong>已选 {{ chosen.size }} 项</strong
-        ><button :disabled="busy" @click="selectPage()">全选本页</button
-        ><button :disabled="busy" @click="selectPage(true)">反选本页</button
-        ><button :disabled="!chosen.size" @click="clearSelection">清空全部选择</button
-        ><button :disabled="busy || retrying || !retryable.length" @click="openRetry()"
+        ><PageSelectionButtons
+          :can-select="!busy"
+          :can-clear="chosen.size > 0"
+          @select="selectPage"
+          @clear="clearSelection"
+        /><button :disabled="busy || retrying || !retryable.length" @click="openRetry()"
           ><Sparkles v-if="category === 'success'" :size="15" /><RotateCcw v-else :size="15" />{{
             retrying ? '正在提交…' : `批量${repeatAction}（${retryable.length}）`
           }}</button

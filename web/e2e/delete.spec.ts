@@ -53,10 +53,10 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
     expect(Math.abs(center - (header.x + header.width / 2))).toBeLessThanOrEqual(1)
   }
   expect(await toolbar.getByRole('button').allTextContents()).toEqual([
-    '全选本页',
-    '反选本页',
-    '清空全部选择',
-    '抽帧所选项',
+    '全选',
+    '反选',
+    '清空',
+    '抽帧',
     '自动命名所选项',
     '标记已处理',
     '取消标记',

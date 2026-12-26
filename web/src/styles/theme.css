@@ -262,7 +262,6 @@ select {
 }
 .batch-toolbar strong {
   font-size: var(--font-size-12);
-  margin-right: auto;
 }
 .batch-toolbar button {
   display: inline-flex;

@@ -73,6 +73,48 @@ async function rowFill(row: Locator) {
   return { fill: defined(sample.colors[0]), leftEdge: sample.leftEdge }
 }
 
+test('多选栏保持单行，全选、反选、清空紧跟已选数量', async ({ page }) => {
+  await openDirectory(page)
+  await page.getByRole('button', { name: '多选', exact: true }).click()
+  const toolbar = page.getByRole('group', { name: '批量操作' })
+  const all = toolbar.getByRole('button', { name: '全选本页' })
+  const invert = toolbar.getByRole('button', { name: '反选本页' })
+  const clear = toolbar.getByRole('button', { name: '清空全部选择' })
+  const review = toolbar.getByRole('button', { name: '查看已选' })
+  const checkbox = bodyRows(page).first().getByRole('checkbox')
+  await expect(clear).toBeDisabled()
+  await all.click()
+  await expect(checkbox).toBeChecked()
+  await expect(review).toBeVisible()
+  for (const width of [1440, 1280, 1241, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await settleAnimations(page)
+    const count = defined(await toolbar.getByText('已选 100 项').boundingBox())
+    const bar = defined(await toolbar.boundingBox())
+    expect(count.x - bar.x).toBeLessThanOrEqual(24)
+    let right = count.x + count.width
+    for (const button of [all, invert, clear]) {
+      const box = defined(await button.boundingBox())
+      expect(box.x - right).toBeGreaterThanOrEqual(0)
+      expect(box.x - right).toBeLessThanOrEqual(12)
+      right = box.x + box.width
+    }
+    for (const button of await toolbar.getByRole('button').all()) {
+      const box = defined(await button.boundingBox())
+      expect(box.y + box.height / 2).toBeCloseTo(bar.y + bar.height / 2, 0)
+      expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width)
+    }
+  }
+  await all.press('Tab')
+  await expect(invert).toBeFocused()
+  await invert.press('Tab')
+  await expect(clear).toBeFocused()
+  await clear.press('Tab')
+  await expect(review).toBeFocused()
+  await invert.press('Enter')
+  await expect(checkbox).not.toBeChecked()
+})
+
 test('多选框与行居中，目录悬停留白不改变名称起点', async ({ page }) => {
   await openLibrary(page)
   await page.getByRole('button', { name: '多选', exact: true }).click()

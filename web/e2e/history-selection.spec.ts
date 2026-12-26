@@ -339,6 +339,12 @@ test('成功失败记录按需开启多选，支持全选反选清空与 Shift �
   await expect(page.getByRole('group', { name: '批量操作' })).toHaveCount(0)
   await page.getByRole('button', { name: '多选', exact: true }).click()
   const header = page.getByRole('checkbox', { name: '选择本页记录', exact: true })
+  const count = defined(await page.getByText('已选 0 项', { exact: true }).boundingBox())
+  const all = defined(await page.getByRole('button', { name: '全选本页' }).boundingBox())
+  const invert = defined(await page.getByRole('button', { name: '反选本页' }).boundingBox())
+  expect(all.x).toBeGreaterThan(count.x + count.width)
+  expect(all.x - count.x - count.width).toBeLessThanOrEqual(12)
+  expect(invert.x - all.x - all.width).toBeLessThanOrEqual(12)
   await page.getByRole('checkbox', { name: '选择记录 10', exact: true }).click()
   await page
     .getByRole('checkbox', { name: '选择记录 8', exact: true })
