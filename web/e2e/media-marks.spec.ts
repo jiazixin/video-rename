@@ -18,7 +18,7 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
   await page.getByRole('button', { name: '确认标记', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(row('自己的图片.png')).toContainText('已标记 · 跳过编号')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   for (const name of ['1.JPG', '2.MP3', '自己的音频.flac', '子目录'])
     await page.getByLabel(`选择 ${name}`, { exact: true }).check()
   await page
@@ -49,9 +49,9 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
   await page.reload()
   for (const name of ['1.JPG', '2.MP3', '自己的图片.png', '自己的音频.flac'])
     await expect(row(name)).toContainText('已标记 · 跳过编号')
+  const types = page.getByRole('group', { name: '类型筛选', exact: true })
   for (const type of ['图片', '音频']) {
-    await page.getByRole('combobox', { name: '类型筛选', exact: true }).click()
-    await page.getByRole('option', { name: type, exact: true }).click()
+    await types.getByRole('button', { name: type, exact: true }).click()
     await page.getByRole('button', { name: '一键编号', exact: true }).click()
     dialog = page.getByRole('dialog')
     const unit = type === '图片' ? '张' : '个'
@@ -59,8 +59,7 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
     await expect(bodyRows(dialog)).toHaveCount(1)
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
   }
-  await page.getByRole('combobox', { name: '类型筛选', exact: true }).click()
-  await page.getByRole('option', { name: '全部类型', exact: true }).click()
+  await types.getByRole('button', { name: '全部', exact: true }).click()
   // Files already numbered can receive explicit protection too.
   await row('2.jpg').getByRole('button', { name: '标记已处理 2.jpg', exact: true }).click()
   await page.getByRole('button', { name: '确认标记', exact: true }).click()

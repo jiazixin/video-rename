@@ -352,20 +352,6 @@
 .directory-summary > button {
   margin-left: auto;
 }
-.batch-toolbar button.delete-confirm {
-  color: var(--tone-red-ink);
-  background: var(--tone-red-bg);
-  border-color: var(--tone-red-line);
-  gap: var(--space-6);
-  line-height: var(--line-height-20);
-}
-.batch-toolbar button.delete-confirm:hover:not(:disabled) {
-  color: var(--tone-red-ink);
-  background: var(--tone-red-bg);
-  border-color: var(--tone-red-line);
-  filter: saturate(1.35) brightness(0.97);
-}
-
 .target-names {
   max-height: 180px;
   overflow: auto;

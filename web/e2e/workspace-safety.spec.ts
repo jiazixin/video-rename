@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('test-password-123')
   await button(page, '登录').click()
-  await expect(button(page, '多选')).toBeVisible()
+  await expect(button(page, '多选模式')).toBeVisible()
 })
 
 test('筛选保留已选数量，自动命名确认展示隐藏的选择和目标主机', async ({ page }) => {
@@ -42,7 +42,7 @@ test('筛选保留已选数量，自动命名确认展示隐藏的选择和目�
   )
   await page.reload()
   await button(page, '分页测试').click()
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
   await page.getByLabel('搜索当前目录').fill('片段_0229')
   await expect(page.getByLabel('选择 片段_0000.mp4', { exact: true })).toHaveCount(0)
@@ -138,10 +138,11 @@ test('手机日期、文件操作、展开导航均可直接使用', async ({ pa
   await expect(page.getByLabel('编辑 片段_0000.mp4')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(button(page, '双击或按 Enter 重命名 片段_0000.mp4')).toBeFocused()
-  await button(page, '筛选').click()
-  await page.getByRole('combobox', { name: '类型筛选' }).click()
-  await page.getByRole('option', { name: '图片' }).click()
-  await button(page, '多选').click()
+  await page
+    .getByRole('group', { name: '类型筛选' })
+    .getByRole('button', { name: '图片', exact: true })
+    .click()
+  await button(page, '多选模式').click()
   const numbering = button(page, '一键编号')
   await expect(numbering).toBeVisible()
   for (const control of [numbering, button(page, '编号记录'), page.getByLabel('搜索当前目录')]) {
@@ -181,7 +182,7 @@ test('模型草稿关闭前可继续编辑或明确放弃', async ({ page }) => 
 })
 
 test('混合选择时核对递归目录和未参与抽帧的图片', async ({ page }) => {
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   await page.getByLabel('选择 分页测试', { exact: true }).check()
   await page.getByLabel('选择 photo.png', { exact: true }).check()
   await page.getByRole('group', { name: '批量操作' }).getByRole('button', { name: '抽帧' }).click()
@@ -195,8 +196,9 @@ test('混合选择时核对递归目录和未参与抽帧的图片', async ({ pa
 
 test('批量抽帧的目标长名单可用键盘滚动，关闭后焦点回到抽帧按钮', async ({ page }) => {
   await button(page, '分页测试').click()
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   await expect(page.getByLabel('选择 片段_0099.mp4', { exact: true })).toBeVisible()
+  await button(page, '选择').click()
   await button(page, '全选本页').click()
   const extract = button(page, '抽帧所选项')
   await extract.press('Enter')
@@ -251,7 +253,7 @@ test('浏览器后退时模型草稿可保留，明确放弃才离开', async ({
   await button(page, '放弃修改').click()
   await expect(page.getByRole('heading', { name: '批次调度' })).toBeVisible()
   await page.goBack()
-  await expect(button(page, '多选')).toBeVisible()
+  await expect(button(page, '多选模式')).toBeVisible()
 })
 
 test('兜底服务未知时计划需主动确认，重新核对后只显示主机', async ({ page }) => {
@@ -326,7 +328,7 @@ test('抽帧筛选无结果时可一次重置条件并保留当前分类', async
 test('多选默认隔离全目录动作，所选目标分别计数，恢复目录动作需明确展开', async ({ page }) => {
   const whole = page.getByRole('group', { name: '当前目录操作' })
   await expect(whole).toBeVisible()
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   await expect(whole).toHaveCount(0)
   await page.getByLabel('选择 photo.png', { exact: true }).check()
   await page.getByLabel('选择 VID_20260920_001.mp4', { exact: true }).check()
@@ -345,12 +347,12 @@ test('多选默认隔离全目录动作，所选目标分别计数，恢复目�
   await expect(actions).toContainText('已选 2 项')
 })
 
-test('320 像素短屏展开筛选后，滚动仅固定批量摘要和表头，短文件保留后缀', async ({ page }) => {
+test('320 像素短屏滚动仅固定批量浮条和表头，短文件保留后缀', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await button(page, '分页测试').click()
   await button(page, '更多操作 片段_0000.mp4').waitFor()
-  await button(page, '多选').click()
-  await button(page, '筛选').click()
+  await button(page, '多选模式').click()
+  await expect(page.getByRole('group', { name: '类型筛选' })).toBeVisible()
   await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
   const tail = button(page, '双击或按 Enter 重命名 片段_0000.mp4').locator('bdi')
   await expect(tail).toContainText('.mp4')
@@ -373,7 +375,7 @@ test('320 像素短屏展开筛选后，滚动仅固定批量摘要和表头，�
   const head = defined(await page.locator('.library-table-header').boundingBox())
   expect(head.y + head.height).toBeLessThan(170)
   await expect(button(page, '全选本页')).toHaveCount(0)
-  await button(page, '批量操作').click()
+  await button(page, '已选 1 项').click()
   await expect(button(page, '全选本页')).toBeInViewport({ ratio: 1 })
   await button(page, '全选本页').click()
   await expect(button(page, '全选本页')).toHaveCount(0)
@@ -392,7 +394,7 @@ test('目录在 801 像素有名称旁菜单，1280 像素下可直接看到最�
   await page.setViewportSize({ width: 1280, height: 900 })
   const scroller = page.locator('.library-file-rows .table-scroll')
   for (const multi of [false, true]) {
-    if (multi) await button(page, '多选').click()
+    if (multi) await button(page, '多选模式').click()
     await expect(more).toBeInViewport({ ratio: 1 })
     await expect.poll(() => scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   }
@@ -400,7 +402,7 @@ test('目录在 801 像素有名称旁菜单，1280 像素下可直接看到最�
 
 test('搜索失败时不能操作旧页，重试后可清空本页和隐藏的选择', async ({ page }) => {
   await button(page, '分页测试').click()
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   await page.getByLabel('选择 片段_0000.mp4', { exact: true }).check()
   const fail = '**/api/directories/*/entries?*q=*0229*'
   await page.route(fail, (route) =>
@@ -408,25 +410,33 @@ test('搜索失败时不能操作旧页，重试后可清空本页和隐藏的�
   )
   await page.getByLabel('搜索当前目录').fill('0229')
   const group = page.getByRole('group', { name: '批量操作' })
-  await expect(button(page, '全选本页')).toBeDisabled()
   await expect(page.getByRole('alert')).toContainText('新条件未加载成功')
   await expect(bodyRows(page)).toHaveCount(0)
   await expect(page.getByText(/共 230 项/)).toHaveCount(0)
+  await group.getByRole('button', { name: /^已选 / }).click()
+  await expect(button(page, '全选本页')).toBeDisabled()
+  const more = group.getByRole('button', { name: '更多', exact: true })
+  await more.click()
   await expect(group.getByRole('button', { name: '删除' })).toBeDisabled()
   await expect(group.getByRole('button', { name: '抽帧所选项' })).toBeDisabled()
   await expect(group).toContainText('已选 1 项')
   await page.unroute(fail)
   await button(page, '重试').click()
   await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeVisible()
+  await button(page, '选择').click()
   await button(page, '全选本页').click()
   await expect(group).toContainText('已选 2 项')
   await expect(group).toContainText('本页可见 1 项')
   await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).toBeChecked()
+  await more.click()
   await expect(group.getByRole('button', { name: '删除' })).toBeEnabled()
+  await group.getByRole('button', { name: /^已选 / }).click()
   await button(page, '清空全部选择').click()
-  await expect(group).toContainText('已选 0 项')
+  await expect(group).toHaveCount(0)
   await expect(page.getByLabel('选择 片段_0229.mp4', { exact: true })).not.toBeChecked()
-  await expect(group.getByRole('button', { name: '删除' })).toBeDisabled()
+  await expect(group.getByRole('button', { name: '删除' })).toHaveCount(0)
+  await button(page, '选择').click()
+  await expect(button(page, '清空全部选择')).toBeDisabled()
 })
 test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不重复停靠行操作', async ({
   page,
@@ -751,7 +761,7 @@ test('中文组词期间 Enter 和 Escape 不触发改名，确认输入后只�
 })
 test('窄屏选择触控区和批量弹窗返回焦点', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   const row = page.getByLabel('选择 VID_20260920_001.mp4', { exact: true })
   const hit = row.locator('..')
   const box = defined(await hit.boundingBox())
@@ -762,7 +772,7 @@ test('窄屏选择触控区和批量弹窗返回焦点', async ({ page, browserN
   await launcher.press('Enter')
   await expect(button(page, '查看已选')).toHaveCount(0)
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
-  for (let i = 0; i < 4; i++) await page.keyboard.press(tab)
+  await page.keyboard.press(tab)
   await expect(button(page, '抽帧所选项')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -843,7 +853,7 @@ test('未配置模型时在目录和记录间往返不会累积偏移，勾选�
   await page.reload()
   await expect(page.getByText(/自动命名尚未配置/)).toBeVisible()
   await button(page, '分页测试').click()
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   const item = page.getByLabel('选择 片段_0014.mp4', { exact: true })
   await item.check()
   for (const width of [1440, 390]) {
@@ -1076,7 +1086,7 @@ test('320 像素短屏先展示文件行，展开概况可查扫描和进度，�
   expect(rowBox.y).toBeGreaterThan(0)
   expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(568)
   expect(await page.evaluate(() => scrollY)).toBe(0)
-  await button(page, '多选').click()
+  await button(page, '多选模式').click()
   const select = first.getByRole('checkbox')
   await select.check()
   await expand.click()

@@ -89,17 +89,7 @@ button.library-action:disabled {
 .directory-refresh-summary > button {
   flex-shrink: 0;
 }
-.batch-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--line);
-  margin: 0 var(--space-4);
-  flex-shrink: 0;
-}
 @media (max-width: 600px) {
-  .batch-divider {
-    display: none;
-  }
   .directory-mark-actions {
     width: 100%;
   }

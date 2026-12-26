@@ -142,8 +142,12 @@ for (const batch of [false, true])
     await mockLibrary(page)
     await login(page)
     if (batch) {
-      await page.getByRole('button', { name: '多选', exact: true }).click()
+      await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
       await page.getByLabel('选择 delete.txt', { exact: true }).check()
+      await page
+        .getByRole('group', { name: '批量操作' })
+        .getByRole('button', { name: '更多', exact: true })
+        .click()
       await page
         .getByRole('group', { name: '批量操作' })
         .getByRole('button', { name: '删除', exact: true })
@@ -165,8 +169,10 @@ test('单类编号记录在离开文件目录时关闭', async ({ page }) => {
     route.fulfill({ json: { items: [] } })
   )
   await login(page)
-  await page.getByRole('combobox', { name: '类型筛选', exact: true }).click()
-  await page.getByRole('option', { name: '图片', exact: true }).click()
+  await page
+    .getByRole('group', { name: '类型筛选' })
+    .getByRole('button', { name: '图片', exact: true })
+    .click()
   await page.getByRole('button', { name: '编号记录', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '图片编号记录' })).toBeVisible()
   await leaveLibrary(page)
@@ -388,8 +394,12 @@ test('离开文件目录后批量删除的迟到失败不会重新弹框', async
     })
   })
   try {
-    await page.getByRole('button', { name: '多选', exact: true }).click()
+    await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
     await page.getByLabel('选择 delete.txt', { exact: true }).check()
+    await page
+      .getByRole('group', { name: '批量操作' })
+      .getByRole('button', { name: '更多', exact: true })
+      .click()
     await page
       .getByRole('group', { name: '批量操作' })
       .getByRole('button', { name: '删除', exact: true })
@@ -424,11 +434,9 @@ test('离开文件目录后超过100个目标的标记仍完整提交', async ({
   await page.getByRole('combobox', { name: '每页条目数', exact: true }).click()
   await page.getByRole('option', { name: '200 项 / 页', exact: true }).click()
   await expect(bodyRows(page)).toHaveCount(101)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
-  await page
-    .getByRole('group', { name: '批量操作' })
-    .getByRole('button', { name: '全选本页', exact: true })
-    .click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
+  await page.getByRole('button', { name: '选择', exact: true }).click()
+  await page.getByRole('button', { name: '全选本页', exact: true }).click()
   let release!: () => void
   const delayed = new Promise<void>((resolve) => {
       release = resolve

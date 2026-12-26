@@ -39,7 +39,7 @@
         class="selection-cell"
         :scope="sizing ? 'col' : undefined"
         :role="sizing ? undefined : 'presentation'"
-        >选择</th
+        ><slot name="selection">选择</slot></th
       >
       <th
         v-for="column in columns"

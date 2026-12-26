@@ -130,7 +130,15 @@ const rows = (page: Page) => bodyRows(page)
 const names = (page: Page) =>
   rows(page).getByRole('rowheader').getByRole('button').filter({ hasText: /\S/ })
 
+function typeButton(page: Page, name: string) {
+  return page.getByRole('group', { name: '类型筛选' }).getByRole('button', { name, exact: true })
+}
+
 async function select(page: Page, label: string, option: string) {
+  if (label === '类型筛选') {
+    await typeButton(page, option).click()
+    return
+  }
   await page.getByRole('combobox', { name: label, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
@@ -150,7 +158,10 @@ test('处理状态与搜索、类型共同筛选，翻页只显示匹配文件�
   await setup.open()
   await select(page, '类型筛选', '视频')
   await select(page, '处理状态筛选', '已标记')
-  await expect(page.getByText('共 125 项 · 100 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 125 项 · 100 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(typeButton(page, '视频')).toContainText('125')
+  await expect(typeButton(page, '图片')).toContainText('1')
+  await expect(typeButton(page, '全部')).toContainText('126')
   await expect(names(page)).toHaveText(clips.slice(0, 100))
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(names(page)).toHaveText(clips.slice(100, 125))
@@ -165,18 +176,29 @@ test('处理状态与搜索、类型共同筛选，翻页只显示匹配文件�
     pageReadout(page.getByRole('navigation', { name: '分页导航', exact: true }))
   ).toHaveText(/^1\//)
   await expect(names(page)).toHaveText(['clip-folder', ...clips.slice(125, 224)])
-  await expect(page.getByText('共 106 项 · 100 项 / 当前页', { exact: true })).toBeVisible()
-  await page.getByLabel('搜索当前目录', { exact: true }).fill('clip22')
+  await expect(page.getByTitle('共 106 项 · 100 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(typeButton(page, '视频')).toContainText('105')
+  await expect(typeButton(page, '目录')).toContainText('1')
+  await page.keyboard.press('/')
+  const search = page.getByLabel('搜索当前目录', { exact: true })
+  await expect(search).toBeFocused()
+  await search.fill('clip22')
   await expect(names(page)).toHaveText(clips.slice(220))
   await expect(rows(page)).toHaveCount(10)
   await expect(rows(page).filter({ hasText: '未处理' })).toHaveCount(10)
   await select(page, '处理状态筛选', '已处理')
   await expect(rows(page)).toHaveCount(0)
-  await page.getByLabel('搜索当前目录', { exact: true }).fill('')
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
   await select(page, '类型筛选', '图片')
   await expect(names(page)).toHaveText(['marked.png'])
   await select(page, '处理状态筛选', '未处理')
   await expect(names(page)).toHaveText(['clip-folder', 'pending.png'])
+  await page.getByRole('button', { name: '清除筛选' }).click()
+  await expect(typeButton(page, '全部')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('combobox', { name: '处理状态筛选' })).toHaveText('全部状态')
+  await expect(page.getByTitle('共 233 项 · 100 项 / 当前页')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -249,7 +271,7 @@ test('处理状态表头按状态分组及自然名称双向排序，进入目�
   await expect(page.getByRole('combobox', { name: '处理状态筛选', exact: true })).toHaveText(
     '全部状态'
   )
-  await expect(page.getByRole('combobox', { name: '类型筛选', exact: true })).toHaveText('全部类型')
+  await expect(typeButton(page, '全部')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('搜索当前目录', { exact: true })).toHaveValue('')
   await page
     .getByRole('navigation', { name: '目录路径', exact: true })
@@ -258,13 +280,13 @@ test('处理状态表头按状态分组及自然名称双向排序，进入目�
   await expect(page.getByRole('combobox', { name: '处理状态筛选', exact: true })).toHaveText(
     '手动命名'
   )
-  await expect(page.getByRole('combobox', { name: '类型筛选', exact: true })).toHaveText('视频')
+  await expect(typeButton(page, '视频')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('搜索当前目录', { exact: true })).toHaveValue('a-')
   await expect(header).toHaveAttribute('aria-sort', 'descending')
   await expect(names(page)).toHaveText(['a-folder10', 'a-folder2', 'a-a10.mp4', 'a-a2.mp4'])
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: /^筛选.*2$/ }).click()
+  await expect(page.getByRole('button', { name: '清除筛选', exact: true })).toBeVisible()
   const filter = page.getByRole('combobox', { name: '处理状态筛选', exact: true })
   await filter.focus()
   await filter.press('Enter')
@@ -346,13 +368,13 @@ test('未处理筛选中的标记和手动改名立即移除行，并保留其�
   })
   await setup.open()
   await select(page, '处理状态筛选', '未处理')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 clip2.mp4', { exact: true }).check()
   await page.getByRole('button', { name: '标记已处理 clip1.mp4', exact: true }).click()
   await page.getByRole('button', { name: '确认标记', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(names(page)).toHaveText(['clip2.mp4', 'clip3.mp4'])
-  await expect(page.getByText('共 2 项 · 2 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 2 项 · 2 项 / 当前页', { exact: true })).toBeVisible()
   await expect(page.getByLabel('选择 clip2.mp4', { exact: true })).toBeChecked()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 1 项'
@@ -365,7 +387,7 @@ test('未处理筛选中的标记和手动改名立即移除行，并保留其�
   await editor.fill('renamed2')
   await editor.press('Enter')
   await expect(names(page)).toHaveText(['clip3.mp4'])
-  await expect(page.getByText('共 1 项 · 1 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 1 项 · 1 项 / 当前页', { exact: true })).toBeVisible()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 1 项'
   )
@@ -406,14 +428,14 @@ test('未处理隐藏全部处理目录，递归标记后即时移除目录并�
   await setup.open()
   await select(page, '处理状态筛选', '未处理')
   await expect(names(page)).toHaveText(['待处理', '待统计', '部分完成'])
-  await expect(page.getByText('共 3 项 · 3 项 / 当前页', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await expect(page.getByTitle('共 3 项 · 3 项 / 当前页', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 待处理', { exact: true }).check()
   await page.getByRole('button', { name: '标记已处理 部分完成', exact: true }).click()
   await page.getByRole('button', { name: '确认标记', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(names(page)).toHaveText(['待处理', '待统计'])
-  await expect(page.getByText('共 2 项 · 2 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 2 项 · 2 项 / 当前页', { exact: true })).toBeVisible()
   await expect(page.getByLabel('选择 待处理', { exact: true })).toBeChecked()
   await select(page, '处理状态筛选', '已处理')
   await expect(names(page)).toHaveText(['已完成', '部分完成'])
@@ -439,7 +461,7 @@ test('保序更新不会保留改名后不匹配搜索或媒体类型的文件',
   await editor.fill('renamed')
   await editor.press('Enter')
   await expect(rows(page)).toHaveCount(0)
-  await expect(page.getByText('共 0 项 · 0 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 0 项 · 0 项 / 当前页', { exact: true })).toBeVisible()
   await page.getByLabel('搜索当前目录', { exact: true }).fill('')
   await select(page, '类型筛选', '视频')
   await expect(names(page)).toHaveText(['renamed.mp4'])
@@ -451,7 +473,7 @@ test('保序更新不会保留改名后不匹配搜索或媒体类型的文件',
   await fullName.fill('renamed.jpg')
   await fullName.press('Enter')
   await expect(rows(page)).toHaveCount(0)
-  await expect(page.getByText('共 0 项 · 0 项 / 当前页', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('共 0 项 · 0 项 / 当前页', { exact: true })).toBeVisible()
   await select(page, '类型筛选', '图片')
   await expect(names(page)).toHaveText(['photo.png', 'renamed.jpg'])
   await expect(page.getByRole('alert')).toHaveCount(0)

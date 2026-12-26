@@ -96,7 +96,9 @@ it('keeps the active sort button and announced direction in sync when columns ch
     'aria-sort',
     'descending'
   )
-  await user.click(screen.getByRole('button', { name: '多选' }))
+  const mode = screen.getByRole('button', { name: '多选模式', pressed: false })
+  await user.click(mode)
+  expect(mode).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getAllByRole('columnheader')).toHaveLength(8)
   expect(screen.getByRole('columnheader', { name: '选择' })).toBeInTheDocument()
   expect(size).toHaveClass('is-active')

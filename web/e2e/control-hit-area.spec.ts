@@ -217,7 +217,7 @@ test('字段与开关只在控件本身响应点击', async ({ page }) => {
   await sweep(page, '抽帧当前目录', found)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 2026 · 旅行记录', { exact: true }).check()
   await page
     .getByRole('group', { name: '批量操作' })

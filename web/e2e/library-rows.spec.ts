@@ -73,37 +73,41 @@ async function rowFill(row: Locator) {
   return { fill: defined(sample.colors[0]), leftEdge: sample.leftEdge }
 }
 
-test('多选栏保持单行，全选、反选、清空紧跟已选数量', async ({ page }) => {
+test('表头可全选，瓷白浮条固定在底部，已选菜单支持键盘反选和清空', async ({ page }) => {
   await openDirectory(page)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   const toolbar = page.getByRole('group', { name: '批量操作' })
-  const all = toolbar.getByRole('button', { name: '全选本页' })
-  const invert = toolbar.getByRole('button', { name: '反选本页' })
-  const clear = toolbar.getByRole('button', { name: '清空全部选择' })
   const checkbox = bodyRows(page).first().getByRole('checkbox')
-  await expect(clear).toBeDisabled()
-  await all.click()
+  await expect(toolbar).toHaveCount(0)
+  await page.getByRole('button', { name: '选择', exact: true }).click()
+  await expect(page.getByRole('button', { name: '清空全部选择' })).toBeDisabled()
+  await page.getByRole('button', { name: '全选本页', exact: true }).click()
   await expect(checkbox).toBeChecked()
   await expect(toolbar.getByRole('button', { name: '查看已选' })).toHaveCount(0)
-  for (const width of [1440, 1280, 1241, 1024]) {
+  await expect(toolbar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  for (const width of [1440, 1280, 1241, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await settleAnimations(page)
     const count = defined(await toolbar.getByText('已选 100 项').boundingBox())
     const bar = defined(await toolbar.boundingBox())
     expect(count.x - bar.x).toBeLessThanOrEqual(24)
-    let right = count.x + count.width
-    for (const button of [all, invert, clear]) {
-      const box = defined(await button.boundingBox())
-      expect(box.x - right).toBeGreaterThanOrEqual(0)
-      expect(box.x - right).toBeLessThanOrEqual(12)
-      right = box.x + box.width
-    }
+    expect(900 - bar.y - bar.height).toBeCloseTo(16, 0)
+    expect(bar.x + bar.width).toBeLessThanOrEqual(width)
     for (const button of await toolbar.getByRole('button').all()) {
       const box = defined(await button.boundingBox())
       expect(box.y + box.height / 2).toBeCloseTo(bar.y + bar.height / 2, 0)
       expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width)
     }
+    if (width === 1440 || width === 390 || width === 320)
+      await page.screenshot({ path: `test-results/library-selected-${width}.png` })
   }
+  const trigger = toolbar.getByRole('button', { name: '已选 100 项' })
+  const all = toolbar.getByRole('button', { name: '全选本页' })
+  const invert = toolbar.getByRole('button', { name: '反选本页' })
+  const clear = toolbar.getByRole('button', { name: '清空全部选择' })
+  await trigger.click()
+  await trigger.press('Tab')
+  await expect(all).toBeFocused()
   await all.press('Tab')
   await expect(invert).toBeFocused()
   await invert.press('Tab')
@@ -111,15 +115,19 @@ test('多选栏保持单行，全选、反选、清空紧跟已选数量', async
   await clear.press('Tab')
   await expect(toolbar.getByRole('button', { name: '批量操作' })).toBeFocused()
   await page.setViewportSize({ width: 1440, height: 900 })
+  await trigger.click()
   await clear.press('Tab')
   await expect(toolbar.getByRole('button', { name: '抽帧所选项' })).toBeFocused()
+  await trigger.click()
   await invert.press('Enter')
   await expect(checkbox).not.toBeChecked()
+  await expect(toolbar).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '选择', exact: true })).toBeFocused()
 })
 
 test('多选框与行居中，目录悬停留白不改变名称起点', async ({ page }) => {
   await openLibrary(page)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   const folder = page.getByRole('button', { name: '返回定位测试', exact: true })
   const row = bodyRows(page).filter({ has: folder })
   const checkbox = row.getByRole('checkbox')
@@ -158,7 +166,7 @@ async function expectNameSurface(button: Locator) {
 
 test('文件名和目录名在普通行、选中行及键盘焦点下均显示白底浮层', async ({ page }) => {
   await openLibrary(page)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   for (const name of ['双击或按 Enter 重命名 VID_20260920_001.mp4', '返回定位测试']) {
     const button = page.getByRole('button', { name, exact: true })
     const row = bodyRows(page).filter({ has: button })
@@ -200,17 +208,19 @@ test('行卡在静止、悬停、多选和返回定位时各列无接缝且四�
   await row.hover()
   const hover = (await rowFill(row)).fill
   expect(hover).not.toBe('255,255,255')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await row.getByRole('checkbox').check()
-  const selected = (await rowFill(row)).fill
-  expect(selected).not.toBe(hover)
+  await page.mouse.move(0, 0)
+  const selected = await rowFill(row)
+  expect(selected.fill).toBe('255,255,255')
+  expect(selected.leftEdge).toEqual([25, 137, 109])
   await target.click()
   await expect(page.getByText('这里还没有内容', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '返回定位测试', exact: true }).click()
   await expect(row).toHaveClass(/return-anchor/)
   const anchor = await rowFill(row)
   expect(anchor.leftEdge).toEqual([57, 131, 102])
-  expect(new Set(['255,255,255', hover, selected, anchor.fill]).size).toBe(4)
+  expect(new Set([selected.fill, hover, anchor.fill]).size).toBe(3)
 })
 
 // The hidden thead drives the visible one even when the directory has no rows.
@@ -302,7 +312,8 @@ for (const width of [1920, 1440, 1280, 1150, 960, 800, 600, 390]) {
     )
     await expect(band).toHaveCSS('border-bottom-color', 'rgb(220, 229, 224)')
     for (const multi of [false, true]) {
-      if (multi) await page.getByRole('button', { name: '多选', exact: true }).click()
+      if (multi)
+        await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
       await page.evaluate(() => {
         window.scrollTo(0, 0)
       })
@@ -441,7 +452,8 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
   await expectSortPill(page)
   const scroller = page.locator('.library-file-rows .table-scroll')
   for (const multi of [false, true]) {
-    if (multi) await page.getByRole('button', { name: '多选', exact: true }).click()
+    if (multi)
+      await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
     await expectAligned(page, multi ? 8 : 7)
     expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     const directory = bodyRows(page).filter({
@@ -453,7 +465,7 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
     expect(box.x + box.width).toBeLessThan(tray.x + tray.width)
     if (multi) await page.screenshot({ path: 'test-results/library-desktop-actions.png' })
   }
-  await page.getByRole('button', { name: '退出多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: true }).click()
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
     const prefix = file.locator('.split-name > span:first-child')
@@ -506,7 +518,7 @@ test.describe('手机目录滚动', () => {
     test(`横屏多选仍能在吸顶表头下点选记录（${width}px）`, async ({ page }) => {
       await page.setViewportSize({ width, height: width === 600 ? 360 : 390 })
       await openDirectory(page)
-      await page.getByRole('button', { name: '多选', exact: true }).tap()
+      await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).tap()
       const target = page.getByRole('checkbox', { name: '选择 目录_035', exact: true })
       await target.evaluate((el) => {
         el.scrollIntoView({ block: 'center' })
@@ -534,7 +546,7 @@ test.describe('手机目录滚动', () => {
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
       await expect(target).toBeChecked()
       await page.screenshot({ path: `test-results/library-landscape-${width}.png` })
-      const exit = page.getByRole('button', { name: '退出多选', exact: true })
+      const exit = page.getByRole('button', { name: '多选模式', exact: true, pressed: true })
       await exit.scrollIntoViewIfNeeded()
       await expect(exit).toBeInViewport()
       await expect(target).toBeChecked()

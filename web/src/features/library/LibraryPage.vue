@@ -9,8 +9,9 @@
   } from '../../app/use-route-state';
   import './library.css';
   import { errorText } from '../../app/errors';
-  import PageNavigation from '../../components/PageNavigation.vue';
-  import PageSelectionButtons from '../../components/PageSelectionButtons.vue';
+  import LibraryToolbar from './LibraryToolbar.vue';
+  import LibraryBatchBar from './LibraryBatchBar.vue';
+  import LibrarySelectionMenu from './LibrarySelectionMenu.vue';
   import { useToast } from '../../app/use-toast';
   import { ref, onActivated, onDeactivated, onUnmounted, computed, nextTick, watch } from 'vue';
   import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -23,22 +24,14 @@
     RefreshCw,
     Info,
     ScanLine,
-    Search,
     ArrowUpRight,
     Ellipsis,
-    Undo2,
-    Sparkles,
     Link,
-    Image as ImageIcon,
-    CircleCheck,
-    CircleMinus,
-    Images,
-    Trash2
+    Image as ImageIcon
   } from '@lucide/vue';
   import './library-actions.css';
   import MediaDialog from './MediaDialog.vue';
   import { useApi } from '../../app/use-api';
-  import { formatTime } from '../../lib/format/date';
   import { formatSize } from '../../lib/format/bytes';
   import {
     isActiveRunStatus,
@@ -59,7 +52,6 @@
   import ModalDialog from '../../components/ModalDialog.vue';
   import ModalTransition from '../../components/ModalTransition.vue';
   import DirectoryBreadcrumbs from './DirectoryBreadcrumbs.vue';
-  import SelectField from '../../components/SelectField.vue';
   import VideoPlayer from './VideoPlayer.vue';
   import AudioPlayer from './AudioPlayer.vue';
   import EntryDialog from './EntryDialog.vue';
@@ -687,7 +679,6 @@
     returnAnchor.value = undefined;
     clearSelection();
     overviewExpanded.value = false;
-    batchExpanded.value = false;
     moreEntry.value = undefined;
     pendingSelection.value.clear();
     const child = page.value?.items.find((e) => e.id === id && e.kind === 'directory');
@@ -899,7 +890,6 @@
     closeDialog();
     batchAction.value = '';
     moreEntry.value = undefined;
-    batchExpanded.value = false;
     marking.value = [];
     closeDeletes();
     closeImage();
@@ -924,34 +914,27 @@
     disposed = true;
   });
   const moreEntry = ref<Entry>();
-  const filtersExpanded = ref(false);
-  const batchExpanded = ref(false);
-  const batchToggle = ref<HTMLButtonElement>();
-  const batchMenu = ref<HTMLElement>();
+  const batchDock = ref<HTMLElement>();
+  watch(
+    () => chosen.value.size,
+    (size) => {
+      if (!size && multi.value && batchDock.value?.contains(document.activeElement)) {
+        headerScroll.value
+          ?.querySelector<HTMLButtonElement>('.selection-cell button')
+          ?.focus({ preventScroll: true });
+      }
+    }
+  );
   const pageSelection = computed(() => ({
     canSelect: !busy.value && !!currentPage.value?.items.length,
     canClear: chosen.value.size > 0,
     onSelect: selectPage,
     onClear: clearSelection
   }));
-  async function toggleBatchMenu() {
-    batchExpanded.value = !batchExpanded.value;
-    if (batchExpanded.value) {
-      await nextTick();
-      batchMenu.value?.scrollIntoView({ block: 'nearest' });
-    }
-  }
-  function leaveBatchMenu(event: FocusEvent) {
-    if (
-      event.relatedTarget instanceof Node &&
-      !(event.currentTarget as HTMLElement).contains(event.relatedTarget)
-    )
-      batchExpanded.value = false;
-  }
-  function closeBatchMenu() {
-    if (!batchExpanded.value) return;
-    batchExpanded.value = false;
-    batchToggle.value?.focus();
+  function changePage(number: number) {
+    clearTimeout(searchTimer);
+    pageNumber.value = number;
+    void load();
   }
   const overviewExpanded = ref(false);
   const directoryExpanded = ref(false);
@@ -963,7 +946,6 @@
   );
   const viewportWidth = ref(window.innerWidth);
   const compact = computed(() => viewportWidth.value <= 1240);
-  const isSelectionInMenu = computed(() => viewportWidth.value <= 600);
   function updateCompact() {
     viewportWidth.value = window.innerWidth;
   }
@@ -974,14 +956,18 @@
   function revealRowControl(event: FocusEvent) {
     const control = event.target;
     if (!(control instanceof HTMLElement)) return;
+    const scrollAtFocus = window.scrollY;
     // Wait for native Tab scrolling and the inline editor's new row height.
     requestAnimationFrame(() => {
       if (control !== document.activeElement || !control.isConnected) return;
+      // A scroll immediately after a pointer click takes priority over revealing that row.
+      if (window.scrollY !== scrollAtFocus && !control.matches(':focus-visible')) return;
       const header = headerScroll.value?.getBoundingClientRect();
       if (!header) return;
       const top = Math.max(0, header.bottom) + 5;
       const rect = control.getBoundingClientRect();
-      const delta = rect.top < top ? rect.top - top : Math.max(0, rect.bottom - innerHeight + 5);
+      const bottom = batchDock.value?.getBoundingClientRect().top ?? innerHeight;
+      const delta = rect.top < top ? rect.top - top : Math.max(0, rect.bottom - bottom + 5);
       if (delta) window.scrollBy({ top: delta, behavior: 'instant' });
     });
   }
@@ -1081,6 +1067,7 @@
       <div
         v-if="active && directoryUpdateAvailable"
         class="directory-update-notice"
+        :class="{ 'above-dock': multi && chosen.size }"
         role="status"
         aria-label="目录有更新"
         aria-live="polite"
@@ -1135,232 +1122,49 @@
     <div
       ref="fixedControls"
       class="library-fixed-controls"
-      :class="{ 'filters-expanded': filtersExpanded }"
       :style="{ '--library-options-height': `${optionsHeight}px` }"
     >
-      <div class="file-panel library-panel-controls">
-        <div ref="optionsPanel">
-          <div class="filterbar" :class="{ 'filters-open': filtersExpanded }"
-            ><button
-              :aria-pressed="multi"
-              @click="
-                multi = !multi;
-                batchExpanded = false;
+      <div ref="optionsPanel" class="file-panel library-panel-controls">
+        <LibraryToolbar
+          v-model:query="q"
+          v-model:kind="kind"
+          v-model:status="processingStatus"
+          v-model:limit="limit"
+          :page="currentPage"
+          :page-number="pageNumber"
+          :busy="busy"
+          :failed="!!error"
+          :updating="!!page && !currentPage && !error"
+          :multi="multi"
+          @search="search"
+          @change="changePage"
+          @toggle-multi="
+            multi = !multi;
+            clearSelection();
+          "
+        >
+          <div v-if="kind === 'image' || kind === 'audio'" class="numbering-actions"
+            ><MediaNumbering
+              :media="kind"
+              :directory="dir"
+              :query="q"
+              :status="processingStatus"
+              :sort="sort"
+              :disabled="
+                busy ||
+                !currentPage ||
+                !!currentPage.refreshing ||
+                !!currentPage.directory.task_status
+              "
+              @notice="toast.show($event)"
+              @changed="
+                preview = undefined;
                 clearSelection();
+                syncEntries();
               "
-              >{{ multi ? '退出多选' : '多选' }}</button
-            ><div class="search-input"
-              ><Search :size="16" /><input
-                v-model="q"
-                placeholder="搜索"
-                aria-label="搜索当前目录"
-                @input="search" /></div
-            ><button
-              class="mobile-control"
-              :aria-expanded="filtersExpanded"
-              @click="filtersExpanded = !filtersExpanded"
-              >{{ filtersExpanded ? '收起' : '筛选'
-              }}<span v-if="kind || processingStatus"
-                >· {{ Number(!!kind) + Number(!!processingStatus) }}</span
-              ></button
-            >
-            <SelectField
-              v-model="kind"
-              label="类型筛选"
-              :options="[
-                { value: '', label: '全部类型' },
-                { value: 'directory', label: '目录' },
-                { value: 'video', label: '视频' },
-                { value: 'image', label: '图片' },
-                { value: 'audio', label: '音频' },
-                { value: 'other', label: '其他文件' }
-              ]"
-              @change="
-                pageNumber = 1;
-                void load();
-              "
-            /><SelectField
-              v-model="processingStatus"
-              label="处理状态筛选"
-              :options="[
-                { value: '', label: '全部状态' },
-                { value: 'unprocessed', label: '未处理' },
-                { value: 'active', label: '处理中' },
-                { value: 'processed', label: '已处理' },
-                { value: 'marked', label: '已标记' },
-                { value: 'manual', label: '手动命名' },
-                { value: 'automatic', label: '自动命名' }
-              ]"
-              @change="
-                pageNumber = 1;
-                void load();
-              "
-            /><div v-if="kind === 'image' || kind === 'audio'" class="numbering-actions"
-              ><MediaNumbering
-                :media="kind"
-                :directory="dir"
-                :query="q"
-                :status="processingStatus"
-                :sort="sort"
-                :disabled="
-                  busy ||
-                  !currentPage ||
-                  !!currentPage.refreshing ||
-                  !!currentPage.directory.task_status
-                "
-                @notice="toast.show($event)"
-                @changed="
-                  preview = undefined;
-                  clearSelection();
-                  syncEntries();
-                " /></div
-            ><div class="filter-spacer" /><span v-if="currentPage" class="subtle"
-              >共 {{ currentPage.total }} 项 · {{ currentPage.items.length }} 项 / 当前页</span
-            ><span v-else-if="page && !error" class="subtle" role="status">正在更新列表…</span></div
-          >
-          <div v-if="page?.error" class="notice error"
-            >目录同步失败：{{ errorText(page.error) }}</div
-          ><div
-            class="pagination"
-            :class="{
-              'single-page': (currentPage?.total ?? 0) <= limit,
-              'filters-open': filtersExpanded
-            }"
-            ><span class="subtle">{{
-              currentPage?.refreshed
-                ? `更新于 ${formatTime(currentPage.refreshed)}`
-                : error
-                  ? '未能加载'
-                  : '等待首次同步'
-            }}</span
-            ><SelectField
-              v-model="limit"
-              label="每页条目数"
-              :options="[
-                { value: 50, label: '50 项 / 页' },
-                { value: 100, label: '100 项 / 页' },
-                { value: 200, label: '200 项 / 页' }
-              ]"
-              @change="
-                pageNumber = 1;
-                void load();
-              " /><PageNavigation
-              v-if="currentPage"
-              :page="pageNumber"
-              :total-pages="Math.max(1, Math.ceil(currentPage.total / limit))"
-              :disabled="busy"
-              @change="
-                pageNumber = $event;
-                void load();
-              " /></div
-        ></div>
-        <div
-          v-if="multi"
-          class="batch-toolbar"
-          role="group"
-          aria-label="批量操作"
-          @keydown.esc.prevent="closeBatchMenu"
-          @focusout="leaveBatchMenu"
-          ><div class="selection-total"
-            ><strong>已选 {{ chosen.size }} 项</strong
-            ><small v-if="visibleSelected !== chosen.size"
-              >本页可见 {{ visibleSelected }} 项</small
-            ></div
-          >
-          <PageSelectionButtons v-if="!isSelectionInMenu" v-bind="pageSelection" />
-          <button
-            ref="batchToggle"
-            class="mobile-control"
-            :aria-expanded="batchExpanded"
-            @click="toggleBatchMenu"
-            >批量操作</button
-          >
-          <div
-            ref="batchMenu"
-            class="selection-actions"
-            :class="{ 'mobile-open': batchExpanded }"
-            @click.capture="closeBatchMenu"
-          >
-            <PageSelectionButtons
-              v-if="isSelectionInMenu"
-              class="selection-page"
-              v-bind="pageSelection" />
-            <div class="selection-jobs"
-              ><button
-                class="library-action action-extract"
-                aria-label="抽帧所选项"
-                :disabled="!currentPage || !extractEntries.length"
-                :title="`抽帧所选项，符合 ${extractEntries.length} 项`"
-                :aria-description="`符合 ${extractEntries.length} 项`"
-                @click="startBatch('extract')"
-                ><Images :size="15" />抽帧<span
-                  v-if="compact && chosen.size"
-                  class="target-count"
-                  aria-hidden="true"
-                  >{{ extractEntries.length }}</span
-                ></button
-              ><button
-                class="library-action action-name"
-                :disabled="!currentPage || !ready || !autoEntries.length"
-                :title="`符合 ${autoEntries.length} 项`"
-                :aria-description="`符合 ${autoEntries.length} 项`"
-                @click="startBatch('auto')"
-                ><Sparkles :size="15" />自动命名所选项<span
-                  v-if="compact && chosen.size"
-                  class="target-count"
-                  aria-hidden="true"
-                  >{{ autoEntries.length }}</span
-                ></button
-              ><span class="batch-divider" aria-hidden="true" /><button
-                class="library-action action-mark"
-                :title="`符合 ${markEntries.length} 项。标记选中媒体：视频跳过自动命名，图片和音频跳过编号；目录包含子目录`"
-                :disabled="!currentPage || !markEntries.length"
-                :aria-description="`符合 ${markEntries.length} 项`"
-                @click="openMark(markEntries, true)"
-                ><CircleCheck :size="15" />标记已处理<span
-                  v-if="compact && chosen.size"
-                  class="target-count"
-                  aria-hidden="true"
-                  >{{ markEntries.length }}</span
-                ></button
-              ><button
-                class="library-action action-unmark"
-                :title="`符合 ${markEntries.length} 项。清除选中媒体的标记，允许再次自动命名或编号；文件名不变`"
-                :disabled="!currentPage || !markEntries.length"
-                :aria-description="`符合 ${markEntries.length} 项`"
-                @click="openMark(markEntries, false)"
-                ><CircleMinus :size="15" />取消标记<span
-                  v-if="compact && chosen.size"
-                  class="target-count"
-                  aria-hidden="true"
-                  >{{ markEntries.length }}</span
-                ></button
-              ><button
-                :disabled="!currentPage || !restoreEntries.length"
-                :title="`符合 ${restoreEntries.length} 项`"
-                :aria-description="`符合 ${restoreEntries.length} 项`"
-                @click="startBatch('restore')"
-                ><Undo2 :size="15" />还原<span
-                  v-if="compact && chosen.size"
-                  class="target-count"
-                  aria-hidden="true"
-                  >{{ restoreEntries.length }}</span
-                ></button
-              ><span class="batch-delete-group"
-                ><span class="batch-divider" aria-hidden="true" /><button
-                  class="delete-confirm"
-                  :disabled="saving || !currentPage || !chosen.size"
-                  :title="`符合 ${chosen.size} 项`"
-                  :aria-description="`符合 ${chosen.size} 项`"
-                  @click="confirmBatchDelete"
-                  ><Trash2 :size="15" />删除<span
-                    v-if="compact && chosen.size"
-                    class="target-count"
-                    aria-hidden="true"
-                    >{{ chosen.size }}</span
-                  ></button
-                ><span class="batch-divider" aria-hidden="true" /></span></div></div
-        ></div>
+          /></div>
+        </LibraryToolbar>
+        <div v-if="page?.error" class="notice error">目录同步失败：{{ errorText(page.error) }}</div>
       </div>
       <div class="library-header-anchor">
         <div class="library-header-backdrop">
@@ -1376,11 +1180,36 @@
                   :key="index"
                   :style="{ width: `${width}px` }"
               /></colgroup>
-              <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
+              <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort">
+                <template #selection>
+                  <LibrarySelectionMenu :page-selection="pageSelection" />
+                </template>
+              </LibraryTableHeader>
             </table>
           </div>
         </div>
       </div>
+    </div>
+    <!-- Keep the floating controls before the rows in keyboard order. -->
+    <div v-if="multi && chosen.size" ref="batchDock" class="batch-dock">
+      <LibraryBatchBar
+        :selected="chosen.size"
+        :visible="visibleSelected"
+        :page-selection="pageSelection"
+        :available="!!currentPage"
+        :compact="viewportWidth <= 670"
+        :ready="ready"
+        :saving="saving"
+        :extract-count="extractEntries.length"
+        :auto-count="autoEntries.length"
+        :mark-count="markEntries.length"
+        :restore-count="restoreEntries.length"
+        @extract="startBatch('extract')"
+        @auto="startBatch('auto')"
+        @mark="openMark(markEntries, $event)"
+        @restore="startBatch('restore')"
+        @delete="confirmBatchDelete"
+      />
     </div>
     <div class="file-panel library-file-rows">
       <div class="table-scroll" @scroll="syncTableScroll"
@@ -1706,6 +1535,27 @@
     }
   }
 
+  .batch-dock {
+    position: fixed;
+    inset-inline: var(--sidebar-width, 0px) 0;
+    bottom: max(var(--space-16), env(safe-area-inset-bottom));
+    /* Keep the upward menus above the pending-update notice and below dialogs. */
+    z-index: 91;
+    display: flex;
+    justify-content: center;
+    padding-inline: var(--space-8);
+    pointer-events: none;
+  }
+  .batch-dock > * {
+    pointer-events: auto;
+  }
+  .batch-dock ~ .page-footnote {
+    padding-bottom: calc(var(--space-96) + env(safe-area-inset-bottom));
+  }
+  .directory-update-notice.above-dock {
+    bottom: calc(var(--space-96) + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 112px - env(safe-area-inset-bottom));
+  }
   .library-scan-status {
     margin-bottom: var(--space-12);
   }
@@ -1799,14 +1649,9 @@
   .library-header-backdrop {
     background: var(--workspace-canvas);
   }
-  /* The batch summary and table header stay together after the filters scroll out. */
+  /* On short screens only the column header stays pinned. */
   @media (max-width: 600px) and (max-height: 700px) {
     .library-fixed-controls {
-      top: calc(-1 * var(--library-options-height));
-    }
-  }
-  @media (max-width: 600px) {
-    .library-fixed-controls.filters-expanded {
       top: calc(-1 * var(--library-options-height));
     }
   }
@@ -1863,6 +1708,9 @@
   .library-file-rows .table-scroll {
     padding-inline: var(--space-8);
   }
+  .file-table :deep(th.selection-cell) {
+    padding-inline: var(--space-4);
+  }
   .file-table :deep(th:not(.selection-cell)) {
     padding-inline: var(--space-8);
   }
@@ -1879,30 +1727,12 @@
     gap: var(--space-8);
     border: 0;
   }
-  .library-panel-controls .pagination {
-    padding: var(--space-2) var(--space-4) var(--space-12);
-    border: 0;
-  }
-  .library-panel-controls .filterbar {
-    padding: var(--space-8) var(--space-4) var(--space-10);
-    gap: var(--space-8);
-    flex-wrap: wrap;
-    background: transparent;
-    border: 0;
-  }
-  .directory-refresh-summary button,
-  .library-panel-controls .filterbar > button,
-  .library-panel-controls .search-input,
-  .library-panel-controls :deep(.select-trigger),
-  .library-panel-controls :deep(.page-navigation button),
-  .library-panel-controls :deep(.page-jump input) {
+  .directory-refresh-summary button {
     border: 0;
     background: var(--palette-ffffff);
     box-shadow: var(--shadow-card);
   }
-  .directory-refresh-summary button:hover:enabled,
-  .library-panel-controls .filterbar > button:hover:enabled,
-  .library-panel-controls :deep(.select-trigger:hover:enabled) {
+  .directory-refresh-summary button:hover:enabled {
     box-shadow: var(--shadow-card-hover);
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -1915,20 +1745,6 @@
       transform: translateY(calc(-1 * var(--space-1)));
     }
   }
-  .library-panel-controls .filterbar > button[aria-pressed='true'],
-  .library-panel-controls :deep(.select-trigger[aria-expanded='true']) {
-    background: var(--tone-green-bg);
-    color: var(--tone-green-ink);
-  }
-  .library-panel-controls .search-input input::placeholder {
-    color: var(--steel);
-  }
-  .library-panel-controls :deep(.page-jump input[aria-invalid='true']) {
-    outline: var(--space-1) solid var(--tone-red-ink);
-  }
-  .library-panel-controls .search-input:focus-within,
-  .library-panel-controls :deep(button:focus-visible),
-  .library-panel-controls :deep(.page-jump input:focus-visible),
   .directory-refresh-summary button:focus-visible,
   .file-table :deep(button:focus-visible) {
     outline: var(--space-2) solid var(--tone-green-ink);
@@ -1936,12 +1752,6 @@
   }
   .library-panel-controls {
     display: flow-root;
-  }
-  .library-panel-controls .batch-toolbar {
-    margin-bottom: var(--space-10);
-    border: 0;
-    border-radius: var(--radius-12);
-    background: var(--palette-e3f2e9);
   }
   .library-file-rows .empty {
     margin: 0 var(--space-8) var(--space-7);
@@ -1959,28 +1769,9 @@
       padding: var(--space-10) var(--space-4);
       gap: var(--space-8);
     }
-    .library-panel-controls .filterbar {
-      padding: var(--space-8) var(--space-4);
-      gap: var(--space-8);
-    }
-    .library-panel-controls .batch-toolbar {
-      position: relative;
-      padding: var(--space-6);
-      gap: var(--space-4);
-    }
-    .library-panel-controls .pagination {
-      padding: var(--space-8) var(--space-4);
-      gap: var(--space-8);
-    }
   }
   @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
     .directory-recursive-scan,
-    .library-panel-controls .filterbar > button,
-    .library-panel-controls .search-input input,
-    .library-panel-controls :deep(.select-trigger),
-    .library-panel-controls .batch-toolbar button,
-    .library-panel-controls :deep(.page-navigation button),
-    .library-panel-controls :deep(.page-jump input),
     .file-table :deep(.table-sort) {
       min-width: var(--control-touch-area);
       min-height: var(--control-touch-area);
@@ -2037,27 +1828,6 @@
       padding: var(--space-8);
       gap: 0;
     }
-    .library-panel-controls .filterbar {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-    }
-    .library-panel-controls .filterbar .search-input {
-      min-width: 0;
-      width: 100%;
-    }
-    .library-panel-controls .filterbar > .subtle {
-      font-size: var(--font-size-10);
-      text-align: right;
-    }
-    .library-panel-controls .filter-spacer {
-      display: none;
-    }
-    .library-fixed-controls .pagination > .subtle {
-      display: none;
-    }
-    .library-fixed-controls .pagination > .select-field {
-      margin: 0 auto;
-    }
   }
 
   /* Paint fill, outer border and end radii on the cells because browsers do not clip
@@ -2076,8 +1846,19 @@
     --row-border: var(--tone-green-line);
     box-shadow: var(--shadow-card-hover);
   }
-  .file-table tbody tr.is-selected {
-    --row-bg: var(--palette-dceee5);
+  .file-table tbody tr.is-selected .selection-cell {
+    position: relative;
+  }
+  .file-table tbody tr.is-selected .selection-cell::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: var(--space-3);
+    height: var(--space-28);
+    border-radius: 0 var(--radius-4) var(--radius-4) 0;
+    background: var(--mint);
   }
   .file-table tbody tr.return-anchor {
     --row-bg: var(--palette-d4e6db);
@@ -2110,7 +1891,7 @@
   .file-table tbody td:not(.selection-cell) {
     padding-inline: var(--space-8);
   }
-  .file-table tr:is(.is-selected, .return-anchor) :deep(.subtle) {
+  .file-table tr.return-anchor :deep(.subtle) {
     color: var(--steel);
   }
   .file-table :deep(.row-actions button) {
@@ -2128,14 +1909,6 @@
   }
   .file-table .row-actions {
     gap: var(--space-6);
-  }
-  .batch-delete-group {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-10);
-  }
-  .batch-delete-group .batch-divider {
-    display: block;
   }
   .inline-rename-trigger {
     cursor: text;
@@ -2264,22 +2037,12 @@
     width: auto;
     margin: 0 0 0 auto;
   }
-  .selection-total {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .selection-total small {
-    color: var(--steel);
-    font-size: var(--font-size-11);
-  }
-  .numbering-actions,
-  .selection-jobs {
+  .numbering-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-6);
   }
-  .batch-toolbar .mobile-control,
   .mobile-control,
   .compact-status,
   .entry-more {
@@ -2297,18 +2060,6 @@
   .library-heading.selecting .directory-mark-actions:not(.mobile-open) {
     display: none;
   }
-  .target-count {
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--font-weight-600);
-  }
-  .selection-actions {
-    display: contents;
-  }
-  @media (width > 1240px) {
-    .batch-toolbar :deep(button) {
-      padding-inline: clamp(var(--space-6), calc(5vw - var(--space-60)), var(--space-12));
-    }
-  }
   .entry-more {
     padding: 0;
     background: transparent;
@@ -2320,53 +2071,19 @@
     overflow-wrap: anywhere;
     font-weight: var(--font-weight-600);
   }
-  .library-panel-controls .single-page :deep(.page-jump) {
-    display: none;
-  }
   @media (max-width: 1240px) {
     .library-heading .directory-mark-actions {
       width: 100%;
     }
-    .library-heading .directory-mark-actions:not(.mobile-open),
-    .selection-actions:not(.mobile-open) {
+    .library-heading .directory-mark-actions:not(.mobile-open) {
       display: none;
     }
     .library-heading .mobile-control {
       margin-left: auto;
     }
-    .library-heading .mobile-control,
-    .batch-toolbar .mobile-control {
+    .library-heading .mobile-control {
       display: inline-flex;
       min-height: var(--control-touch-area);
-    }
-    .batch-toolbar .selection-page {
-      margin-right: 0;
-      padding-bottom: var(--space-6);
-      border-bottom: 1px solid var(--line);
-    }
-    .batch-toolbar .selection-actions.mobile-open {
-      display: grid;
-      gap: var(--space-8);
-      position: absolute;
-      top: 100%;
-      right: 0;
-      left: 0;
-      z-index: 2;
-      background: var(--palette-ffffff);
-      padding: var(--space-10);
-      border-radius: var(--radius-12);
-      box-shadow: var(--shadow-card-hover);
-      max-height: 45dvh;
-      overflow: auto;
-    }
-    .batch-toolbar :deep(.page-selection button),
-    .batch-toolbar .selection-actions button,
-    .batch-toolbar .mobile-control {
-      min-height: var(--control-touch-area);
-      padding-inline: var(--space-6);
-    }
-    .batch-toolbar .batch-divider {
-      display: none;
     }
     .library-file-rows .table-scroll {
       container-type: inline-size;
@@ -2430,8 +2147,9 @@
     }
   }
   @media (max-width: 600px) {
-    .library-panel-controls .numbering-actions {
-      grid-column: 1 / -1;
+    .numbering-actions {
+      order: 1;
+      flex: 1 0 100%;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -2439,66 +2157,14 @@
       min-height: var(--control-touch-area);
       padding-inline: var(--space-4);
     }
-    .library-panel-controls .filterbar .mobile-control {
-      display: inline-flex;
-    }
-    .library-panel-controls .filterbar:not(.filters-open) > .select-field,
-    .library-panel-controls .pagination:not(.filters-open) > .select-field,
-    .library-panel-controls .pagination.single-page:not(.filters-open) {
-      display: none;
-    }
-    .library-panel-controls .filterbar > .select-field,
-    .library-panel-controls .filterbar > .subtle {
-      grid-column: 1/-1;
-      min-width: 0;
-      width: 100%;
-    }
-    .library-panel-controls .filterbar > .subtle {
-      text-align: left;
-    }
-    .library-panel-controls .filterbar > button {
-      padding-inline: var(--space-8);
-    }
-    .library-panel-controls .filterbar .search-input input {
-      min-width: 0;
-      width: 100%;
-    }
-    .library-panel-controls .pagination {
-      padding-top: 0;
-    }
     .library-directory-overview .panel-toolbar {
       padding-block: var(--space-4);
-    }
-    .library-panel-controls .batch-toolbar {
-      margin-bottom: var(--space-6);
-    }
-    .batch-toolbar .selection-total {
-      margin-right: auto;
-    }
-    .library-panel-controls .pagination.single-page :deep(.page-navigation) {
-      display: none;
     }
     .file-table tbody td {
       padding-block: var(--space-8);
     }
   }
   @media (max-width: 500px) {
-    .filterbar [aria-pressed='true'] + .search-input > svg {
-      display: none;
-    }
-    .filterbar [aria-pressed='true'] + .search-input input {
-      padding-inline: var(--space-8);
-    }
-    .batch-toolbar .selection-total {
-      min-width: 0;
-    }
-    .batch-toolbar .selection-total strong,
-    .batch-toolbar .mobile-control {
-      font-size: var(--font-size-11);
-    }
-    .batch-toolbar .mobile-control {
-      padding-inline: var(--space-4);
-    }
     .multi-table .file-name {
       grid-template-columns: minmax(0, 1fr) auto;
     }

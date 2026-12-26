@@ -93,7 +93,9 @@ for (const viewport of [
     await page.getByLabel('密码', { exact: true }).fill('test-password-123')
     await page.getByRole('button', { name: '登录', exact: true }).click()
     await expect(page.getByRole('heading', { name: '文件目录.' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '多选', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: '多选模式', exact: true, pressed: false })
+    ).toBeVisible()
     for (const [path, title] of Object.entries(pages)) {
       await openWorkspace(page, path, title)
       await expectNoSeriousViolations(page, path)
@@ -114,6 +116,6 @@ test('文件目录的行与列标题同表，排序按钮只出现一次', async
   await expect(header).toHaveAttribute('aria-sort', 'ascending')
   await page.getByRole('button', { name: /名称 · 升序/ }).click()
   await expect(header).toHaveAttribute('aria-sort', 'descending')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await expect(table.getByRole('columnheader')).toHaveCount(8)
 })

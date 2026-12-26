@@ -45,7 +45,7 @@ async function setup(page: Page, name: string) {
 
 test('直接跳页、首末页、非法页码和窄屏键盘操作', async ({ page }) => {
   const { id } = await setup(page, '分页体验-跳转')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 clip000.mp4', { exact: true }).check()
   const nav = page.getByRole('navigation', { name: '分页导航', exact: true }),
     input = nav.getByLabel('跳转页码')
@@ -73,6 +73,9 @@ test('直接跳页、首末页、非法页码和窄屏键盘操作', async ({ pa
   await expect(input).toHaveValue('3')
   await nav.getByRole('button', { name: '首页', exact: true }).click()
   await expect(page.getByLabel('选择 clip000.mp4', { exact: true })).toBeChecked()
+  await nav.getByRole('button', { name: '第 2 页', exact: true }).click()
+  await expect(bodyRows(page).first()).toContainText('clip100.mp4')
+  await expect(pageReadout(nav)).toHaveText(/^2\//)
   await nav.getByRole('button', { name: '末页', exact: true }).click()
   await expect(pageReadout(nav)).toHaveText(/^3\//)
   await nav.scrollIntoViewIfNeeded()
@@ -91,7 +94,10 @@ test('直接跳页、首末页、非法页码和窄屏键盘操作', async ({ pa
 
 test('Shift 连选包含两端，支持反向选择和已选端点', async ({ page }) => {
   await setup(page, '多选体验-范围')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
+  const bar = page.getByRole('group', { name: '批量操作' })
+  const selection = bar.getByRole('button', { name: /^已选 / })
+  await expect(bar).toHaveCount(0)
   const checkbox = (index: number) =>
     page.getByLabel(`选择 clip${String(index).padStart(3, '0')}.mp4`, { exact: true })
   const checked = () =>
@@ -110,7 +116,9 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 11 项'
   )
-  await page.getByRole('button', { name: '清空全部选择', exact: true }).click()
+  await selection.click()
+  await bar.getByRole('button', { name: '清空全部选择', exact: true }).click()
+  await expect(bar).toHaveCount(0)
   await checkbox(9).click({ modifiers: ['Shift'] })
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 1 项'
@@ -122,7 +130,8 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await checkbox(4).focus()
   await page.keyboard.press('Space')
   await expect(checkbox(4)).toBeChecked()
-  await page.getByRole('button', { name: '反选本页', exact: true }).click()
+  await selection.click()
+  await bar.getByRole('button', { name: '反选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 90 项'
   )
@@ -134,7 +143,7 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
 
 test('Shift 连选只作用于当前页，翻页和筛选后重新确定起点', async ({ page }) => {
   await setup(page, '多选体验-翻页')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   const checkbox = (index: number) =>
     page.getByLabel(`选择 clip${String(index).padStart(3, '0')}.mp4`, { exact: true })
   await checkbox(0).click()
@@ -157,8 +166,8 @@ test('Shift 连选只作用于当前页，翻页和筛选后重新确定起点',
   await expect(bodyRows(page)).toHaveCount(10)
   await checkbox(4).click({ modifiers: ['Shift'] })
   await expect(bodyRows(page).getByRole('checkbox', { checked: true })).toHaveCount(3)
-  await page.getByRole('button', { name: '退出多选', exact: true }).click()
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await checkbox(8).click({ modifiers: ['Shift'] })
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 1 项'
@@ -167,7 +176,7 @@ test('Shift 连选只作用于当前页，翻页和筛选后重新确定起点',
 
 test('目录重扫后继续翻页和刷新，保留页码及跨页勾选', async ({ page }) => {
   const { rescan } = await setup(page, '分页体验-重扫')
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 clip000.mp4', { exact: true }).check()
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(bodyRows(page).first()).toContainText('clip100.mp4')
@@ -216,7 +225,7 @@ test('第二页后台重扫与改名不移动阅读位置和勾选行', async ({
   try {
     await page.getByRole('button', { name: '下一页', exact: true }).click()
     await expect(bodyRows(page).first()).toContainText('clip100.mp4')
-    await page.getByRole('button', { name: '多选', exact: true }).click()
+    await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
     await page.getByLabel('选择 clip100.mp4', { exact: true }).check()
     const rows = await bodyRows(page).evaluateAll((rows) =>
       rows.map((row) => row.getAttribute('data-entry-id'))
@@ -401,7 +410,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
     ).toBeLessThan(0)
   }
   expect(
-    await controls.locator('.filterbar').evaluate((el) => el.getBoundingClientRect().top)
+    await controls.locator('.type-filters').evaluate((el) => el.getBoundingClientRect().top)
   ).toBeLessThan(2)
   // Sample immediately after each scroll, before a JS scroll handler could move
   // the header, to catch the old frame-by-frame vertical jitter.
@@ -424,12 +433,15 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
     return largest
   })
   expect(jitter).toBeLessThan(2)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await expect.poll(aligned).toBeLessThan(2)
-  await page.getByRole('button', { name: '全选本页', exact: true }).click()
+  await controls.getByRole('button', { name: '选择', exact: true }).click()
+  await controls.getByRole('button', { name: '全选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 100 项'
   )
+  const bar = page.getByRole('group', { name: '批量操作' })
+  await expect(bar.getByRole('button', { name: '更多', exact: true })).toBeInViewport()
   await nav.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(bodyRows(page).first()).toContainText('clip100.mp4')
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
@@ -443,6 +455,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
   })
   await expect.poll(aligned).toBeLessThan(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect(bar.getByRole('button', { name: '批量操作', exact: true })).toBeInViewport()
   expect(
     await controls.evaluate((el) => {
       const rect = el.getBoundingClientRect(),
@@ -508,7 +521,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 100 项'
   )
-  await page.getByRole('button', { name: '退出多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' })).toHaveCount(0)
   await expect.poll(aligned).toBeLessThan(2)
   await expect
@@ -530,7 +543,7 @@ test('刷新和浏览器后退恢复筛选、页码与跨页选择', async ({ pa
   await setup(page, '分页体验-URL恢复')
   await page.getByLabel('搜索当前目录').fill('clip')
   await expect(bodyRows(page)).toHaveCount(100)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 clip000.mp4', { exact: true }).check()
   const nav = page.getByRole('navigation', { name: '分页导航', exact: true })
   await nav.getByRole('button', { name: '末页', exact: true }).click()

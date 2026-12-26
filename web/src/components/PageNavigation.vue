@@ -1,9 +1,10 @@
 <script setup lang="ts">
   import { computed, ref, watch, useId } from 'vue';
-  import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '@lucide/vue';
+  import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '@lucide/vue';
   const {
     page,
     totalPages,
+    numbered,
     disabled,
     label = '分页导航',
     previousLabel = '上一页',
@@ -11,6 +12,7 @@
   } = defineProps<{
     page: number;
     totalPages: number;
+    numbered?: boolean;
     disabled?: boolean;
     label?: string;
     previousLabel?: string;
@@ -19,15 +21,31 @@
   const emit = defineEmits<{ change: [page: number] }>();
   const errorID = useId();
   const count = computed(() => Math.max(1, totalPages));
+  const pageNumbers = computed(() => {
+    if (!numbered) return [];
+    const size = Math.min(5, count.value);
+    const first = Math.max(1, Math.min(page - 2, count.value - size + 1));
+    return Array.from({ length: size }, (_, index) => first + index);
+  });
   const draft = ref(String(page)),
     error = ref('');
-  watch(
-    () => page,
-    (value) => {
-      draft.value = String(value);
-      error.value = '';
-    }
-  );
+  function resetJump() {
+    draft.value = String(page);
+    error.value = '';
+  }
+  function selectPage(event: FocusEvent) {
+    if (event.target instanceof HTMLInputElement) event.target.select();
+  }
+  function leaveCurrentKey(event: FocusEvent) {
+    if (
+      event.currentTarget instanceof HTMLElement &&
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    )
+      return;
+    resetJump();
+  }
+  watch(() => page, resetJump);
   watch(count, () => {
     error.value = '';
   });
@@ -53,9 +71,15 @@
   }
 </script>
 <template>
-  <nav class="page-navigation" :aria-label="label" :aria-busy="disabled || undefined">
+  <nav
+    class="page-navigation"
+    :class="{ numbered }"
+    :aria-label="label"
+    :aria-busy="disabled || undefined"
+  >
     <div class="page-steps">
       <button
+        v-if="!numbered || count > 1"
         type="button"
         class="page-edge"
         aria-label="首页"
@@ -77,6 +101,45 @@
         ><span class="page-slash">/</span><span>{{ count }}</span
         ><span>页</span></span
       >
+      <template v-for="number in pageNumbers" :key="number">
+        <button
+          v-if="number !== page"
+          class="page-key"
+          type="button"
+          :aria-label="`第 ${number} 页`"
+          :disabled="disabled"
+          @click="go(number)"
+          >{{ number }}</button
+        >
+        <div v-else class="page-jump current-key" aria-current="page" @focusout="leaveCurrentKey">
+          <label>
+            <strong>{{ page }}</strong>
+            <span class="page-total">/ {{ count }} <ChevronDown :size="14" /></span>
+            <input
+              v-model="draft"
+              type="text"
+              inputmode="numeric"
+              aria-label="跳转页码"
+              :aria-invalid="!!error"
+              :aria-describedby="error ? errorID : undefined"
+              :title="`输入 1–${count}，按 Enter 跳转`"
+              :disabled="disabled || count <= 1"
+              @focus="selectPage"
+              @input="error = ''"
+              @keydown.enter.prevent.stop="jump"
+              @keydown.esc.prevent.stop="resetJump"
+            />
+          </label>
+          <button
+            v-if="draft !== String(page)"
+            type="button"
+            :disabled="disabled || count <= 1"
+            @mousedown.prevent
+            @click="jump"
+            >跳转</button
+          >
+        </div>
+      </template>
       <button
         type="button"
         :aria-label="nextLabel"
@@ -86,6 +149,7 @@
         ><ChevronRight :size="16"
       /></button>
       <button
+        v-if="!numbered || count > 1"
         type="button"
         class="page-edge"
         aria-label="末页"
@@ -95,7 +159,7 @@
         ><ChevronsRight :size="16"
       /></button>
     </div>
-    <div class="page-jump"
+    <div v-if="!numbered" class="page-jump"
       ><label
         >跳至<input
           v-model="draft"
@@ -108,10 +172,7 @@
           :disabled="disabled || count <= 1"
           @input="error = ''"
           @keydown.enter.prevent.stop="jump"
-          @keydown.esc.prevent.stop="
-            draft = String(page);
-            error = '';
-          "
+          @keydown.esc.prevent.stop="resetJump"
         />页</label
       ><button type="button" :disabled="disabled || count <= 1" @click="jump">跳转</button></div
     >
@@ -218,6 +279,55 @@
     color: var(--tone-red-ink);
     font-size: var(--font-size-12);
   }
+  .numbered .page-steps,
+  .current-key {
+    gap: var(--space-4);
+  }
+  .numbered .page-readout {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .numbered .page-steps > button,
+  .numbered .current-key label {
+    justify-content: center;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0 var(--space-6);
+    border: 1px solid transparent;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .numbered .current-key label {
+    position: relative;
+    border-color: var(--tone-green-line);
+    border-radius: var(--radius-7);
+    background: var(--palette-ffffff);
+    color: var(--tone-green-ink);
+    box-shadow: var(--shadow-card);
+  }
+  .current-key strong {
+    font-weight: var(--font-weight-600);
+  }
+  .numbered .current-key input {
+    position: absolute;
+    inset: -1px;
+    width: calc(100% + 2px);
+    height: calc(100% + 2px);
+    min-height: 0;
+    padding: 0;
+    opacity: 0;
+  }
+  .current-key:focus-within input,
+  .current-key input[aria-invalid='true'] {
+    opacity: 1;
+  }
+  .page-total {
+    display: none;
+  }
   @media (max-width: 600px) {
     .page-navigation {
       justify-content: center;
@@ -240,6 +350,31 @@
     }
     .page-error {
       text-align: center;
+    }
+    .page-navigation.numbered {
+      width: auto;
+    }
+    .numbered .page-key {
+      display: none;
+    }
+    .numbered .page-steps > button,
+    .numbered .current-key label {
+      min-width: var(--control-touch-area);
+      min-height: var(--control-touch-area);
+    }
+    .numbered .current-key label {
+      gap: var(--space-4);
+      padding: 0;
+      background: transparent;
+      border-color: transparent;
+      color: var(--ink);
+      box-shadow: none;
+    }
+    .page-total {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-4);
+      color: var(--steel);
     }
   }
 </style>

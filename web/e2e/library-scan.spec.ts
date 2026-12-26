@@ -221,7 +221,7 @@ for (const mode of ['auto', 'auto-delayed', 'selected', 'late-selection'] as con
       }).observe(document.body, { childList: true, subtree: true })
     })
     if (selected) {
-      await page.getByRole('button', { name: '多选', exact: true }).click()
+      await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
       await page.getByLabel('选择 保留.mp4', { exact: true }).check()
     }
     const previousLists = listRequests
@@ -231,7 +231,7 @@ for (const mode of ['auto', 'auto-delayed', 'selected', 'late-selection'] as con
     if (delayList) {
       await expect.poll(() => listWaiting).toBe(true)
       if (selectLate) {
-        await page.getByRole('button', { name: '多选', exact: true }).click()
+        await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
         await page.getByLabel('选择 保留.mp4', { exact: true }).check()
       } else {
         await expect(page.getByRole('status', { name: '目录有更新' })).toHaveCount(0)
@@ -347,7 +347,7 @@ test('自动更新目录仍在刷新时，后续重试保留新勾选并提示�
   await page.clock.runFor(6000)
   await expect(bodyRows(page)).toHaveCount(3)
   await expect(page.getByRole('status', { name: '目录有更新' })).toHaveCount(0)
-  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await page.getByLabel('选择 保留.mp4', { exact: true }).check()
   const before = await directoryPosition(page),
     lists = updates.requests.list
@@ -376,7 +376,7 @@ for (const viewport of [
     await page.setViewportSize(viewport)
     const initial = Array.from({ length: 40 }, (_, index) => entry(10 + index, `条目_${index}.mp4`))
     const updates = await mockDirectoryUpdates(page, initial)
-    await page.getByRole('button', { name: '多选', exact: true }).click()
+    await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
     await page.getByLabel('选择 条目_0.mp4', { exact: true }).check()
     await page.evaluate(() => {
       window.scrollTo({ top: 400, behavior: 'instant' })
@@ -399,6 +399,16 @@ for (const viewport of [
     await page.screenshot({
       path: `test-results/directory-update-notice-${viewport.width === 390 ? 'mobile' : 'desktop'}.png`
     })
+
+    const dock = page.getByRole('group', { name: '批量操作', exact: true })
+    const menu = dock.getByRole('button', {
+      name: viewport.width === 390 ? '批量操作' : '更多',
+      exact: true
+    })
+    await menu.click()
+    await dock.getByRole('button', { name: '删除', exact: true }).click({ trial: true })
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeFocused()
 
     updates.generation = '3'
     const states = updates.requests.state

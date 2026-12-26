@@ -90,19 +90,18 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     expect(current[0].restore_id || 0).toBe(0)
 
     await page.getByRole('button', { name: '刷新', exact: true }).click()
-    await page.getByRole('button', { name: '多选', exact: true }).click()
-    await expect(page.getByRole('group', { name: '批量操作' }).getByRole('button')).toHaveText([
-      '全选',
-      '反选',
-      '清空',
-      '抽帧',
-      '自动命名所选项',
-      '标记已处理',
-      '取消标记',
-      '还原',
-      '删除'
-    ])
+    await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
+    const batch = page.getByRole('group', { name: '批量操作' })
+    await expect(batch).toHaveCount(0)
     await page.getByLabel('选择 prepared.mp4', { exact: true }).check()
+    for (const name of ['抽帧所选项', '自动命名所选项', '标记已处理']) {
+      await expect(batch.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    await batch.getByRole('button', { name: '更多', exact: true }).click()
+    for (const name of ['取消标记', '还原', '删除']) {
+      await expect(batch.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    await page.keyboard.press('Escape')
     await page
       .getByRole('group', { name: '批量操作' })
       .getByRole('button', { name: '抽帧所选项', exact: true })
