@@ -92,6 +92,10 @@
 .history-row-actions {
   white-space: nowrap;
 }
+.history-row-actions .detail-button {
+  min-height: var(--space-36);
+  vertical-align: middle;
+}
 .history-row-actions .repeat-action {
   padding-inline: var(--space-6);
   min-width: var(--control-touch-area);

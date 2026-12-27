@@ -615,7 +615,7 @@ test('全量重试使用未筛选条数，不把筛选空态当作零条，有�
   await expect(retry).toBeDisabled()
 })
 
-test('窄屏多选记录仍能核对完整时间，操作按钮不遮挡文字', async ({ page }) => {
+test('桌面和窄屏多选记录的操作按钮等高对齐，不遮挡时间', async ({ page }) => {
   await openHistory({ page, modelSources: true })
   for (const category of ['成功记录', '失败记录']) {
     await page.getByRole('button', { name: category, exact: true }).click()
@@ -623,7 +623,7 @@ test('窄屏多选记录仍能核对完整时间，操作按钮不遮挡文字',
     const group = page.getByRole('group', { name: '批量操作' })
     await group.getByRole('button', { name: '全选本页', exact: true }).click()
     await expect(group).toContainText('已选 4 项')
-    for (const width of [320, 390, 600, 1024]) {
+    for (const width of [320, 390, 600, 1024, 1773]) {
       await page.setViewportSize({ width, height: 850 })
       const row = bodyRows(page).first()
       const clock = defined(await row.locator('time').boundingBox())
@@ -632,6 +632,11 @@ test('窄屏多选记录仍能核对完整时间，操作按钮不遮挡文字',
           .getByRole('button', { name: category === '成功记录' ? /^重新命名记录/ : /^重试记录/ })
           .boundingBox()
       )
+      const details = defined(
+        await row.getByRole('button', { name: '详情', exact: true }).boundingBox()
+      )
+      expect(actions.height).toBe(details.height)
+      expect(actions.y).toBe(details.y)
       expect(
         clock.x + clock.width <= actions.x ||
           clock.y >= actions.y + actions.height ||
