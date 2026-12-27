@@ -297,7 +297,19 @@
 }
 .file-table .directory-progress small {
   white-space: normal;
+  word-break: keep-all;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.file-table .directory-progress .progress-count {
+  display: block;
+}
+.file-table .directory-progress .progress-separator {
+  display: none;
+}
+.file-table .directory-progress .progress-ratio {
+  display: inline-block;
+  max-width: 100%;
 }
 .file-panel > .directory-toolbar {
   display: flex;

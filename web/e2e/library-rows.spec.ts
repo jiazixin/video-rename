@@ -464,6 +464,29 @@ test('目录内容计数不加千位分隔符，同列数字左对齐', async ({
   }
 })
 
+test('目录进度待统计时，已发现和已处理各占一行且数字不拆分', async ({ page }) => {
+  await page.route('**/api/directories/1/entries?*', async (route) => {
+    const response = await route.fetch()
+    const data = (await response.json()) as DirectoryPage
+    const directory = data.items.find((item) => item.kind === 'directory')
+    if (directory) directory.progress = { total: 60528, processed: 60528, unknown: 1, active: 0 }
+    await route.fulfill({ response, json: data })
+  })
+  await openLibrary(page)
+  const cell = page.getByRole('cell', { name: /进度待统计.*60528/ })
+  for (const width of [1712, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(cell).toContainText('已发现 60528')
+    expect(await cell.innerText()).toContain('已发现 60528\n已处理 60528')
+    for (const text of ['已发现 60528', '已处理 60528']) {
+      const line = cell.getByText(text, { exact: true })
+      const height = await line.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
+      expect(defined(await line.boundingBox()).height).toBeCloseTo(height, 0)
+    }
+    await cell.screenshot({ path: `test-results/directory-progress-${width}.png` })
+  }
+})
+
 test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
   const name = '长文件名'.repeat(18) + '.mp4'
   const directoryName = '旅行素材归档'.repeat(10)

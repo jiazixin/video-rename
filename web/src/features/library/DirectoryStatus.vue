@@ -22,9 +22,14 @@
     ><small v-if="entry.progress?.total" class="subtle"
       ><template v-if="overview">含子目录 · </template
       ><template v-if="entry.progress.unknown"
-        >已发现 {{ entry.progress.total }}，已处理 {{ entry.progress.processed }}</template
+        ><span class="progress-count">已发现 {{ entry.progress.total }}</span
+        ><span class="progress-separator">，</span
+        ><span class="progress-count">已处理 {{ entry.progress.processed }}</span></template
       ><template v-else
-        >已处理 {{ entry.progress.processed }} / {{ entry.progress.total }}</template
+        >已处理
+        <span class="progress-ratio"
+          >{{ entry.progress.processed }} / {{ entry.progress.total }}</span
+        ></template
       ></small
     ><small v-if="entry.progress?.active" class="subtle"
       >{{ entry.progress.active }} 个处理中</small
