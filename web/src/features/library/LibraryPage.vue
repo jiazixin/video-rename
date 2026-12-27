@@ -25,7 +25,6 @@
     Info,
     ScanLine,
     ArrowUpRight,
-    Ellipsis,
     Link,
     Image as ImageIcon
   } from '@lucide/vue';
@@ -49,7 +48,6 @@
   import DirectoryContents from './DirectoryContents.vue';
   import LibraryTableHeader from './LibraryTableHeader.vue';
   import DateTime from '../../components/DateTime.vue';
-  import ModalDialog from '../../components/ModalDialog.vue';
   import ModalTransition from '../../components/ModalTransition.vue';
   import DirectoryBreadcrumbs from './DirectoryBreadcrumbs.vue';
   import VideoPlayer from './VideoPlayer.vue';
@@ -58,6 +56,7 @@
   import ImagePreviewDialog from './ImagePreviewDialog.vue';
   import MediaNumbering from './MediaNumbering.vue';
   import EntryActions from './EntryActions.vue';
+  import EntryActionMenu from './EntryActionMenu.vue';
   import EntryName from './EntryName.vue';
   import DirectoryActions from './DirectoryActions.vue';
   import ScanStatus from './ScanStatus.vue';
@@ -521,6 +520,7 @@
     headerColumns,
     optionsHeight,
     headerWidth,
+    tableOverflows,
     scheduleHeaderLayout,
     syncTableScroll,
     observeLayout,
@@ -545,7 +545,7 @@
     scanning
   } = scan;
   // A closing dialog lingers for its fade-out marked aria-hidden; it no longer blocks updates.
-  const openDialogSelector = '[role="dialog"]:not([aria-hidden="true"] *)';
+  const openLayerSelector = '[role="dialog"]:not([aria-hidden="true"] *), [role="menu"]';
   // Never replace a list while the user is selecting, editing or viewing media.
   // The explicit update button keeps selected IDs and the current page intact.
   function listInUse(ignoreSelection = false) {
@@ -556,7 +556,7 @@
       playing.value ||
       audioPlaying.value ||
       preview.value ||
-      document.querySelector(openDialogSelector) ||
+      document.querySelector(openLayerSelector) ||
       document.activeElement?.matches('input,textarea,[contenteditable="true"]')
     );
   }
@@ -587,7 +587,7 @@
       busy.value ||
       saving.value ||
       inlineEntry.value ||
-      document.querySelector(openDialogSelector)
+      document.querySelector(openLayerSelector)
     )
       return;
     const directory = dir.value,
@@ -679,7 +679,6 @@
     returnAnchor.value = undefined;
     clearSelection();
     overviewExpanded.value = false;
-    moreEntry.value = undefined;
     pendingSelection.value.clear();
     const child = page.value?.items.find((e) => e.id === id && e.kind === 'directory');
     positions.set(dir.value, {
@@ -889,7 +888,6 @@
     statusRequest++;
     closeDialog();
     batchAction.value = '';
-    moreEntry.value = undefined;
     marking.value = [];
     closeDeletes();
     closeImage();
@@ -913,7 +911,6 @@
     deactivate();
     disposed = true;
   });
-  const moreEntry = ref<Entry>();
   const batchDock = ref<HTMLElement>();
   watch(
     () => chosen.value.size,
@@ -945,7 +942,6 @@
     () => currentPage.value?.items.filter((e) => chosen.value.has(e.id)).length ?? 0
   );
   const viewportWidth = ref(window.innerWidth);
-  const compact = computed(() => viewportWidth.value <= 1240);
   function updateCompact() {
     viewportWidth.value = window.innerWidth;
   }
@@ -972,10 +968,6 @@
     });
   }
   async function entryAction(entry: Entry, action: EntryAction) {
-    if (moreEntry.value) {
-      moreEntry.value = undefined;
-      await nextTick();
-    }
     switch (action) {
       case 'play':
         if (isAudio(entry)) playAudio(entry);
@@ -1331,14 +1323,12 @@
                   ></button>
                   <span v-else class="name-text" :title="e.name"><EntryName :name="e.name" /></span>
                   <template v-if="selectable(e) && inlineEntry?.id !== e.id">
-                    <button
-                      class="entry-more"
-                      aria-haspopup="dialog"
-                      :aria-label="`更多操作 ${e.name}`"
-                      title="更多操作与完整名称"
-                      @click="moreEntry = e"
-                      ><Ellipsis :size="18"
-                    /></button>
+                    <EntryActionMenu
+                      v-if="tableOverflows && currentPage"
+                      :entry="e"
+                      :ready="ready"
+                      @action="entryAction"
+                    />
                     <div class="compact-status" aria-hidden="true">
                       <DirectoryStatus v-if="e.kind === 'directory'" :entry="e" />
                       <StatusBadge v-else :status="e.task_status || e.processed || 'unprocessed'">{{
@@ -1368,9 +1358,8 @@
                 ><EntryActions
                   v-if="selectable(e)"
                   :entry="e"
-                  :compact="compact"
+                  :compact="tableOverflows"
                   :ready="ready"
-                  @more="moreEntry = e"
                   @action="entryAction"
                 /><span v-else class="subtle">不可操作</span></td
               ></tr
@@ -1387,19 +1376,6 @@
       ><button class="text-button" @click="emit('run')"
         >查看批次记录 <ArrowUpRight :size="14" /></button
     ></div>
-    <ModalTransition
-      ><ModalDialog v-if="moreEntry" title="条目操作" @close="moreEntry = undefined">
-        <p class="entry-full-name">{{ moreEntry.name }}</p>
-        <p v-if="moreEntry.kind === 'file'" class="help"
-          >名称获得焦点后按 F2 或 Enter 可改名。多选时按住 Shift 点击可在本页连续选择。</p
-        >
-        <EntryActions
-          :entry="moreEntry"
-          :ready="ready"
-          expanded
-          @action="entryAction"
-        /> </ModalDialog
-    ></ModalTransition>
     <ModalTransition
       ><DeleteEntriesDialog
         v-if="deleting"
@@ -1706,6 +1682,7 @@
   }
   .library-table-header,
   .library-file-rows .table-scroll {
+    container-type: inline-size;
     padding-inline: var(--space-8);
   }
   .file-table :deep(th.selection-cell) {
@@ -1910,6 +1887,25 @@
   .file-table .row-actions {
     gap: var(--space-6);
   }
+  /* Tighten the gaps before sacrificing any of the row's button targets. */
+  @container (max-width: 1040px) {
+    .file-table :deep(th:not(.selection-cell, .filename-cell, :last-child)),
+    .file-table tbody td:not(.selection-cell, .filename-cell, :last-child) {
+      padding-inline: var(--space-4);
+    }
+    .file-table :deep(.table-sort) {
+      padding-inline: var(--space-4);
+    }
+    .file-table .row-actions {
+      gap: var(--space-4);
+    }
+    .file-table .file-name {
+      gap: var(--space-6);
+    }
+    .file-name .name-button {
+      --name-inset: var(--space-4);
+    }
+  }
   .inline-rename-trigger {
     cursor: text;
   }
@@ -1983,7 +1979,22 @@
      nor its inline editor should set the minimum width of the whole table. */
   .file-table .file-name {
     contain: inline-size;
-    contain-intrinsic-inline-size: 120px;
+    contain-intrinsic-inline-size: 144px;
+  }
+  /* The menu must not increase the intrinsic width that determines overflow. */
+  .file-name:has(.entry-more) .name-text {
+    container: name-slot / inline-size;
+    flex: 1;
+    width: 100%;
+  }
+  .file-name:has(.entry-more) .name-button {
+    flex: 1;
+    min-height: var(--control-touch-area);
+  }
+  @media (width > 960px) {
+    .file-name:has(.entry-more) .name-button svg {
+      display: none;
+    }
   }
   .file-table .contents-cell {
     min-width: 76px;
@@ -2044,8 +2055,7 @@
     gap: var(--space-6);
   }
   .mobile-control,
-  .compact-status,
-  .entry-more {
+  .compact-status {
     display: none;
   }
   .library-heading.selecting .mobile-control {
@@ -2059,17 +2069,6 @@
   }
   .library-heading.selecting .directory-mark-actions:not(.mobile-open) {
     display: none;
-  }
-  .entry-more {
-    padding: 0;
-    background: transparent;
-    border: 0;
-    color: var(--steel);
-    flex: none;
-  }
-  .entry-full-name {
-    overflow-wrap: anywhere;
-    font-weight: var(--font-weight-600);
   }
   @media (max-width: 1240px) {
     .library-heading .directory-mark-actions {
@@ -2085,9 +2084,8 @@
       display: inline-flex;
       min-height: var(--control-touch-area);
     }
-    .library-file-rows .table-scroll {
-      container-type: inline-size;
-    }
+  }
+  @media (max-width: 960px) {
     .library-file-rows .file-table td.filename-cell {
       min-width: min(340px, 100cqi);
     }
@@ -2103,15 +2101,7 @@
     .multi-table .file-name {
       width: min(100%, calc(100cqi - 70px));
     }
-    .file-name .name-text {
-      container: name-slot / inline-size;
-      flex: 1;
-      width: 100%;
-    }
     .file-name .entry-more {
-      display: inline-flex;
-      min-width: var(--control-touch-area);
-      min-height: var(--control-touch-area);
       grid-column: 3;
       grid-row: 1 / span 2;
     }
@@ -2119,9 +2109,6 @@
       grid-row: 1 / span 2;
     }
     .file-name .name-button {
-      /* Keep the button clear of the icon in the compact 6px grid gap. */
-      --name-inset: var(--space-4);
-
       min-height: var(--control-touch-area);
       max-width: 100%;
     }

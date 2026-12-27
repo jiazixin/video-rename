@@ -459,7 +459,16 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
     const directory = bodyRows(page).filter({
       has: page.getByRole('button', { name: directoryName, exact: true })
     })
-    const actions = directory.getByRole('button', { name: /^更多操作 / })
+    await expect(directory.getByRole('button', { name: /^更多操作 / })).toHaveCount(0)
+    const actions = directory.getByRole('button', { name: /^删除 / })
+    await expect(actions).toBeDisabled()
+    const rowButtons = directory.locator('.row-actions button')
+    await expect(rowButtons).toHaveCount(7)
+    expect(
+      await rowButtons.evaluateAll(
+        (buttons) => new Set(buttons.map((b) => b.getBoundingClientRect().top)).size
+      )
+    ).toBe(1)
     const box = defined(await actions.boundingBox())
     const tray = defined(await scroller.boundingBox())
     expect(box.x + box.width).toBeLessThan(tray.x + tray.width)

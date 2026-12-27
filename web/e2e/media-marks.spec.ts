@@ -9,7 +9,7 @@ test('图片音频标记保护自定义名称，全局和一键编号跳过，�
   await page.getByRole('button', { name: '标记保护测试', exact: true }).click()
   const row = (name: string) =>
     bodyRows(page).filter({
-      has: page.getByRole('button', { name: `更多操作 ${name}`, exact: true })
+      has: page.getByRole('button', { name: `手动改名 ${name}`, exact: true })
     })
   await row('自己的图片.png')
     .getByRole('button', { name: '标记已处理 自己的图片.png', exact: true })

@@ -21,7 +21,11 @@ export function useSelectionMenu(
   }
 
   function dismissOutside(event: Event) {
-    if (!(event.target instanceof Node && root.value?.contains(event.target))) close()
+    // A teleported panel and its trigger live in separate DOM subtrees.
+    const target = event.target
+    if (target instanceof Node && (root.value?.contains(target) || trigger.value?.contains(target)))
+      return
+    close()
   }
 
   watch(open, (shown, _, onCleanup) => {

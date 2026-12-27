@@ -133,8 +133,10 @@ test('手机日期、文件操作、展开导航均可直接使用', async ({ pa
   await expect(more).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await more.click()
-  await expect(page.getByRole('dialog')).toContainText('片段_0000.mp4')
-  await page.getByRole('dialog').getByRole('button', { name: '手动改名' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const menu = page.getByRole('menu', { name: '片段_0000.mp4' })
+  await menu.getByRole('menuitem', { name: '手动改名' }).click()
+  await expect(menu).toHaveCount(0)
   await expect(page.getByLabel('编辑 片段_0000.mp4')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(button(page, '双击或按 Enter 重命名 片段_0000.mp4')).toBeFocused()
@@ -382,22 +384,42 @@ test('320 像素短屏滚动仅固定批量浮条和表头，短文件保留后�
   await expect(page.getByText('已选 100 项', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
-test('目录在 801 像素有名称旁菜单，1280 像素下可直接看到最右侧操作', async ({ page }) => {
+test('仅在表格横向溢出时提供名称旁菜单，平铺操作可直接点击', async ({ page }) => {
   await page.setViewportSize({ width: 801, height: 860 })
   const first = bodyRows(page).first()
   const more = first.getByRole('button', { name: /^更多操作 / })
   await expect(more).toBeInViewport({ ratio: 1 })
-  await expect(more).toHaveClass(/entry-more/)
-  await more.click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: '历史' })).toBeVisible()
+  await more.press('Enter')
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem', { name: '手动改名' })).toBeFocused()
+  await expect(menu.getByRole('menuitem', { name: '历史' })).toBeVisible()
+  await page.keyboard.press('End')
+  await expect(menu.getByRole('menuitem', { name: '删除' })).toBeFocused()
   await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await expect(menu).toHaveCount(0)
   await page.setViewportSize({ width: 1280, height: 900 })
   const scroller = page.locator('.library-file-rows .table-scroll')
   for (const multi of [false, true]) {
     if (multi) await button(page, '多选模式').click()
-    await expect(more).toBeInViewport({ ratio: 1 })
+    await expect(more).toHaveCount(0)
+    for (const action of ['历史', '取消已处理标记', '删除'])
+      await expect(first.getByRole('button', { name: new RegExp(`^${action} `) })).toBeInViewport({
+        ratio: 1
+      })
     await expect.poll(() => scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   }
+  // Just above the mobile breakpoint, the menu must leave room for the name.
+  await page.setViewportSize({ width: 961, height: 900 })
+  await expect(more).toBeInViewport({ ratio: 1 })
+  await expect(first.locator('.name-text')).toBeVisible()
+  await expect(first.locator('.name-text')).toBeInViewport({ ratio: 1 })
+  await more.click()
+  await menu.getByRole('menuitem', { name: '删除' }).click()
+  const confirm = page.getByRole('dialog', { name: '删除目录' })
+  await confirm.getByRole('button', { name: '取消' }).click()
+  await expect(more).toBeFocused()
+  await expect(menu).toHaveCount(0)
 })
 
 test('搜索失败时不能操作旧页，重试后可清空本页和隐藏的选择', async ({ page }) => {
@@ -446,7 +468,7 @@ test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不�
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
   await button(page, '分页测试').click()
   const name = button(page, '双击或按 Enter 重命名 片段_0010.mp4')
-  for (const width of [390, 801, 1440]) {
+  for (const width of [390, 801, 1150, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await settleAnimations(page)
     await name.evaluate((el) => {
@@ -478,11 +500,13 @@ test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不�
       )
     await page.keyboard.press('Escape')
     await expect(name).toBeFocused()
-    if (width < 1241) {
-      await page.keyboard.press(tab)
+    await page.keyboard.press(tab)
+    if (width <= 960) {
       await expect(button(page, '更多操作 片段_0010.mp4')).toBeFocused()
       await page.keyboard.press(tab)
       await expect(button(page, '播放视频 片段_0011.mp4')).toBeFocused()
+    } else {
+      await expect(button(page, '手动改名 片段_0010.mp4')).toBeFocused()
     }
   }
 })

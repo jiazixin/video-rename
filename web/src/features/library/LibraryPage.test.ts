@@ -71,6 +71,36 @@ it('distinguishes loading, a failed read, and a successfully loaded empty direct
   view.unmount()
 })
 
+it('exposes every applicable row action directly and keeps deletion guarded', async () => {
+  const user = userEvent.setup()
+  const items = [
+    { ...directory, id: 2, name: '素材', restore_id: 7 },
+    { id: 3, kind: 'file', name: '片段.mp4', etag: 'v3', size_bytes: 1024, task_status: 'running' }
+  ]
+  await renderDirectory(() =>
+    Promise.resolve(Response.json({ ...emptyPage, items, total: items.length }))
+  )
+  const row = within(await screen.findByRole('row', { name: /素材/ }))
+  expect(row.queryByRole('button', { name: /更多操作/ })).not.toBeInTheDocument()
+  for (const label of [
+    '手动改名',
+    '自动命名',
+    '标记已处理',
+    '取消已处理标记',
+    '还原',
+    '历史',
+    '删除'
+  ]) {
+    expect(row.getByRole('button', { name: `${label} 素材` })).toBeEnabled()
+  }
+  expect(screen.getByRole('button', { name: '删除 片段.mp4' })).toBeDisabled()
+  const remove = row.getByRole('button', { name: '删除 素材' })
+  await user.click(remove)
+  const confirmation = within(await screen.findByRole('dialog', { name: '删除目录' }))
+  await user.click(confirmation.getByRole('button', { name: '取消' }))
+  expect(remove).toHaveFocus()
+})
+
 it('keeps the active sort button and announced direction in sync when columns change', async () => {
   const user = userEvent.setup()
   await renderDirectory(() => Promise.resolve(Response.json(emptyPage)))

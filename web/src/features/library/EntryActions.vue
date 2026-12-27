@@ -3,7 +3,6 @@
   import {
     CircleCheck,
     CircleMinus,
-    Ellipsis,
     History,
     Image,
     PenLine,
@@ -21,7 +20,7 @@
     expanded?: boolean;
     compact?: boolean;
   }>();
-  const emit = defineEmits<{ more: []; action: [entry: Entry, action: EntryAction] }>();
+  const emit = defineEmits<{ action: [entry: Entry, action: EntryAction] }>();
   const directory = computed(() => entry.kind === 'directory');
   type Action = {
     id: EntryAction;
@@ -83,14 +82,7 @@
       }
     ];
   });
-  const visible = computed(() =>
-    actions.value.filter(({ id, show }) => {
-      if (!show || expanded) return show;
-      if (id === 'history' || id === 'delete') return false;
-      if (id === 'unmark' && directory.value) return false;
-      return true;
-    })
-  );
+  const visible = computed(() => actions.value.filter((item) => item.show));
 </script>
 <template>
   <div :class="expanded ? 'entry-options' : 'row-actions'">
@@ -100,7 +92,8 @@
       :title="item.title ?? item.label"
       :class="item.style"
       :disabled="item.disabled"
-      :tabindex="compact ? -1 : undefined"
+      :role="expanded ? 'menuitem' : undefined"
+      :tabindex="compact || expanded ? -1 : undefined"
       :aria-label="expanded ? item.label : `${item.label} ${entry.name}`"
       @click="emit('action', entry, item.id)"
     >
@@ -108,39 +101,39 @@
         item.label
       }}</template>
     </button>
-    <button
-      v-if="!expanded"
-      class="row-more"
-      :aria-label="`更多操作 ${entry.name}`"
-      title="更多操作与完整名称"
-      aria-haspopup="dialog"
-      @click="emit('more')"
-      ><Ellipsis :size="18"
-    /></button>
   </div>
 </template>
 <style scoped>
-  @media (max-width: 1240px) {
-    .row-actions .row-more {
-      display: none;
-    }
-  }
   .entry-options {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-8);
-    margin-top: var(--space-16);
+    gap: var(--space-2);
   }
   .entry-options button {
+    justify-content: flex-start;
+    gap: var(--space-10);
     min-height: var(--control-touch-area);
-    padding-inline: var(--space-6);
+    padding-inline: var(--space-10);
+    border: 0;
+    background: transparent;
+    color: var(--library-name-ink);
+  }
+  .entry-options button svg {
+    color: var(--action-ink, var(--steel));
+  }
+  .entry-options button:enabled:hover,
+  .entry-options button:focus-visible {
+    background: var(--action-bg, var(--tone-green-bg));
+    color: var(--action-ink, var(--tone-green-ink));
+  }
+  .entry-options button:focus-visible {
+    outline-offset: calc(-1 * var(--space-3));
   }
   .delete-action {
     --action-ink: var(--tone-red-ink);
     --action-bg: var(--tone-red-bg);
   }
   .entry-options .delete-action {
-    background: var(--tone-red-bg);
+    margin-top: var(--space-4);
     color: var(--tone-red-ink);
   }
 </style>

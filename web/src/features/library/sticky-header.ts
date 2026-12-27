@@ -21,7 +21,8 @@ export function useStickyHeader({
 }: StickyHeaderElements) {
   const headerColumns = ref<number[]>([]),
     optionsHeight = ref(0),
-    headerWidth = ref(0)
+    headerWidth = ref(0),
+    tableOverflows = ref(false)
   let layoutObserver: ResizeObserver | undefined,
     headerFrame = 0
   function updateHeaderLayout() {
@@ -33,8 +34,11 @@ export function useStickyHeader({
     if (!table || !row) return
     headerColumns.value = Array.from(row.cells, (cell) => cell.getBoundingClientRect().width)
     headerWidth.value = table.getBoundingClientRect().width
-    if (headerScroll.value && table.parentElement)
-      headerScroll.value.scrollLeft = table.parentElement.scrollLeft
+    const scroller = table.parentElement
+    if (scroller) {
+      tableOverflows.value = scroller.scrollWidth > scroller.clientWidth
+      if (headerScroll.value) headerScroll.value.scrollLeft = scroller.scrollLeft
+    }
   }
   function scheduleHeaderLayout() {
     if (!headerFrame) headerFrame = requestAnimationFrame(updateHeaderLayout)
@@ -52,6 +56,7 @@ export function useStickyHeader({
     if (fixedControls.value) layoutObserver.observe(fixedControls.value)
     if (fileTable.value) {
       layoutObserver.observe(fileTable.value)
+      if (fileTable.value.parentElement) layoutObserver.observe(fileTable.value.parentElement)
       // A font load or inline editor can redistribute columns without resizing the table.
       for (const cell of fileTable.value.tHead?.rows[0]?.cells ?? []) layoutObserver.observe(cell)
     }
@@ -68,6 +73,7 @@ export function useStickyHeader({
     headerColumns,
     optionsHeight,
     headerWidth,
+    tableOverflows,
     scheduleHeaderLayout,
     syncTableScroll,
     observeLayout,
