@@ -240,7 +240,9 @@
         >
       </div>
       <template v-else>
-        <p v-if="busy" role="status">{{ progress || '正在处理，请稍候…' }}</p>
+        <p v-if="busy && (!preview || applying)" role="status">{{
+          progress || '正在处理，请稍候…'
+        }}</p>
         <div v-if="error" class="notice error" role="alert">{{ error }}</div>
         <NumberingDiagnostics v-if="diagnostics" :message="error" :diagnostics="diagnostics" />
         <template v-if="preview">

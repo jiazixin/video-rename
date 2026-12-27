@@ -14,6 +14,7 @@
 
   import { formatCompact } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
+  import { vKeepPageVisible } from '../../lib/motion/pagination';
   import PageNavigation from '../../components/PageNavigation.vue';
   import PageSelectionButtons from '../../components/PageSelectionButtons.vue';
   import { useToast } from '../../app/use-toast';
@@ -102,6 +103,8 @@
     clearScope = ref<{ category: string; ids: number[] }>();
   const lastRead = ref('');
   const lastQuery = ref('');
+  const pageError = ref('');
+  const searchInput = ref<HTMLInputElement>();
 
   const selectedID = ref(0);
   const routeState = useRouteState(
@@ -182,28 +185,31 @@
   let seq = 0,
     debounce: ReturnType<typeof setTimeout> | undefined;
   let loadController: AbortController | undefined;
-  async function load(preserve = false) {
+  async function load(preserve = false, request?: { page: number; size: number }) {
+    pageError.value = '';
+    const size = request?.size ?? limit.value;
+    const page = request?.page ?? pageNumber.value;
     loadController?.abort();
     if (category.value === 'extraction') return;
     const controller = new AbortController();
     loadController = controller;
-    if (!preserve) clearSelection();
+    if (!preserve && !request) clearSelection();
     const n = ++seq;
     busy.value = true;
 
     try {
       const params = new URLSearchParams({
-        limit: String(limit.value),
+        limit: String(size),
         category: category.value,
         q: q.value,
         action: action.value,
         model_source: source.value,
-        offset: String((pageNumber.value - 1) * limit.value),
+        offset: String((page - 1) * size),
         from: from.value ? new Date(from.value + 'T00:00:00').toISOString() : '',
         to: to.value ? new Date(to.value + 'T23:59:59.999').toISOString() : ''
       });
       if (run.value) params.set('run', run.value);
-      if (lastQuery.value !== params.toString()) {
+      if (!request && lastQuery.value !== params.toString()) {
         lastRead.value = '';
         rows.value = [];
       }
@@ -216,6 +222,8 @@
         lastQuery.value = params.toString();
 
         error.value = '';
+        if (request) clearSelection();
+        limit.value = data.limit;
         rows.value = data.items;
         selected.value = rows.value.find((row) => row.id === selectedID.value);
         if (chosen.value.size) multi.value = true;
@@ -230,7 +238,9 @@
           batches.value = [...available, Number(run.value)].sort((a, b) => b - a);
       }
     } catch (e) {
-      if (n === seq) error.value = errorText(e);
+      if (n !== seq) return;
+      if (request) pageError.value = errorText(e);
+      else error.value = errorText(e);
     } finally {
       if (n === seq) busy.value = false;
     }
@@ -291,9 +301,8 @@
     clearTimeout(debounce);
     debounce = setTimeout(reset, 250);
   }
-  function changePage(value: number) {
-    pageNumber.value = value;
-    void load();
+  function changePage(page: number, size = limit.value) {
+    void load(false, { page, size });
   }
   async function copy() {
     const row = selected.value;
@@ -471,6 +480,7 @@
     return category.value === 'success' ? '还没有成功记录' : '没有失败记录';
   });
   function resetFilters() {
+    searchInput.value?.focus({ preventScroll: true });
     clearTimeout(debounce);
     q.value = action.value = source.value = run.value = from.value = to.value = '';
     reset();
@@ -531,6 +541,7 @@
         }}</button
         ><div class="search-input"
           ><Search :size="16" /><input
+            ref="searchInput"
             v-model="q"
             placeholder="搜索文件名或记录内容…"
             aria-label="搜索运行记录"
@@ -689,21 +700,22 @@
           ><p>{{ emptyHint }}</p></div
         ></div
       >
-      <div v-if="lastRead" class="pagination"
+      <div v-if="lastRead" v-keep-page-visible="busy" class="pagination"
         ><span class="subtle">按时间从新到旧</span
         ><SelectField
-          v-model="limit"
+          :model-value="limit"
           label="每页条目数"
           :options="[
             { value: 50, label: '50 项 / 页' },
             { value: 100, label: '100 项 / 页' },
             { value: 200, label: '200 项 / 页' }
           ]"
-          @change="reset" /><PageNavigation
+          @update:model-value="changePage(1, Number($event))" /><PageNavigation
           v-if="total > 0"
           :page="pageNumber"
           :total-pages="Math.ceil(total / limit)"
           :disabled="busy"
+          :request-error="pageError"
           previous-label="上一页运行记录"
           next-label="下一页运行记录"
           @change="changePage" /></div

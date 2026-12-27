@@ -65,6 +65,34 @@ describe('PageNavigation', () => {
     expect(change).toHaveBeenCalledExactlyOnceWith(4)
   })
 
+  it('guards a busy button and a read-only jump input without blurring them', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    const view = render(PageNavigation, { props: { page: 1, totalPages: 5, onChange: change } })
+    const next = screen.getByRole('button', { name: '下一页' })
+    const input = screen.getByRole('textbox')
+    await user.click(next)
+    await view.rerender({ disabled: true })
+    expect(next).toHaveFocus()
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Enter} ')
+    expect(change).toHaveBeenCalledExactlyOnceWith(2)
+    await view.rerender({ disabled: false, page: 2 })
+    expect(next).toHaveFocus()
+    await user.clear(input)
+    await user.type(input, '4{Enter}')
+    await view.rerender({ disabled: true })
+    expect(input).toHaveFocus()
+    expect(input).toHaveAttribute('readonly')
+    await user.keyboard('2{Enter}')
+    expect(input).toHaveValue('4')
+    expect(change).toHaveBeenCalledTimes(2)
+    await view.rerender({ disabled: false, requestError: '读取失败' })
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('2')
+    expect(screen.getByRole('alert')).toHaveTextContent('读取失败')
+  })
+
   it('disables navigation while loading and at empty-list boundaries', async () => {
     const view = render(PageNavigation, {
       props: { page: 1, totalPages: 0 }

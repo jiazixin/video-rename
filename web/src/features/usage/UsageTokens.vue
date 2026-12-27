@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { vHoldHeight, vKeepPageVisible } from '../../lib/motion/pagination';
   import { profileLabeler } from '../../lib/format/model';
   import RunLink from '../../components/RunLink.vue';
   import { queryText, queryChoice, queryInteger } from '../../app/use-route-state';
@@ -7,7 +8,7 @@
   import { useReportQuery, intervalNames, presets } from './report-query';
   import UsageEmpty from './UsageEmpty.vue';
   import PageNavigation from '../../components/PageNavigation.vue';
-  import { computed, ref } from 'vue';
+  import { computed, ref, useTemplateRef, watch } from 'vue';
   import { RefreshCw, RotateCcw, ChevronRight } from '@lucide/vue';
   import { statusNames } from '../../app/labels';
   import { type UsageReport } from '../../app/contracts';
@@ -29,7 +30,12 @@
     toDate,
     toTime,
     page,
-    report,
+    report: result,
+    sorting,
+    paging,
+    pageError,
+    sortBatches,
+    retrySort,
     latest,
     rangeText,
     loading,
@@ -64,10 +70,41 @@
     run.value = 0;
     sort.value = 'tokens';
   }
+  function cycleSort() {
+    sortBatches(sort, sort.value === 'tokens' ? 'recent' : 'tokens');
+  }
+  const clearRunButton = useTemplateRef<HTMLButtonElement>('clearRunButton');
+  const resetButton = useTemplateRef<HTMLButtonElement>('resetButton');
+  const selecting = ref(0);
+  // Keep the keyed trigger and its layout, but hide the previous filter's figures.
+  const switchingRun = computed(
+    () => selecting.value === run.value && !!run.value && loading.value && !result.value
+  );
+  const report = computed(() => (switchingRun.value ? latest.value : result.value));
   function focusBatch(id: number) {
+    if (switchingRun.value) return;
+    if (run.value === id) {
+      if (page.value !== 1) void load(false, 1);
+      return;
+    }
+    selecting.value = id;
     run.value = id;
     page.value = 1;
   }
+  function clearRun() {
+    resetButton.value?.focus({ preventScroll: true });
+    run.value = 0;
+  }
+  watch(loading, (busy) => {
+    if (busy || !selecting.value) return;
+    if (
+      document.activeElement?.matches('[data-selected-run]') &&
+      !result.value?.top_batches.some((batch) => batch.id === selecting.value)
+    ) {
+      clearRunButton.value?.focus({ preventScroll: true });
+    }
+    selecting.value = 0;
+  });
   function selectModel(value: string | number) {
     model.value = String(value);
     const selected = latest.value?.options.profiles.find((p) => p.id === profile.value);
@@ -121,8 +158,12 @@
   const hasData = computed(() => !!totals.value && totals.value.records > 0);
 </script>
 <template>
-  <div>
-    <div v-if="error" role="alert" class="notice error"
+  <div
+    v-hold-height.viewport="!!run && !!report && !noSamples"
+    v-keep-page-visible="switchingRun"
+    :class="{ 'usage-switching-run': switchingRun }"
+  >
+    <div v-if="error && !sorting" role="alert" class="notice error"
       >{{ error }}<span v-if="lastRead">刷新失败，仍显示 {{ lastRead }} 的结果。</span
       ><button @click="load()">重试</button></div
     >
@@ -153,13 +194,18 @@
           <button class="primary" @click="refresh"><ChevronRight :size="14" />查询</button>
         </template>
         <span v-if="run" class="usage-run-chip"
-          >批次 #{{ run }}<button aria-label="清除批次筛选" @click="run = 0">×</button></span
+          >批次 #{{ run
+          }}<button ref="clearRunButton" aria-label="清除批次筛选" @click="clearRun"
+            >×</button
+          ></span
         >
         <span class="filter-spacer" />
         <button v-if="preset !== 'custom'" @click="refresh"
           ><RefreshCw :size="14" :class="{ spin: loading }" />刷新</button
         >
-        <button class="text-button" @click="reset"><RotateCcw :size="14" />重置</button>
+        <button ref="resetButton" class="text-button" @click="reset"
+          ><RotateCcw :size="14" />重置</button
+        >
       </div>
     </div>
     <p v-if="preset === 'custom'" class="help report-period-help"
@@ -311,7 +357,15 @@
                     :title="`批次累计 ${formatCount(b.lifetime_tokens)} token / ${b.lifetime_records} 条`"
                     >{{ formatCompact(b.lifetime_tokens) }}</td
                   >
-                  <td><button class="text-button" @click="focusBatch(b.id)">仅看此批次</button></td>
+                  <td
+                    ><button
+                      class="text-button"
+                      :data-selected-run="switchingRun && b.id === selecting ? '' : undefined"
+                      :aria-disabled="switchingRun || undefined"
+                      @click="focusBatch(b.id)"
+                      >{{ switchingRun && b.id === selecting ? '正在筛选…' : '仅看此批次' }}</button
+                    ></td
+                  >
                 </tr></tbody
               >
             </table></div
@@ -323,23 +377,33 @@
             <h2>批次明细</h2>
             <div class="usage-detail-tools">
               <button
+                ref="sortButton"
                 class="table-sort"
                 :class="{ active: sort !== 'tokens' }"
-                @click="sort = sort === 'tokens' ? 'recent' : 'tokens'"
+                @click="cycleSort"
                 >{{ sort === 'tokens' ? '按用量排序' : '按时间排序' }}</button
               >
-              <span class="subtle"
+              <span v-if="sorting && !error" role="status" class="subtle">正在排序…</span>
+              <span v-else-if="!sorting" class="subtle"
                 >共 {{ report.batches.total }} 个批次 · 第 {{ page }} / {{ totalPages }} 页</span
               >
               <PageNavigation
                 :page="page"
                 :total-pages="totalPages"
-                :disabled="loading"
-                @change="page = $event"
+                :disabled="loading || sorting"
+                :request-error="pageError"
+                @change="load(false, $event)"
               />
             </div>
           </div>
-          <div v-if="report.batches.items.length" class="table-scroll usage-ledger" tabindex="0"
+          <div v-if="sorting && error" role="alert" class="notice error"
+            >{{ error }}<button @click="retrySort">重试</button></div
+          >
+          <div
+            v-else-if="report.batches.items.length"
+            class="table-scroll usage-ledger"
+            tabindex="0"
+            :inert="sorting || paging"
             ><table class="batch-report token-detail">
               <thead
                 ><tr

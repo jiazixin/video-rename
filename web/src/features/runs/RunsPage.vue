@@ -5,6 +5,7 @@
   import { RouterLink } from 'vue-router';
   import { formatCount, formatCompact } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
+  import { vKeepPageVisible } from '../../lib/motion/pagination';
   import PageNavigation from '../../components/PageNavigation.vue';
   import { useToast } from '../../app/use-toast';
   import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
@@ -64,7 +65,7 @@
     to,
     hasFilters,
     filterQuery,
-    resetFilters
+    resetFilters: resetValues
   } = useRunFilters();
   type RunPage = {
     items: Run[];
@@ -142,9 +143,11 @@
   function changePage(page: number) {
     void load(page);
   }
-  function changeSize() {
-    currentPage.value.page = 1;
-    resetResults();
+  const periodField = ref<InstanceType<typeof SelectField>>();
+  const pageError = ref('');
+  function resetFilters() {
+    periodField.value?.focus();
+    resetValues();
   }
   function resetResults() {
     runs.value = [];
@@ -267,13 +270,14 @@
     return stamp ? formatClock(stamp).slice(0, 5) : '—';
   };
   let loadController: AbortController | undefined;
-  async function load(requestedPage?: number) {
+  async function load(requestedPage?: number, requestedSize?: number) {
+    pageError.value = '';
     loadController?.abort();
     const controller = new AbortController();
     loadController = controller;
     const sequence = ++loadSequence,
       selected = category.value,
-      { size } = currentPage.value,
+      size = requestedSize ?? currentPage.value.size,
       page = requestedPage ?? currentPage.value.page;
     loading.value = true;
     try {
@@ -319,7 +323,9 @@
         }
       }
     } catch (e) {
-      if (alive && sequence === loadSequence) error.value = errorText(e);
+      if (!alive || sequence !== loadSequence) return;
+      if (requestedPage !== undefined) pageError.value = errorText(e);
+      else error.value = errorText(e);
     } finally {
       if (alive && sequence === loadSequence) loading.value = false;
     }
@@ -629,6 +635,7 @@
       <div class="batch-filters" :class="{ 'show-extra': moreFilters }">
         <label
           >时间范围<SelectField
+            ref="periodField"
             v-model="period"
             label="时间范围"
             :options="[
@@ -829,20 +836,25 @@
           ></div
         ></div
       >
-      <div v-if="lastRead" class="pagination" aria-label="批次记录分页"
+      <div
+        v-if="lastRead"
+        v-keep-page-visible="loading"
+        class="pagination"
+        aria-label="批次记录分页"
         ><span class="subtle" role="status"
           >共 {{ currentPage.total }} 个批次 · 第 {{ currentPage.page }} / {{ pageCount }} 页 ·
           当前页 {{ runs.length }} 条</span
         ><SelectField
-          v-model="currentPage.size"
+          :model-value="currentPage.size"
           label="每页批次数"
           :options="[
             { value: 50, label: '50 条 / 页' },
             { value: 100, label: '100 条 / 页' },
             { value: 200, label: '200 条 / 页' }
           ]"
-          @change="changeSize" /><PageNavigation
+          @update:model-value="load(1, Number($event))" /><PageNavigation
           v-if="runs.length"
+          :request-error="pageError"
           :page="currentPage.page"
           :total-pages="pageCount"
           :disabled="loading"

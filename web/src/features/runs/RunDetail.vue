@@ -20,6 +20,7 @@
   import StatusBadge from '../../components/StatusBadge.vue';
   import DateTime from '../../components/DateTime.vue';
   import SelectField from '../../components/SelectField.vue';
+  import { vHoldHeight } from '../../lib/motion/pagination';
   import PageNavigation from '../../components/PageNavigation.vue';
   import { formatClock, formatTime } from '../../lib/format/date';
   import { statusNames } from '../../app/labels';
@@ -395,6 +396,7 @@
           <div
             v-show="sections.records"
             id="run-detail-records"
+            v-hold-height="records.busy && !records.loaded"
             class="detail-section-content"
             role="region"
             aria-label="运行记录"
@@ -407,7 +409,10 @@
                   :key="option.value"
                   :aria-pressed="filter === option.value"
                   @click="filter = option.value"
-                  >{{ option.label }} <span v-if="records.loaded">{{ option.count }}</span></button
+                  >{{ option.label }}
+                  <span v-if="records.directories.length || records.loaded">{{
+                    option.count
+                  }}</span></button
                 >
               </div>
               <SelectField v-model="directory" :options="directoryOptions" label="记录目录筛选" />

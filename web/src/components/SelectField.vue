@@ -54,6 +54,7 @@
     await nextTick();
     reveal();
   }
+  defineExpose({ focus: () => trigger.value?.focus({ preventScroll: true }) });
   function reveal() {
     const option = document.getElementById(`${id}-${active.value}`),
       list = menu.value;

@@ -82,6 +82,7 @@
   type LoadOptions = {
     /** Reload in the background without the busy state or resetting the selection anchor. */
     quiet?: boolean;
+    previousPage?: number;
     /** During a quiet load, keep the visible rows in place and refresh them by ID. */
     keepRows?: boolean;
     /** Checked before applying the response; false defers it behind the update notice. */
@@ -405,7 +406,14 @@
       }
     }
   }
-  async function load({ quiet = false, keepRows = true, canApply }: LoadOptions = {}) {
+  const failedPage = ref<{ number: number; message: string }>();
+  async function load({
+    quiet = false,
+    keepRows = true,
+    canApply,
+    previousPage
+  }: LoadOptions = {}) {
+    failedPage.value = undefined;
     listController?.abort();
     statusController?.abort();
     const controller = new AbortController();
@@ -490,6 +498,11 @@
         scheduleSync();
     } catch (e) {
       if (request === listRequest) {
+        if (previousPage !== undefined) {
+          failedPage.value = { number: pageNumber.value, message: errorText(e) };
+          pageNumber.value = previousPage;
+          return;
+        }
         error.value = errorText(e);
         if (canApply) directoryUpdateAvailable.value = true;
         if (quiet && (q.value || kind.value || processingStatus.value)) scheduleSync();
@@ -930,8 +943,17 @@
   }));
   function changePage(number: number) {
     clearTimeout(searchTimer);
+    const previousPage =
+      currentPage.value && number !== pageNumber.value ? pageNumber.value : undefined;
     pageNumber.value = number;
-    void load();
+    void load({ previousPage });
+  }
+  function retryPage() {
+    if (!failedPage.value) return;
+    optionsPanel.value
+      ?.querySelector<HTMLInputElement>('.page-jump input')
+      ?.focus({ preventScroll: true });
+    changePage(failedPage.value.number);
   }
   const overviewExpanded = ref(false);
   const directoryExpanded = ref(false);
@@ -1123,7 +1145,8 @@
           v-model:status="processingStatus"
           v-model:limit="limit"
           :page="currentPage"
-          :page-number="pageNumber"
+          :page-number="page ? Math.floor(page.offset / page.limit) + 1 : pageNumber"
+          :page-count="page ? Math.max(1, Math.ceil(page.total / page.limit)) : 0"
           :busy="busy"
           :failed="!!error"
           :updating="!!page && !currentPage && !error"
@@ -1156,6 +1179,10 @@
               "
           /></div>
         </LibraryToolbar>
+        <div v-if="failedPage" role="alert" class="notice error"
+          >{{ failedPage.message }}
+          <button @click="retryPage">重试</button>
+        </div>
         <div v-if="page?.error" class="notice error">目录同步失败：{{ errorText(page.error) }}</div>
       </div>
       <div class="library-header-anchor">

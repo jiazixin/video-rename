@@ -43,6 +43,7 @@
   const emit = defineEmits<{ changed: []; notice: [message: string] }>();
   const show = ref(false),
     busy = ref(false),
+    paging = ref(false),
     history = ref(false),
     diagnostics = ref(''),
     error = ref(''),
@@ -92,7 +93,9 @@
     error.value = errorText(e);
   }
   async function loadPage(next: number) {
+    paging.value = visible.value.length > 0;
     busy.value = true;
+    error.value = '';
     try {
       if (previewKey.value) {
         const data = await api<{ batches: Batch[]; items: typeof visible.value }>(
@@ -111,6 +114,7 @@
     } catch (e) {
       report(e);
     } finally {
+      paging.value = false;
       busy.value = false;
     }
   }
@@ -271,10 +275,10 @@
         <p v-if="showRules" class="help"
           >按文件夹独立编号，跳过已标记的图片和音频，保留已有号码。按名称自然升序排列，默认图片、音频分别编号。启用共用序号时先图片后音频。</p
         >
-        <p v-if="busy" class="help"
+        <p v-if="busy && !paging" class="help"
           >关闭前会再次确认；正在改名的目录会安全恢复，已完成的目录保留。</p
         >
-        <p v-if="busy" role="status">{{ progress || '正在处理，请稍候…' }}</p>
+        <p v-if="busy && !paging" role="status">{{ progress || '正在处理，请稍候…' }}</p>
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
         <NumberingDiagnostics v-if="diagnostics" :message="error" :diagnostics="diagnostics" />
         <template v-if="!history && batches.length">

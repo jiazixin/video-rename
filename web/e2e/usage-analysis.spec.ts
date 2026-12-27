@@ -1,6 +1,6 @@
 import { usageFixture, checkTrendLabels } from './usage-fixture'
 import { bodyRows, defined } from './support'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 
 const scatter = (page: Page) => page.getByRole('img', { name: /^批次大小与批次耗时散点图/ })
 /** The hover detail of the scatter plot, apart from the line charts' tooltips. */
@@ -619,6 +619,151 @@ for (const tab of ['analysis', 'tokens'] as const) {
   const api = tab === 'analysis' ? 'runs' : 'usage'
   const data = () => (tab === 'analysis' ? fixture() : usageFixture())
   const name = tab === 'analysis' ? '运行指标' : '用量概览'
+  test(name + ' 翻页保留焦点、滚动及已展开的数据表，失败保留原页', async ({ page }) => {
+    await login(page)
+    const endpoint = '**/api/' + api + '/analytics*'
+    const report = data()
+    report.batches.total = 85
+    await page.route(endpoint, (route) => route.fulfill({ json: report }))
+    await page.goto('/usage/' + tab)
+    await page.getByText('数据表', { exact: true }).first().click()
+    const panel = page.getByRole('region', { name: '批次明细' })
+    const next = panel.getByRole('button', { name: '下一页' })
+    const sort = panel.getByRole('button', { name: /排序$/ })
+    for (const [i, width] of [1440, 390].entries()) {
+      await page.setViewportSize({ width, height: 844 })
+      await next.scrollIntoViewIfNeeded()
+      await next.focus()
+      const before = await page.evaluate(() => scrollY)
+      expect(before).toBeGreaterThan(0)
+      let pending: Route | undefined
+      await page.route(
+        endpoint,
+        (route) => {
+          pending = route
+        },
+        { times: 1 }
+      )
+      await next.press('Enter')
+      await expect.poll(() => pending?.request().url()).toContain(`offset=${(i + 1) * 20}`)
+      await expect(next).toBeFocused()
+      await expect(next).toBeDisabled()
+      expect(await page.evaluate(() => scrollY)).toBe(before)
+      if (i) await sort.focus()
+      await defined(pending).fulfill({
+        json: { ...report, batches: { ...report.batches, offset: (i + 1) * 20 } }
+      })
+      await expect(panel).toContainText(`第 ${i + 2} / 5 页`)
+      await expect(i ? sort : next).toBeFocused()
+      await expect(page.locator('.usage-trend-table').first()).toBeVisible()
+      expect(await page.evaluate(() => scrollY)).toBe(before)
+    }
+    await page.route(
+      endpoint,
+      (route) =>
+        route.fulfill({
+          status: 500,
+          json: { error: { code: 'internal' } }
+        }),
+      { times: 1 }
+    )
+    await next.press('Enter')
+    await expect(panel.getByRole('alert')).toBeInViewport()
+    await expect(panel).toContainText('第 3 / 5 页')
+    await expect(next).toBeFocused()
+    await expect(next).toBeEnabled()
+  })
+
+  test(name + ' 切换明细排序期间保留焦点、滚动和展开状态，主动移开后不抢焦点', async ({ page }) => {
+    await login(page)
+    const endpoint = '**/api/' + api + '/analytics*'
+    const original = data()
+    original.batches.offset = 20
+    original.batches.total = 24
+    await page.route(endpoint, (route) => route.fulfill({ json: original }))
+    await page.goto('/usage/' + tab + '?page=2')
+    const details = page.getByRole('region', { name: '批次明细' })
+    const sort = details.getByRole('button', { name: /排序$/ })
+    const period = page.getByRole('combobox', { name: '时间范围' })
+    const trend = page.getByText('数据表', { exact: true }).first()
+    await trend.click()
+    await expect(details).toContainText('第 2 / 2 页')
+    const orders = tab === 'analysis' ? ['duration', 'size'] : ['recent', 'tokens']
+    for (const [i, order] of orders.entries()) {
+      const leave = i === 1
+      if (leave) await page.setViewportSize({ width: 390, height: 844 })
+      await sort.scrollIntoViewIfNeeded()
+      await sort.focus()
+      const before = await page.evaluate(() => scrollY)
+      let pending: Route | undefined
+      await page.route(
+        endpoint,
+        (route) => {
+          pending = route
+        },
+        { times: 1 }
+      )
+      await sort.press(leave ? 'Space' : 'Enter')
+      await expect.poll(() => pending?.request().url()).toContain('sort=' + order)
+      const route = defined(pending)
+      expect(new URL(route.request().url()).searchParams.get('offset')).toBe('0')
+      await expect(sort).toBeFocused()
+      await expect(details.getByRole('status')).toHaveText('正在排序…')
+      await expect(bodyRows(details)).toHaveCount(0)
+      expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, 0)
+      if (leave) await period.focus()
+      const sorted = data()
+      sorted.batches.items.reverse()
+      await route.fulfill({ json: sorted })
+      await expect(bodyRows(details)).toHaveCount(sorted.batches.items.length)
+      await expect(bodyRows(details).first().getByRole('link')).toHaveAccessibleName(
+        `查看批次 #${defined(sorted.batches.items[0]).id}`
+      )
+      await expect(details).toContainText('第 1 / 1 页')
+      await expect(leave ? period : sort).toBeFocused()
+      await expect(page.locator('.usage-trend-table').first()).toBeVisible()
+    }
+  })
+
+  test(name + ' 连续排序只采纳最新请求，失败时保留排序焦点并可重试', async ({ page }) => {
+    await login(page)
+    const endpoint = '**/api/' + api + '/analytics*'
+    await page.route(endpoint, (route) => route.fulfill({ json: data() }))
+    await page.goto('/usage/' + tab)
+    const details = page.getByRole('region', { name: '批次明细' })
+    const sort = details.getByRole('button', { name: /排序$/ })
+    await sort.focus()
+    const aborted = page.waitForEvent('requestfailed', (req) =>
+      req.url().includes('/api/' + api + '/analytics')
+    )
+    let first: Route | undefined
+    await page.route(
+      endpoint,
+      (route) => {
+        first = route
+      },
+      { times: 1 }
+    )
+    await page.keyboard.press('Enter')
+    await expect.poll(() => !!first).toBe(true)
+    await expect(sort).toBeFocused()
+    await page.route(
+      endpoint,
+      (route) => route.fulfill({ status: 500, json: { error: { code: 'internal' } } }),
+      { times: 1 }
+    )
+    await page.keyboard.press('Enter')
+    await aborted
+    await defined(first).fulfill({ json: data() })
+    await expect(details.getByRole('alert')).toContainText('服务暂时无法完成请求')
+    await expect(bodyRows(details)).toHaveCount(0)
+    await expect(sort).toBeFocused()
+    await details.getByRole('button', { name: '重试' }).click()
+    await expect(bodyRows(details)).toHaveCount(data().batches.items.length)
+    await expect(details.getByRole('alert')).toHaveCount(0)
+    await expect(sort).toBeFocused()
+  })
+
   test(name + ' 窄屏明细首行显示批次和核心数据，模型与配置名称可换行', async ({ page }) => {
     await login(page)
     await page.route('**/api/' + api + '/analytics*', (route) => route.fulfill({ json: data() }))

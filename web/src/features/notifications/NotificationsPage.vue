@@ -9,6 +9,7 @@
   import { errorText } from '../../app/errors';
   import { useToast } from '../../app/use-toast';
   import DateTime from '../../components/DateTime.vue';
+  import { vKeepPageVisible } from '../../lib/motion/pagination';
   import PageNavigation from '../../components/PageNavigation.vue';
   import SelectField from '../../components/SelectField.vue';
   import { computed, ref, onMounted, onUnmounted } from 'vue';
@@ -399,11 +400,7 @@
     <div class="section-heading"
       ><h2>最近发送记录</h2
       ><button :disabled="historyLoading" @click="logs"><RefreshCw :size="14" />刷新</button></div
-    ><div v-if="historyError" class="notice error" role="alert"
-      >发送记录读取失败。{{ historyError }}
-      <span v-if="lastRead">仍显示 {{ lastRead.at }} 读取的第 {{ lastRead.page }} 页。</span>
-      <button :disabled="historyLoading" @click="logs">重试</button></div
-    ><p v-else-if="historyLoading && !lastRead" role="status">正在读取发送记录…</p>
+    ><p v-if="historyLoading && !lastRead && !historyError" role="status">正在读取发送记录…</p>
     <div class="panel"
       ><div
         v-if="lastRead"
@@ -429,7 +426,11 @@
         ><p v-if="!history.length" class="empty compact"
           >暂无发送记录。保存并启用渠道后，新批次结束时会在这里显示结果。</p
         ></div
-      ><div class="pagination" aria-label="通知发送记录分页"
+      ><div v-if="historyError" class="notice error" role="alert"
+        >发送记录读取失败。{{ historyError }}
+        <span v-if="lastRead">仍显示 {{ lastRead.at }} 读取的第 {{ lastRead.page }} 页。</span>
+        <button :disabled="historyLoading" @click="logs">重试</button></div
+      ><div v-keep-page-visible="historyLoading" class="pagination" aria-label="通知发送记录分页"
         ><span v-if="lastRead" class="subtle"
           >共 {{ total }} 条记录 · 第 {{ pageNumber }} / {{ totalPages }} 页 · 当前页
           {{ history.length }} 条</span

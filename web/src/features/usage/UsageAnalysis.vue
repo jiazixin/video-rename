@@ -37,6 +37,11 @@
     toTime,
     page,
     report,
+    sorting,
+    paging,
+    pageError,
+    sortBatches,
+    retrySort,
     latest,
     rangeText,
     loading,
@@ -184,16 +189,15 @@
       !data.profiles.length
     );
   });
-  // The failure list cycles through its three orders.
   const nextSorts = { recent: 'duration', duration: 'size', size: 'recent' } as const;
   const sortNames = { recent: '按时间排序', duration: '按耗时排序', size: '按规模排序' } as const;
   function cycleSort() {
-    sort.value = nextSorts[sort.value];
+    sortBatches(sort, nextSorts[sort.value]);
   }
 </script>
 <template>
   <div class="analysis">
-    <div v-if="error" role="alert" class="notice error"
+    <div v-if="error && !sorting" role="alert" class="notice error"
       >{{ error }}<span v-if="lastRead">刷新失败，仍显示 {{ lastRead }} 的结果。</span
       ><button @click="load()">重试</button></div
     >
@@ -526,23 +530,33 @@
             <h2>批次明细</h2>
             <div class="usage-detail-tools">
               <button
+                ref="sortButton"
                 class="table-sort"
                 :class="{ active: sort !== 'recent' }"
-                @click="cycleSort()"
+                @click="cycleSort"
                 >{{ sortNames[sort] }}</button
               >
-              <span class="subtle"
+              <span v-if="sorting && !error" role="status" class="subtle">正在排序…</span>
+              <span v-else-if="!sorting" class="subtle"
                 >共 {{ report.batches.total }} 个批次 · 第 {{ page }} / {{ totalPages }} 页</span
               >
               <PageNavigation
                 :page="page"
                 :total-pages="totalPages"
-                :disabled="loading"
-                @change="page = $event"
+                :disabled="loading || sorting"
+                :request-error="pageError"
+                @change="load(false, $event)"
               />
             </div>
           </div>
-          <div v-if="report.batches.items.length" class="table-scroll usage-ledger" tabindex="0"
+          <div v-if="sorting && error" role="alert" class="notice error"
+            >{{ error }}<button @click="retrySort">重试</button></div
+          >
+          <div
+            v-else-if="report.batches.items.length"
+            class="table-scroll usage-ledger"
+            tabindex="0"
+            :inert="sorting || paging"
             ><table class="batch-report analysis-detail">
               <thead
                 ><tr

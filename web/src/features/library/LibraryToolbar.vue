@@ -6,9 +6,10 @@
   import PageNavigation from '../../components/PageNavigation.vue';
   import SelectField from '../../components/SelectField.vue';
 
-  const { page, pageNumber, busy, failed, updating, multi } = defineProps<{
+  const { page, pageNumber, pageCount, busy, failed, updating, multi } = defineProps<{
     page: Page | undefined;
     pageNumber: number;
+    pageCount: number;
     busy: boolean;
     failed: boolean;
     updating: boolean;
@@ -38,11 +39,15 @@
   ];
   const limits = [50, 100, 200].map((value) => ({ value, label: `${value} 项 / 页` }));
   const searchInput = ref<HTMLInputElement>();
+  const types = ref<HTMLElement>();
 
   function filter(value: string, clearStatus = false) {
     if (kind.value === value && !clearStatus) return;
     kind.value = value;
-    if (clearStatus) status.value = '';
+    if (clearStatus) {
+      status.value = '';
+      types.value?.querySelector('button')?.focus({ preventScroll: true });
+    }
     emit('change', 1);
   }
   function clearSearch() {
@@ -78,7 +83,7 @@
 <template>
   <div class="directory-tools">
     <div class="type-filters">
-      <div class="types" role="group" aria-label="类型筛选">
+      <div ref="types" class="types" role="group" aria-label="类型筛选">
         <button
           v-for="item in kinds"
           :key="item.value"
@@ -161,20 +166,20 @@
         <span v-else-if="!updating" class="stamp">{{ failed ? '未能加载' : '等待首次同步' }}</span>
       </div>
       <slot />
-      <div class="paging" :class="{ 'single-page': page && page.total <= limit }">
+      <div class="paging" :class="{ 'single-page': pageCount === 1 }">
         <SelectField
           v-model="limit"
           label="每页条目数"
           :options="limits"
           @change="emit('change', 1)"
         />
-        <span v-if="page" class="divider" />
+        <span v-if="pageCount" class="divider" />
         <PageNavigation
-          v-if="page"
+          v-if="pageCount"
           numbered
           :page="pageNumber"
-          :total-pages="Math.ceil(page.total / limit)"
-          :disabled="busy"
+          :total-pages="pageCount"
+          :disabled="busy || !page"
           @change="emit('change', $event)"
         />
       </div>
@@ -413,6 +418,13 @@
     .types button {
       min-width: var(--control-touch-area);
     }
+    .summary [role='status'] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
     .types button:not([aria-pressed='true']) small,
     .summary .divider,
     .amount {
@@ -444,6 +456,10 @@
     }
   }
   @container (max-width: 350px) {
+    /* Keep the pager on its own line when the reset or jump action appears. */
+    .paging :deep(.page-navigation) {
+      flex-basis: 100%;
+    }
     .mode-label span {
       display: none;
     }

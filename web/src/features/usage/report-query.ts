@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch, type Ref } from 'vue'
 import { api } from '../../app/api'
 import { errorText } from '../../app/errors'
 import {
@@ -127,21 +127,33 @@ export function useReportQuery<T extends UsageReport | AnalysisReport>(
   const key = computed(() =>
     JSON.stringify([paramsKey.value, page.value, preset.value === 'custom' ? dates.value : null])
   )
-  const report = computed(() => (last.value?.key === key.value ? last.value.data : undefined))
+  // Local page changes use the same range and overview. Commit the page
+  // with its rows so a failed request leaves the current page usable.
+  const paging = ref(false)
+  const pageError = ref('')
+  const sortTarget = ref<string>()
+  const sortButton = useTemplateRef<HTMLButtonElement>('sortButton')
+  const sorting = computed(() => sortTarget.value === key.value)
+  const report = computed(() =>
+    last.value?.key === key.value || sorting.value ? last.value?.data : undefined
+  )
   const latest = computed(() => last.value?.data)
   const lastRead = computed(() => (report.value ? last.value?.at : undefined))
   const rangeText = computed(() =>
-    report.value
-      ? `${formatTime(report.value.range.from)} 至 ${formatTime(report.value.range.to)}（不含结束时刻）`
+    latest.value
+      ? `${formatTime(latest.value.range.from)} 至 ${formatTime(latest.value.range.to)}（不含结束时刻）`
       : ''
   )
   function invalidate() {
     controller?.abort()
+    paging.value = false
+    pageError.value = ''
+    if (sortTarget.value !== key.value) sortTarget.value = undefined
     error.value = ''
     validation.value = ''
     loading.value = false
   }
-  async function load(validate = false) {
+  async function load(validate = false, requestedPage?: number) {
     invalidate()
     const range =
       frozenRange ??
@@ -156,7 +168,8 @@ export function useReportQuery<T extends UsageReport | AnalysisReport>(
     for (const [name, value] of Object.entries(filters())) {
       if (value !== undefined && value !== '') params.set(name, String(value))
     }
-    params.set('offset', String((page.value - 1) * 20))
+    paging.value = requestedPage !== undefined
+    params.set('offset', String(((requestedPage ?? page.value) - 1) * 20))
     const request = new AbortController()
     controller = request
     loading.value = true
@@ -165,11 +178,27 @@ export function useReportQuery<T extends UsageReport | AnalysisReport>(
       if (request.signal.aborted) return
       page.value = Math.floor(data.batches.offset / data.batches.limit) + 1
       last.value = { data, key: key.value, at: formatTime(new Date()) }
+      sortTarget.value = undefined
     } catch (e) {
-      if (!request.signal.aborted) error.value = errorText(e)
+      if (request.signal.aborted) return
+      if (paging.value) pageError.value = errorText(e)
+      else error.value = errorText(e)
     } finally {
-      if (controller === request) loading.value = false
+      if (controller === request) {
+        loading.value = false
+        paging.value = false
+      }
     }
+  }
+  function sortBatches<S extends string>(order: Ref<S>, next: NoInfer<S>) {
+    order.value = next
+    page.value = 1
+    sortTarget.value = key.value
+  }
+  function retrySort() {
+    // Retry disappears immediately. Never move focus when the response arrives.
+    sortButton.value?.focus({ preventScroll: true })
+    void load()
   }
   function refresh() {
     page.value = 1
@@ -212,6 +241,11 @@ export function useReportQuery<T extends UsageReport | AnalysisReport>(
     toTime,
     page,
     report,
+    sorting,
+    paging,
+    pageError,
+    sortBatches,
+    retrySort,
     latest,
     rangeText,
     loading,

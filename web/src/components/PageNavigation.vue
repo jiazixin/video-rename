@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, ref, watch, useId } from 'vue';
+  import { computed, ref, watch, useId, useTemplateRef } from 'vue';
   import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '@lucide/vue';
   const {
     page,
@@ -8,6 +8,7 @@
     disabled,
     label = '分页导航',
     previousLabel = '上一页',
+    requestError = '',
     nextLabel = '下一页'
   } = defineProps<{
     page: number;
@@ -17,6 +18,7 @@
     label?: string;
     previousLabel?: string;
     nextLabel?: string;
+    requestError?: string;
   }>();
   const emit = defineEmits<{ change: [page: number] }>();
   const errorID = useId();
@@ -27,6 +29,22 @@
     const first = Math.max(1, Math.min(page - 2, count.value - size + 1));
     return Array.from({ length: size }, (_, index) => first + index);
   });
+  const navigation = useTemplateRef<HTMLElement>('navigation');
+  const focused = ref<string | number>();
+  // A native disabled control drops keyboard focus. Lock the active control
+  // with aria-disabled and the command guards, and disable the others normally.
+  function control(id: string | number, unavailable = false) {
+    return {
+      disabled: unavailable || (disabled && focused.value !== id),
+      'aria-disabled': disabled || undefined,
+      onFocus: () => {
+        focused.value = id;
+      },
+      onBlur: () => {
+        focused.value = undefined;
+      }
+    };
+  }
   const draft = ref(String(page)),
     error = ref('');
   function resetJump() {
@@ -45,15 +63,36 @@
       return;
     resetJump();
   }
-  watch(() => page, resetJump);
-  watch(count, () => {
-    error.value = '';
+  watch([() => page, count], ([value], [previous]) => {
+    if (value !== previous) resetJump();
+    else error.value = '';
+    const nav = navigation.value;
+    const active = document.activeElement;
+    if (!nav || !nav.contains(active)) return;
+    // Numbered links turn into the current-page input. At an edge the
+    // previous/next button can also become unavailable in this render.
+    requestAnimationFrame(() => {
+      if (!nav.isConnected) return;
+      if (
+        document.activeElement !== document.body &&
+        (document.activeElement !== active || !active?.matches(':disabled'))
+      )
+        return;
+      const target = nav.querySelector<HTMLInputElement>('input:not(:disabled)') ?? nav;
+      target.focus({ preventScroll: true });
+    });
   });
+  watch(
+    () => requestError,
+    (message) => {
+      if (message) resetJump();
+    }
+  );
   function go(value: number) {
-    if (disabled) return;
+    if (disabled || value < 1 || value > count.value) return;
     error.value = '';
-    draft.value = String(value);
     if (value !== page) emit('change', value);
+    else resetJump();
   }
   function jump() {
     if (disabled) return;
@@ -72,6 +111,8 @@
 </script>
 <template>
   <nav
+    ref="navigation"
+    tabindex="-1"
     class="page-navigation"
     :class="{ numbered }"
     :aria-label="label"
@@ -84,7 +125,7 @@
         class="page-edge"
         aria-label="首页"
         title="首页"
-        :disabled="disabled || page <= 1"
+        v-bind="control('first', page <= 1)"
         @click="go(1)"
         ><ChevronsLeft :size="16"
       /></button>
@@ -92,7 +133,7 @@
         type="button"
         :aria-label="previousLabel"
         :title="previousLabel"
-        :disabled="disabled || page <= 1"
+        v-bind="control('prev', page <= 1)"
         @click="go(page - 1)"
         ><ChevronLeft :size="16"
       /></button>
@@ -101,13 +142,13 @@
         ><span class="page-slash">/</span><span>{{ count }}</span
         ><span>页</span></span
       >
-      <template v-for="number in pageNumbers" :key="number">
+      <template v-for="number in pageNumbers" :key="number === page ? 'current' : number">
         <button
           v-if="number !== page"
           class="page-key"
           type="button"
           :aria-label="`第 ${number} 页`"
-          :disabled="disabled"
+          v-bind="control(number)"
           @click="go(number)"
           >{{ number }}</button
         >
@@ -123,7 +164,8 @@
               :aria-invalid="!!error"
               :aria-describedby="error ? errorID : undefined"
               :title="`输入 1–${count}，按 Enter 跳转`"
-              :disabled="disabled || count <= 1"
+              v-bind="control('input', count <= 1)"
+              :readonly="disabled"
               @focus="selectPage"
               @input="error = ''"
               @keydown.enter.prevent.stop="jump"
@@ -133,7 +175,7 @@
           <button
             v-if="draft !== String(page)"
             type="button"
-            :disabled="disabled || count <= 1"
+            v-bind="control('jump', count <= 1)"
             @mousedown.prevent
             @click="jump"
             >跳转</button
@@ -144,7 +186,7 @@
         type="button"
         :aria-label="nextLabel"
         :title="nextLabel"
-        :disabled="disabled || page >= count"
+        v-bind="control('next', page >= count)"
         @click="go(page + 1)"
         ><ChevronRight :size="16"
       /></button>
@@ -154,7 +196,7 @@
         class="page-edge"
         aria-label="末页"
         title="末页"
-        :disabled="disabled || page >= count"
+        v-bind="control('last', page >= count)"
         @click="go(count)"
         ><ChevronsRight :size="16"
       /></button>
@@ -169,14 +211,16 @@
           :aria-invalid="!!error"
           :aria-describedby="error ? errorID : undefined"
           :title="`输入 1–${count}，按 Enter 跳转`"
-          :disabled="disabled || count <= 1"
+          v-bind="control('input', count <= 1)"
+          :readonly="disabled"
           @input="error = ''"
           @keydown.enter.prevent.stop="jump"
           @keydown.esc.prevent.stop="resetJump"
         />页</label
-      ><button type="button" :disabled="disabled || count <= 1" @click="jump">跳转</button></div
+      ><button type="button" v-bind="control('jump', count <= 1)" @click="jump">跳转</button></div
     >
     <span v-if="error" :id="errorID" class="page-error" role="alert">{{ error }}</span>
+    <span v-else-if="requestError" class="page-error" role="alert">{{ requestError }}</span>
   </nav>
 </template>
 <style scoped>
@@ -211,12 +255,12 @@
     font-size: var(--font-size-12);
     line-height: var(--line-height-20);
   }
-  .page-navigation button:hover:not(:disabled) {
+  .page-navigation button:hover:not(:disabled, [aria-disabled='true']) {
     border-color: var(--palette-89bca7);
     background: var(--tone-green-bg);
     color: var(--tone-green-ink);
   }
-  .page-navigation button:disabled {
+  .page-navigation button:is(:disabled, [aria-disabled='true']) {
     opacity: 0.4;
     cursor: not-allowed;
   }

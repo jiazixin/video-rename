@@ -6,6 +6,7 @@
   import { formatTime } from '../../lib/format/date';
 
   import { errorText } from '../../app/errors';
+  import { vKeepPageVisible } from '../../lib/motion/pagination';
   import PageNavigation from '../../components/PageNavigation.vue';
   import { useToast } from '../../app/use-toast';
   import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -107,6 +108,8 @@
   const clearOpen = ref(false);
   const lastRead = ref('');
   const lastQuery = ref('');
+  const pageError = ref('');
+  const searchInput = ref<HTMLInputElement>();
 
   let seq = 0,
     detailSeq = 0,
@@ -130,22 +133,25 @@
       name: path.slice(i + 1) || '—'
     };
   }
-  async function load() {
+  async function load(request?: { pages: typeof pages.value; size: number }) {
+    pageError.value = '';
+    const size = request?.size ?? limit.value;
+    const requested = request?.pages ?? pages.value;
     const n = ++seq;
     controller?.abort();
     controller = new AbortController();
     busy.value = true;
     try {
       const params = new URLSearchParams({
-        limit: String(limit.value),
+        limit: String(size),
         q: q.value,
-        success_offset: String((pages.value.success - 1) * limit.value),
-        failure_offset: String((pages.value.failure - 1) * limit.value),
+        success_offset: String((requested.success - 1) * size),
+        failure_offset: String((requested.failure - 1) * size),
         from: from.value ? new Date(from.value + 'T00:00:00').toISOString() : '',
         to: to.value ? new Date(to.value + 'T23:59:59.999').toISOString() : ''
       });
       if (run.value) params.set('run', run.value);
-      if (lastQuery.value !== params.toString()) lastRead.value = '';
+      if (!request && lastQuery.value !== params.toString()) lastRead.value = '';
       const [data, ids] = await Promise.all([
         api<Report>(`/extractions?${params}`, { signal: controller.signal }),
         apiItems<number>('/logs/batches?category=extraction', { signal: controller.signal })
@@ -155,6 +161,7 @@
         lastQuery.value = params.toString();
 
         error.value = '';
+        limit.value = data.success.limit;
         report.value = data;
         const selectedRow = data[category.value].items.find((row) => row.id === selectedID.value);
         if (selectedRow && selected.value?.id !== selectedRow.id) void inspect(selectedRow);
@@ -168,7 +175,9 @@
           batches.value = [...ids, Number(run.value)].sort((a, b) => b - a);
       }
     } catch (e) {
-      if (n === seq) error.value = errorText(e);
+      if (n !== seq) return;
+      if (request) pageError.value = errorText(e);
+      else error.value = errorText(e);
     } finally {
       if (n === seq) busy.value = false;
     }
@@ -204,6 +213,7 @@
   }
   const filtered = computed(() => !!(q.value || run.value || from.value || to.value));
   function resetFilters() {
+    searchInput.value?.focus({ preventScroll: true });
     q.value = run.value = from.value = to.value = '';
     reset();
   }
@@ -215,8 +225,7 @@
     debounce = setTimeout(reset, 250);
   }
   function changePage(group: Category, value: number) {
-    pages.value[group] = value;
-    void load();
+    void load({ pages: { ...pages.value, [group]: value }, size: limit.value });
   }
   async function inspect(row: RecordItem) {
     selected.value = row;
@@ -275,7 +284,7 @@
         ><p>查看视频抽帧结果、缓存复用情况与失败原因。</p></div
       ><div class="history-heading-actions"
         ><button @click="clearOpen = true"><Trash2 :size="16" />清除全部抽帧记录</button
-        ><button :disabled="busy" @click="load"
+        ><button :disabled="busy" @click="load()"
           ><RefreshCw :size="16" :class="{ spin: busy }" />刷新</button
         ></div
       ></div
@@ -296,7 +305,7 @@
     <div class="extraction-history">
       <div v-if="error" role="alert" class="notice error"
         >{{ error }}<span v-if="lastRead">上次更新于 {{ lastRead }}</span
-        ><button @click="load">重试</button></div
+        ><button @click="load()">重试</button></div
       >
       <div
         class="panel filterbar extraction-filters log-filters"
@@ -304,6 +313,7 @@
       >
         <div class="search-input"
           ><Search :size="16" /><input
+            ref="searchInput"
             v-model="q"
             aria-label="搜索抽帧记录"
             placeholder="搜索视频名称或失败原因…"
@@ -397,21 +407,24 @@
             <span v-else>暂无{{ group.label }}记录</span></div
           ></div
         >
-        <div v-if="lastRead" class="pagination"
+        <div v-if="lastRead" v-keep-page-visible="busy" class="pagination"
           ><span class="subtle">按时间从新到旧</span
           ><SelectField
-            v-model="limit"
+            :model-value="limit"
             label="抽帧每页条目数"
             :options="[
               { value: 50, label: '50 项 / 页' },
               { value: 100, label: '100 项 / 页' },
               { value: 200, label: '200 项 / 页' }
             ]"
-            @change="reset" /><PageNavigation
+            @update:model-value="
+              load({ pages: { success: 1, failure: 1 }, size: Number($event) })
+            " /><PageNavigation
             v-if="report[group.id].total > 0"
             :page="pages[group.id]"
             :total-pages="Math.ceil(report[group.id].total / limit)"
             :disabled="busy"
+            :request-error="pageError"
             :previous-label="`上一页${group.label}`"
             :next-label="`下一页${group.label}`"
             @change="changePage(group.id, $event)"

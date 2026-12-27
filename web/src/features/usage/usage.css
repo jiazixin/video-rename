@@ -35,7 +35,8 @@
   background: var(--palette-eef6f1);
   border: 1px solid var(--palette-d4e6db);
   border-radius: var(--radius-6);
-  padding: var(--space-7) var(--space-8) var(--space-7) var(--space-11);
+  align-self: stretch;
+  padding-inline: var(--space-11) var(--space-8);
   white-space: nowrap;
 }
 .usage-run-chip button {
@@ -318,6 +319,15 @@
 /* Reflow the same table under its own headers, keeping the key figures beside each batch. */
 .usage-ledger {
   container-type: inline-size;
+}
+/* Keep the scroll height while a different batch order or page is in flight. */
+.usage-ledger[inert],
+.usage-switching-run > :is(.usage-kpis, .usage-notes, .usage-stack) {
+  visibility: hidden;
+}
+.usage-switching-run [data-selected-run] {
+  visibility: visible;
+  cursor: progress;
 }
 @container (width < 870px) {
   table.batch-report,
