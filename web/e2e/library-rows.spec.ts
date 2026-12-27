@@ -172,17 +172,17 @@ test('多选框与行居中，目录悬停留白不改变名称起点', async ({
   }
 })
 
-async function expectNameSurface(button: Locator) {
-  await expect(button).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  await expect(button).toHaveCSS('color', 'rgb(23, 35, 31)')
+const activeNameColor = 'rgb(23, 107, 80)'
+
+async function expectActiveName(button: Locator) {
+  await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(button).toHaveCSS('color', activeNameColor)
+  await expect(button).toHaveCSS('border-width', '0px')
   await expect(button).toHaveCSS('border-radius', '7px')
-  await expect(button).toHaveCSS(
-    'box-shadow',
-    /rgb\(176, 198, 186\) 0px 0px 0px 1px, .* 0px 2px 4px 0px, .* 0px 4px 10px 0px/
-  )
+  await expect(button).toHaveCSS('box-shadow', 'none')
 }
 
-test('文件名和目录名在普通行、选中行及键盘焦点下均显示白底浮层', async ({ page }) => {
+test('文件名和目录名悬停时只变字色，键盘聚焦时保留外轮廓', async ({ page }) => {
   await openLibrary(page)
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   for (const name of ['双击或按 Enter 重命名 VID_20260920_001.mp4', '返回定位测试']) {
@@ -194,21 +194,29 @@ test('文件名和目录名在普通行、选中行及键盘焦点下均显示�
       await button.hover()
       await expect(button).toHaveCSS('height', '34px')
       await expect(button).toHaveCSS('padding-inline', '8px')
-      await expectNameSurface(button)
+      await expectActiveName(button)
+      await expect(button).toHaveCSS('outline-style', 'none')
+      await expect(row.getByRole('rowheader')).toHaveCSS(
+        'background-color',
+        selected ? 'rgb(232, 246, 239)' : 'rgb(246, 250, 248)'
+      )
       if (name === '返回定位测试')
-        await expect(button.locator('svg')).toHaveCSS('color', 'rgb(31, 101, 78)')
+        await expect(button.locator('svg')).toHaveCSS('color', activeNameColor)
       const icon = defined(await row.locator('.file-symbol').boundingBox())
       const text = defined(await button.locator('.name-text').boundingBox())
       expect(text.x - icon.x - icon.width).toBe(12)
       await page.mouse.move(0, 0)
       await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(button).toHaveCSS('color', 'rgb(27, 27, 27)')
       await expect(button).toHaveCSS('box-shadow', 'none')
+      if (name === '返回定位测试')
+        await expect(button.locator('svg')).toHaveCSS('color', 'rgb(98, 120, 109)')
     }
     await button.focus()
     await button.press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect(button).toBeFocused()
-    await expectNameSurface(button)
+    await expectActiveName(button)
     await expect(button).toHaveCSS('outline-style', 'solid')
     await expect(checkbox).toBeChecked()
   }

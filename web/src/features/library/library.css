@@ -39,9 +39,9 @@
   background: transparent;
   min-height: var(--file-symbol-height);
   padding: 0 var(--name-inset);
-  /* Extend the hover surface into the gap without shifting the name. */
+  /* Extend the hit area into the gap without shifting the name. */
   margin-inline-start: calc(-1 * var(--name-inset));
-  transition: none;
+  transition: color var(--motion-hover) linear;
   font-size: var(--font-size-12);
   text-align: left;
   max-width: 320px;
@@ -51,18 +51,18 @@
   line-height: var(--line-height-20);
 }
 .file-name .name-button:is(:hover, :focus-visible) {
-  background: var(--palette-ffffff);
-  color: var(--library-name-ink);
-  box-shadow: var(--library-name-shadow);
+  background: transparent;
+  color: var(--library-sort-ink);
 }
 .name-button:focus-visible {
   outline-offset: var(--space-2);
 }
 .name-button svg {
   color: var(--library-name-arrow);
+  transition: color var(--motion-hover) linear;
 }
 .name-button:is(:hover, :focus-visible) svg {
-  color: var(--library-name-arrow-active);
+  color: inherit;
 }
 .name-text {
   display: block;
