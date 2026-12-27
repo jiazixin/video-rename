@@ -3,7 +3,7 @@
   import { formatPlaybackTime } from '../../lib/format/date';
   import PlaybackSpeedMenu from './PlaybackSpeedMenu.vue';
   import { readVideoPreferences, writeVideoPreferences } from './video-preferences';
-  import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue';
+  import { ref, shallowRef, onMounted, onBeforeUnmount, computed, watch } from 'vue';
   import {
     Play,
     Pause,
@@ -38,7 +38,76 @@
     fullscreen = ref(false),
     speed = ref(initialPreferences.speed);
   const aspectRatio = ref('16 / 9');
-  const isLoadingSource = ref(true);
+  const isLoadingMetadata = ref(true);
+  const active = shallowRef({ src, id: 0 });
+  const previous = shallowRef<{ src: string; id: number; player: HTMLVideoElement }>();
+  const layers = computed(() => (previous.value ? [active.value, previous.value] : [active.value]));
+  const slowSwitch = ref(false);
+  const loadingHintDelayMs = 500;
+  const maxCoveredMediaSeconds = 0.25;
+  let hintTimer: number | undefined;
+  let frameRequest: number | undefined;
+  let playAttempt = 0;
+
+  function attachVideo(el: unknown) {
+    if (el instanceof HTMLVideoElement) video.value = el;
+  }
+  function release(v: HTMLVideoElement) {
+    v.pause();
+    v.removeAttribute('src');
+    v.load();
+  }
+  function cancelFrame() {
+    if (frameRequest !== undefined) video.value?.cancelVideoFrameCallback(frameRequest);
+    frameRequest = undefined;
+  }
+  // Leave the last visible video paused on top. Reusing its native frame also preserves colour.
+  function switchSource(next: string) {
+    const v = video.value;
+    if (!v) return;
+    cancelFrame();
+    const old = active.value;
+    active.value = { src: next, id: old.id + 1 };
+    if (previous.value) {
+      // A rapid second switch discards the intermediate clip before it ever becomes visible.
+      release(v);
+      return;
+    }
+    v.pause();
+    previous.value = { ...old, player: v };
+    hintTimer = window.setTimeout(() => {
+      slowSwitch.value = true;
+    }, loadingHintDelayMs);
+  }
+  function syncAspectRatio() {
+    const v = video.value;
+    if (v?.videoWidth && v.videoHeight) aspectRatio.value = String(v.videoWidth / v.videoHeight);
+  }
+  function revealVideo() {
+    if (!previous.value) return;
+    cancelFrame();
+    window.clearTimeout(hintTimer);
+    slowSwitch.value = false;
+    release(previous.value.player);
+    previous.value = undefined;
+    syncAspectRatio();
+  }
+  function watchFrames(v: HTMLVideoElement) {
+    if (!previous.value || typeof v.requestVideoFrameCallback !== 'function') return;
+    let firstTime: number | undefined;
+    // 'playing' can precede a stationary first frame while the audio clock starts.
+    const onFrame: VideoFrameRequestCallback = (_, { mediaTime }) => {
+      if (v !== video.value || !previous.value) return;
+      if (firstTime !== undefined && mediaTime > firstTime) {
+        frameRequest = undefined;
+        revealVideo();
+        return;
+      }
+      firstTime = mediaTime;
+      frameRequest = v.requestVideoFrameCallback(onFrame);
+    };
+    frameRequest = v.requestVideoFrameCallback(onFrame);
+  }
   function persistPreferences() {
     writeVideoPreferences({
       speed: speed.value,
@@ -72,10 +141,32 @@
   }
   function onLoadedMetadata() {
     const v = video.value;
-    if (v?.videoWidth && v.videoHeight) aspectRatio.value = String(v.videoWidth / v.videoHeight);
+    if (!v) return;
+    if (!previous.value) syncAspectRatio();
     applyPreferences();
-    isLoadingSource.value = false;
+    isLoadingMetadata.value = false;
     syncTimeline();
+    watchFrames(v);
+  }
+  function onTimeUpdate() {
+    syncTimeline();
+    // Fall back to playback progress for older browsers and sparse or single-frame tracks.
+    if (
+      previous.value &&
+      !paused.value &&
+      !video.value?.seeking &&
+      current.value > 0 &&
+      (frameRequest === undefined || current.value >= maxCoveredMediaSeconds)
+    )
+      revealVideo();
+  }
+  function onPause() {
+    syncTimeline();
+    if (paused.value) revealVideo();
+  }
+  function onVideoError() {
+    revealVideo();
+    error.value = '无法播放此视频，文件可能不可用或浏览器不支持其编码。';
   }
   function syncVolume() {
     const v = video.value;
@@ -88,7 +179,7 @@
   function syncRate() {
     const v = video.value;
     if (!v) return;
-    if (isLoadingSource.value) {
+    if (isLoadingMetadata.value) {
       if (v.defaultPlaybackRate !== speed.value) v.defaultPlaybackRate = speed.value;
       if (v.playbackRate !== speed.value) v.playbackRate = speed.value;
       return;
@@ -98,24 +189,31 @@
     v.defaultPlaybackRate = v.playbackRate;
     persistPreferences();
   }
+  async function play(v: HTMLVideoElement) {
+    const attempt = ++playAttempt;
+    try {
+      await v.play();
+    } catch (cause) {
+      if (attempt !== playAttempt) return;
+      revealVideo();
+      syncTimeline();
+      if (cause instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(cause.name))
+        return;
+      if (!error.value) error.value = '播放未能开始，请重试或检查视频编码。';
+    }
+  }
   async function toggle() {
     const v = video.value;
     if (!v) return;
     if (!v.paused) v.pause();
-    else
-      try {
-        await v.play();
-        error.value = '';
-      } catch {
-        error.value = '播放未能开始，请重试或检查视频编码。';
-      }
+    else await play(v);
   }
   function retryVideo() {
     if (!video.value) return;
     error.value = '';
-    isLoadingSource.value = true;
+    isLoadingMetadata.value = true;
     video.value.load();
-    void toggle();
+    void play(video.value);
   }
   function seek(e: Event) {
     if (video.value && duration.value) {
@@ -156,63 +254,75 @@
   function fullChanged() {
     fullscreen.value = document.fullscreenElement === shell.value;
   }
-  watch(
-    () => src,
-    () => {
-      isLoadingSource.value = true;
-      error.value = '';
-      current.value = 0;
-      duration.value = 0;
-      paused.value = true;
-      applyPreferences();
-    },
-    { flush: 'post' }
-  );
-  onMounted(() => {
+  function startSource() {
+    const v = video.value;
+    if (!v) return;
+    isLoadingMetadata.value = true;
+    error.value = '';
+    current.value = 0;
+    duration.value = 0;
     applyPreferences();
+    // An explicit play request also tells us when autoplay was denied.
+    void play(v);
+    paused.value = v.paused;
+  }
+  const videoEvents = {
+    click: toggle,
+    loadedmetadata: onLoadedMetadata,
+    durationchange: syncTimeline,
+    timeupdate: onTimeUpdate,
+    play: syncTimeline,
+    playing: () => {
+      error.value = '';
+    },
+    pause: onPause,
+    ended: onPause,
+    volumechange: syncVolume,
+    ratechange: syncRate,
+    error: onVideoError
+  };
+  watch(() => src, switchSource);
+  watch(() => src, startSource, { flush: 'post' });
+  onMounted(() => {
+    startSource();
     document.addEventListener('fullscreenchange', fullChanged);
   });
   onBeforeUnmount(() => {
-    isLoadingSource.value = true;
+    playAttempt++;
+    revealVideo();
+    isLoadingMetadata.value = true;
     document.removeEventListener('fullscreenchange', fullChanged);
-    const v = video.value;
-    if (v) {
-      v.pause();
-      v.removeAttribute('src');
-      v.load();
-    }
+    if (video.value) release(video.value);
   });
 </script>
 <template>
   <div ref="shell" class="video-theater">
     <div class="media-stage" :style="{ '--media-ratio': aspectRatio }">
       <video
-        ref="video"
-        aria-label="视频画面"
-        class="video-player"
-        :src="src"
-        autoplay
+        v-for="layer in layers"
+        :key="layer.id"
+        :ref="layer === active ? attachVideo : undefined"
+        :aria-label="layer === active ? '视频画面' : undefined"
+        :class="layer === active ? 'video-player' : 'video-cover'"
+        :inert="layer !== active"
+        :src="layer.src"
         playsinline
         disablepictureinpicture
         preload="metadata"
-        @click="toggle"
-        @loadedmetadata="onLoadedMetadata"
-        @durationchange="syncTimeline"
-        @timeupdate="syncTimeline"
-        @play="syncTimeline"
-        @playing="error = ''"
-        @pause="syncTimeline"
-        @ended="syncTimeline"
-        @volumechange="syncVolume"
-        @ratechange="syncRate"
-        @error="error = '无法播放此视频，文件可能不可用或浏览器不支持其编码。'"
+        v-on="layer === active ? videoEvents : {}"
       />
       <div v-if="error" class="stage-error">
         <p role="alert">{{ error }}</p>
         <button v-if="error === '当前浏览器无法进入全屏。'" @click="error = ''">知道了</button>
         <button v-else @click="retryVideo">重新播放</button>
       </div>
-      <span v-else-if="isLoadingSource" class="loading-media" role="status">正在加载视频…</span>
+      <span
+        v-else-if="previous || (isLoadingMetadata && !paused)"
+        class="loading-media"
+        :class="{ pending: previous && !slowSwitch }"
+        role="status"
+        >正在加载视频…</span
+      >
       <button
         v-else-if="paused"
         class="stage-button stage-play"
@@ -224,15 +334,15 @@
       <button
         class="stage-button previous"
         aria-label="上一集"
-        :disabled="switching"
-        @click="emit('previous')"
+        :aria-disabled="switching"
+        @click="!switching && emit('previous')"
         ><ChevronLeft :size="24"
       /></button>
       <button
         class="stage-button next"
         aria-label="下一集"
-        :disabled="switching"
-        @click="emit('next')"
+        :aria-disabled="switching"
+        @click="!switching && emit('next')"
         ><ChevronRight :size="24"
       /></button>
     </div>
@@ -259,14 +369,18 @@
           <button
             class="step"
             aria-label="上一个视频"
-            :disabled="switching"
-            @click="emit('previous')"
+            :aria-disabled="switching"
+            @click="!switching && emit('previous')"
             ><SkipBack :size="17"
           /></button>
           <button class="play" :aria-label="paused ? '播放视频' : '暂停视频'" @click="toggle"
             ><Play v-if="paused" :size="19" /><Pause v-else :size="19"
           /></button>
-          <button class="step" aria-label="下一个视频" :disabled="switching" @click="emit('next')"
+          <button
+            class="step"
+            aria-label="下一个视频"
+            :aria-disabled="switching"
+            @click="!switching && emit('next')"
             ><SkipForward :size="17"
           /></button>
         </div>
@@ -301,7 +415,8 @@
     min-width: 0;
     background: var(--palette-ffffff);
   }
-  .video-player {
+  .video-player,
+  .video-cover {
     position: absolute;
     inset: 0;
     display: block;
@@ -310,6 +425,12 @@
     object-fit: contain;
     background: var(--library-tray);
     cursor: pointer;
+  }
+  .video-cover {
+    pointer-events: none;
+  }
+  .loading-media.pending {
+    opacity: 0;
   }
   .media-stage .stage-play {
     left: 50%;
