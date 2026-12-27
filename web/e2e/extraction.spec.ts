@@ -289,7 +289,7 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
   }
 })
 
-test('抽帧历史独立分页、无批次、窄屏与清除', async ({ page }) => {
+test('抽帧历史切换分类保持列宽、独立分页、无批次、窄屏与清除', async ({ page }) => {
   await login(page)
   const item = {
     id: 10,
@@ -349,13 +349,20 @@ test('抽帧历史独立分页、无批次、窄屏与清除', async ({ page }) 
   const success = page.getByRole('region', { name: '抽帧成功', exact: true }),
     failure = page.getByRole('region', { name: '抽帧失败', exact: true })
   await expect(bodyRows(success).first().getByRole('cell').nth(3)).toHaveText('—')
+  const headers = page.getByRole('columnheader')
+  const columnWidths = () =>
+    headers.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width))
+  await expect(headers).toHaveCount(8)
+  const successWidths = await columnWidths()
   await page.getByRole('button', { name: '下一页抽帧成功', exact: true }).click()
   await expect(success).toContainText('第二页.mp4')
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await expect(failure).toContainText('失败.mp4')
+  expect(await columnWidths()).toEqual(successWidths)
   await expect(page.getByRole('button', { name: '上一页抽帧失败', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '成功记录', exact: true }).click()
   await expect(success).toContainText('第二页.mp4')
+  expect(await columnWidths()).toEqual(successWidths)
   await page.getByRole('button', { name: '上一页抽帧成功', exact: true }).click()
   await expect(success).toContainText('无批次.mp4')
   await page.setViewportSize({ width: 390, height: 844 })

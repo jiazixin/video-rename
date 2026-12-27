@@ -342,9 +342,13 @@
           ><table class="extraction-table">
             <thead
               ><tr
-                ><th>开始时间</th><th>结束时间</th><th>总耗时</th><th>批次</th><th>来源</th
-                ><th>目录</th><th>文件名</th
-                ><th>{{ group.id === 'success' ? '抽帧结果' : '失败原因' }}</th></tr
+                ><th class="extraction-time">开始时间</th><th class="extraction-time">结束时间</th
+                ><th class="extraction-duration">总耗时</th><th class="extraction-run">批次</th
+                ><th class="extraction-action">来源</th><th class="extraction-folder">目录</th
+                ><th>文件名</th
+                ><th class="extraction-outcome">{{
+                  group.id === 'success' ? '抽帧结果' : '失败原因'
+                }}</th></tr
               ></thead
             >
             <tbody
@@ -486,20 +490,34 @@
     color: var(--tone-red-ink);
   }
   .extraction-table {
+    table-layout: fixed;
     min-width: 1080px;
     width: 100%;
     font-size: var(--font-size-12);
+    overflow-wrap: anywhere;
   }
-  .extraction-table th {
-    white-space: nowrap;
+  @container (width >= 1080px) {
+    .extraction-table :is(th, td) {
+      padding-inline: var(--space-14);
+    }
+    th.extraction-time {
+      width: 104px;
+    }
+    th.extraction-duration,
+    th.extraction-run,
+    th.extraction-action {
+      width: 92px;
+    }
+    th.extraction-folder {
+      width: 16%;
+    }
+    th.extraction-outcome {
+      width: 21%;
+    }
   }
-  .extraction-table .history-filename,
   .extraction-table .log-directory {
-    max-width: 180px;
-  }
-  .extraction-reason {
-    min-width: 220px;
-    max-width: 330px;
+    min-width: 0;
+    max-width: 100%;
   }
   .extraction-reason p {
     margin: 0 0 var(--space-6);
