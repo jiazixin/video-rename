@@ -22,6 +22,14 @@
   --library-header-divider: #dce5e0;
   --library-header-ink: #46534d;
   --library-row-border: #e5ece8;
+  --library-table-border: #dfe5e3;
+  --library-table-heading: #4a5759;
+  --library-table-divider: #dde3e1;
+  --library-table-rule: #e8ebe9;
+  --library-table-hover: #f6faf8;
+  --library-table-selected: #e8f6ef;
+  --library-sort-hint: #768286;
+  --library-sort-ink: #176b50;
   --library-name-ink: #17231f;
   --library-name-arrow: #62786d;
   --library-name-arrow-active: #1f654e;

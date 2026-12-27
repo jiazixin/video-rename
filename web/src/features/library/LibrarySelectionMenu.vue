@@ -86,12 +86,23 @@
     vertical-align: middle;
   }
   .selection-trigger {
-    gap: var(--space-3);
     padding: 0;
     background: transparent;
     border: none;
     color: var(--library-header-ink);
     font: inherit;
+  }
+  .selection-menu:not(.in-bar) {
+    display: flex;
+  }
+  .selection-menu:not(.in-bar) .selection-trigger {
+    position: relative;
+    width: 100%;
+    min-height: var(--control-touch-area);
+  }
+  .selection-menu:not(.in-bar) .selection-trigger svg {
+    position: absolute;
+    inset-inline-end: var(--space-1);
   }
   .in-bar .selection-trigger {
     gap: var(--space-11);

@@ -108,6 +108,8 @@ it('keeps the active sort button and announced direction in sync when columns ch
   const name = screen.getByRole('button', { name: '名称 · 升序，切换名称排序' })
   const size = screen.getByRole('button', { name: '切换大小排序' })
   expect(name).toHaveClass('is-active')
+  expect(name).toHaveTextContent(/^名称$/)
+  expect(name).toHaveAttribute('title', '按名称降序排列')
   expect(screen.getByRole('columnheader', { name: '名称' })).toHaveAttribute(
     'aria-sort',
     'ascending'
@@ -116,12 +118,16 @@ it('keeps the active sort button and announced direction in sync when columns ch
   expect(name).not.toHaveClass('is-active')
   expect(screen.getByRole('columnheader', { name: '名称' })).toHaveAttribute('aria-sort', 'none')
   expect(size).toHaveClass('is-active')
+  expect(size).toHaveAccessibleName('大小 · 升序，切换大小排序')
   expect(screen.getByRole('columnheader', { name: '大小' })).toHaveAttribute(
     'aria-sort',
     'ascending'
   )
   await user.keyboard('{Enter}')
-  expect(size).toHaveTextContent('降序')
+  expect(size).toHaveFocus()
+  expect(size).toHaveTextContent(/^大小$/)
+  expect(size).toHaveAccessibleName('大小 · 降序，切换大小排序')
+  expect(size).toHaveAttribute('title', '按大小升序排列')
   expect(screen.getByRole('columnheader', { name: '大小' })).toHaveAttribute(
     'aria-sort',
     'descending'

@@ -1645,13 +1645,13 @@
   }
   .library-table-header,
   .library-file-rows {
-    border: var(--space-1) solid var(--library-tray-border);
-    border-radius: var(--radius-16);
-    background: var(--library-tray);
+    border: var(--space-1) solid var(--library-table-border);
+    border-radius: var(--radius-12);
+    background: var(--palette-ffffff);
   }
   .library-table-header {
-    border-radius: var(--radius-16) var(--radius-16) 0 0;
-    border-bottom-color: var(--library-header-divider);
+    border-radius: var(--radius-12) var(--radius-12) 0 0;
+    border-bottom: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1660,6 +1660,8 @@
   }
   .library-table-header .file-table {
     table-layout: fixed;
+  }
+  .file-table {
     border-collapse: separate;
     border-spacing: 0;
   }
@@ -1669,12 +1671,6 @@
   .library-file-rows {
     overflow: hidden;
   }
-  .library-file-rows .file-table {
-    border-collapse: separate;
-    border-spacing: 0 var(--space-7);
-    /* Remove the table's leading row gap so both theads start at the same edge. */
-    margin-top: calc(-1 * var(--space-7));
-  }
   .library-file-rows :deep(thead) {
     /* Preserve the native column headers for row navigation. Only the separate sort controls receive input. */
     opacity: 0;
@@ -1683,21 +1679,6 @@
   .library-table-header,
   .library-file-rows .table-scroll {
     container-type: inline-size;
-    padding-inline: var(--space-8);
-  }
-  .file-table :deep(th.selection-cell) {
-    padding-inline: var(--space-4);
-  }
-  .file-table :deep(th:not(.selection-cell)) {
-    padding-inline: var(--space-8);
-  }
-  .file-table :deep(th) {
-    padding-block: var(--space-9);
-    background: transparent;
-    border: 0;
-    color: var(--library-header-ink);
-    font-size: var(--font-size-12);
-    font-weight: var(--font-weight-600);
   }
   .library-directory-overview .panel-toolbar {
     padding: var(--space-4) var(--space-4) var(--space-8);
@@ -1727,15 +1708,11 @@
     outline: var(--space-2) solid var(--tone-green-ink);
     outline-offset: var(--space-2);
   }
+  .file-table :deep(:is(.table-sort, .selection-trigger):focus-visible) {
+    outline-offset: calc(-1 * var(--space-2));
+  }
   .library-panel-controls {
     display: flow-root;
-  }
-  .library-file-rows .empty {
-    margin: 0 var(--space-8) var(--space-7);
-    border: var(--space-1) solid var(--library-row-border);
-    border-radius: var(--radius-12);
-    background: var(--palette-ffffff);
-    box-shadow: var(--shadow-card);
   }
   @media (max-width: 1240px) {
     .library-page .page-heading {
@@ -1748,13 +1725,9 @@
     }
   }
   @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
-    .directory-recursive-scan,
-    .file-table :deep(.table-sort) {
+    .directory-recursive-scan {
       min-width: var(--control-touch-area);
       min-height: var(--control-touch-area);
-    }
-    .file-table :deep(th) {
-      padding-block: var(--space-4);
     }
     .library-file-rows {
       --row-action-size: var(--control-touch-area);
@@ -1807,21 +1780,11 @@
     }
   }
 
-  /* Paint fill, outer border and end radii on the cells because browsers do not clip
-     a <tr> background to its border-radius; keep the elevation shadow on <tr> so cell
-     boundaries never cast vertical seams. */
-  .file-table tbody tr {
-    --row-bg: var(--palette-ffffff);
-    --row-border: var(--library-row-border);
-    border-radius: var(--radius-12);
-    background: transparent;
-    box-shadow: var(--shadow-card);
-    transition: box-shadow var(--motion-hover) linear;
-  }
   .file-table tbody tr:hover {
-    --row-bg: var(--palette-fafcfb);
-    --row-border: var(--tone-green-line);
-    box-shadow: var(--shadow-card-hover);
+    --row-bg: var(--library-table-hover);
+  }
+  .file-table tbody tr.is-selected {
+    --row-bg: var(--library-table-selected);
   }
   .file-table tbody tr.is-selected .selection-cell {
     position: relative;
@@ -1839,34 +1802,24 @@
   }
   .file-table tbody tr.return-anchor {
     --row-bg: var(--palette-d4e6db);
-    --row-border: var(--library-row-border);
-    box-shadow: var(--shadow-card);
   }
   .file-table tbody td {
-    padding-block: var(--space-14);
-    border-block: var(--space-1) solid var(--row-border);
-    border-inline: 0;
-    background: var(--row-bg);
-    transition: border-color var(--motion-hover) linear;
+    padding: var(--space-11) var(--space-8);
+    border-bottom-color: var(--library-table-rule);
+    background: var(--row-bg, var(--palette-ffffff));
+    transition: background-color var(--motion-hover) linear;
   }
   .file-table tbody[inert] {
     visibility: hidden;
   }
-  .file-table tbody td:first-child {
-    border-inline-start: var(--space-1) solid var(--row-border);
-    border-start-start-radius: var(--radius-12);
-    border-end-start-radius: var(--radius-12);
+  .file-table tbody td.filename-cell:first-child {
+    padding-inline-start: var(--space-16);
   }
   .file-table tbody td:last-child {
-    border-inline-end: var(--space-1) solid var(--row-border);
-    border-start-end-radius: var(--radius-12);
-    border-end-end-radius: var(--radius-12);
+    padding-inline: var(--space-16);
   }
   .file-table tbody tr.return-anchor td:first-child {
     box-shadow: var(--shadow-13);
-  }
-  .file-table tbody td:not(.selection-cell) {
-    padding-inline: var(--space-8);
   }
   .file-table tr.return-anchor :deep(.subtle) {
     color: var(--steel);
@@ -1889,11 +1842,7 @@
   }
   /* Tighten the gaps before sacrificing any of the row's button targets. */
   @container (max-width: 1040px) {
-    .file-table :deep(th:not(.selection-cell, .filename-cell, :last-child)),
     .file-table tbody td:not(.selection-cell, .filename-cell, :last-child) {
-      padding-inline: var(--space-4);
-    }
-    .file-table :deep(.table-sort) {
       padding-inline: var(--space-4);
     }
     .file-table .row-actions {
