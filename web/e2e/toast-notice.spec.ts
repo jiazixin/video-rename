@@ -1,6 +1,48 @@
 import { defined, toasts } from './support'
 import { test, expect } from '@playwright/test'
 
+test('打开手动改名后已有提示仍固定在视口右上角，关闭提示保留输入焦点', async ({ page }) => {
+  const login = await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  expect(login.ok()).toBe(true)
+  await page.goto('/library')
+  const rename = page.getByRole('button', { name: '手动改名 家庭影像', exact: true })
+  await expect(rename).toBeVisible()
+  // Keep the same notice alive across both viewport sizes.
+  const time = new Date('2026-10-02T01:00:00.000Z')
+  await page.clock.install({ time })
+  await page.clock.pauseAt(time)
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  const notice = toasts(page)
+  await expect(notice).toHaveText('目录刷新已提交')
+  await page.clock.runFor(250)
+  await rename.click()
+  const dialog = page.getByRole('dialog', { name: '手动改名' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '关闭提示' })).toHaveCount(0)
+  for (const [width, inset] of [
+    [1440, 24],
+    [390, 16]
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect
+      .poll(async () => {
+        const box = defined(await notice.boundingBox())
+        return [box.y, width - box.x - box.width]
+      })
+      .toEqual([inset, inset])
+  }
+  const input = dialog.getByLabel('新名称')
+  await input.focus()
+  await notice.getByRole('button', { name: '关闭提示' }).click()
+  await page.clock.runFor(250)
+  await expect(notice).toHaveCount(0)
+  await expect(input).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
+
 test('保存系统设置不移动表单，切换分类清理通知，通知渠道保存和测试使用浮动反馈', async ({
   page
 }) => {

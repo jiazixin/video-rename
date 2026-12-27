@@ -18,8 +18,7 @@
   }>();
   const emit = defineEmits<{ close: [] }>();
   const panel = ref<HTMLElement>(),
-    backdrop = ref<HTMLElement>(),
-    feedback = ref<HTMLElement>();
+    backdrop = ref<HTMLElement>();
   const alert = ref<HTMLElement>();
   watch(
     () => submitError,
@@ -68,10 +67,9 @@
     }
   }
   onMounted(() => {
-    if (backdrop.value && feedback.value)
+    if (backdrop.value)
       lockScroll({
         backdrop: backdrop.value,
-        feedback: feedback.value,
         trigger: previous,
         focusInitial
       });
@@ -106,7 +104,7 @@
           ><slot name="header" /></div
         ><slot name="tools" /><button class="icon-btn" aria-label="关闭" @click="emit('close')"
           ><X :size="20" /></button></header
-      ><div ref="feedback" class="modal-feedback"></div><div class="modal-content"><slot /></div
+      ><div class="modal-content"><slot /></div
       ><footer v-if="$slots.footer" role="none" class="modal-footer">
         <div
           v-if="submitError"
@@ -158,9 +156,6 @@
   }
   .modal > header h2 {
     font-size: var(--modal-title-size, var(--font-size-16));
-  }
-  .modal-feedback {
-    display: contents;
   }
   .modal-content {
     padding: var(--modal-content-padding, var(--space-24));

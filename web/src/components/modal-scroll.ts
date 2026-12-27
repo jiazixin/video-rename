@@ -1,13 +1,9 @@
-import { shallowRef } from 'vue'
-
 type Layer = {
   backdrop: HTMLElement
-  feedback: HTMLElement
   trigger: HTMLElement | null
   focusInitial: () => void
 }
 const layers: Layer[] = []
-export const modalFeedback = shallowRef<HTMLElement>()
 
 let oldOverflow = ''
 let oldPadding = ''
@@ -20,7 +16,6 @@ export function lockScroll(layer: Layer): void {
     previous.backdrop.setAttribute('aria-hidden', 'true')
   }
   layers.push(layer)
-  modalFeedback.value = layer.feedback
   if (previous) return
   oldOverflow = document.body.style.overflow
   oldPadding = document.body.style.paddingRight
@@ -42,7 +37,6 @@ export function unlockScroll(backdrop: HTMLElement): void {
     return
   }
   const top = layers.at(-1)
-  modalFeedback.value = top?.feedback
   if (top) {
     top.backdrop.removeAttribute('aria-hidden')
     top.backdrop.inert = false
