@@ -224,7 +224,6 @@
       <button
         class="stage-button previous"
         aria-label="上一集"
-        title="上一集"
         :disabled="switching"
         @click="emit('previous')"
         ><ChevronLeft :size="24"
@@ -232,7 +231,6 @@
       <button
         class="stage-button next"
         aria-label="下一集"
-        title="下一集"
         :disabled="switching"
         @click="emit('next')"
         ><ChevronRight :size="24"
@@ -261,7 +259,6 @@
           <button
             class="step"
             aria-label="上一个视频"
-            title="上一集"
             :disabled="switching"
             @click="emit('previous')"
             ><SkipBack :size="17"
@@ -269,12 +266,7 @@
           <button class="play" :aria-label="paused ? '播放视频' : '暂停视频'" @click="toggle"
             ><Play v-if="paused" :size="19" /><Pause v-else :size="19"
           /></button>
-          <button
-            class="step"
-            aria-label="下一个视频"
-            title="下一集"
-            :disabled="switching"
-            @click="emit('next')"
+          <button class="step" aria-label="下一个视频" :disabled="switching" @click="emit('next')"
             ><SkipForward :size="17"
           /></button>
         </div>

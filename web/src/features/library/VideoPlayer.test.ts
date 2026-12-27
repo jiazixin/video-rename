@@ -34,6 +34,17 @@ describe('VideoPlayer', () => {
     window.localStorage.clear()
   })
 
+  it('keeps episode controls accessible without native hover tooltips', async () => {
+    const user = userEvent.setup()
+    render(VideoPlayer, { props: { src: '/api/entries/1/video' } })
+
+    for (const name of ['下一集', '上一集', '下一个视频', '上一个视频']) {
+      const button = screen.getByRole('button', { name })
+      await user.hover(button)
+      expect(button).not.toHaveAttribute('title')
+    }
+  })
+
   it('preserves playback speed, volume, and mute state when switching videos via src change', async () => {
     const user = userEvent.setup()
     const view = render(VideoPlayer, {
