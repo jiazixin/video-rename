@@ -57,20 +57,13 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
   await page.getByLabel('选择 file000.txt', { exact: true }).check()
   await expect(toolbar).toBeInViewport({ ratio: 1 })
   await expect(toolbar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  await expect(toolbar.getByRole('button')).toHaveText([
-    '已选 2 项',
-    '抽帧',
-    '自动命名',
-    '标记已处理',
-    '更多',
-    ''
-  ])
-  await expect(toolbar.getByRole('button', { name: '清空所有页的勾选' })).toBeEnabled()
-  await expect(toolbar.locator('.divider')).toHaveCount(2)
-  await toolbar.getByRole('button', { name: '已选 2 项' }).click()
-  for (const name of ['全选本页', '反选本页', '清空全部选择'])
-    await expect(toolbar.getByRole('button', { name, exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(toolbar.getByRole('status')).toHaveText('已选 2 项')
+  await expect(toolbar.getByRole('button')).toHaveText(['抽帧', '自动命名', '标记已处理', '更多'])
+  await expect(toolbar.locator('.divider')).toHaveCount(1)
+  for (const name of ['全选本页', '反选本页', '清空全部选择']) {
+    await expect(toolbar.getByRole('button', { name, exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name, exact: true })).toBeEnabled()
+  }
   const more = toolbar.getByRole('button', { name: '更多', exact: true })
   await more.click()
   for (const name of ['取消标记', '还原', '删除'])

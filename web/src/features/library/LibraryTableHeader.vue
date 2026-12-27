@@ -41,8 +41,8 @@
         class="selection-cell"
         :scope="sizing ? 'col' : undefined"
         :role="sizing ? undefined : 'presentation'"
-        ><slot name="selection">选择</slot></th
-      >
+        :aria-label="sizing ? '选择' : undefined"
+      />
       <th
         v-for="column in columns"
         :key="column.field"

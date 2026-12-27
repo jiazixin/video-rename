@@ -220,7 +220,6 @@ for (const failure of ['断连', '409拒绝']) {
     await page.getByRole('option', { name: '200 项 / 页', exact: true }).click()
     await expect(bodyRows(page)).toHaveCount(101)
     await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
-    await page.getByRole('button', { name: '选择', exact: true }).click()
     await page.getByRole('button', { name: '全选本页', exact: true }).click()
     const posts: { key: string; targets: number[] }[] = [],
       queries: string[] = []

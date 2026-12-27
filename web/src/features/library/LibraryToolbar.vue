@@ -4,9 +4,11 @@
   import type { Page } from '../../app/contracts';
   import { formatHourMinute, formatTime } from '../../lib/format/date';
   import PageNavigation from '../../components/PageNavigation.vue';
+  import PageSelectionButtons from '../../components/PageSelectionButtons.vue';
   import SelectField from '../../components/SelectField.vue';
+  import { selectable } from './entry-types';
 
-  const { page, pageNumber, pageCount, busy, failed, updating, multi } = defineProps<{
+  const { page, pageNumber, pageCount, busy, failed, updating, multi, canClear } = defineProps<{
     page: Page | undefined;
     pageNumber: number;
     pageCount: number;
@@ -14,12 +16,19 @@
     failed: boolean;
     updating: boolean;
     multi: boolean;
+    canClear: boolean;
   }>();
   const query = defineModel<string>('query', { required: true });
   const kind = defineModel<string>('kind', { required: true });
   const status = defineModel<string>('status', { required: true });
   const limit = defineModel<number>('limit', { required: true });
-  const emit = defineEmits<{ search: []; change: [page: number]; toggleMulti: [] }>();
+  const emit = defineEmits<{
+    search: [];
+    change: [page: number];
+    toggleMulti: [];
+    select: [invert: boolean];
+    clear: [];
+  }>();
   const kinds = [
     { value: '', label: '全部' },
     { value: 'directory', label: '目录' },
@@ -128,7 +137,7 @@
         />
       </div>
     </div>
-    <div class="list-tools">
+    <div class="list-tools" :class="{ selecting: multi }">
       <div class="summary">
         <button
           type="button"
@@ -164,6 +173,14 @@
           <Clock3 :size="13" />{{ formatHourMinute(page.refreshed) }} 更新
         </span>
         <span v-else-if="!updating" class="stamp">{{ failed ? '未能加载' : '等待首次同步' }}</span>
+        <PageSelectionButtons
+          v-if="multi"
+          show-icons
+          :can-select="!busy && !!page?.items.some(selectable)"
+          :can-clear="canClear"
+          @select="emit('select', $event)"
+          @clear="emit('clear')"
+        />
       </div>
       <slot />
       <div class="paging" :class="{ 'single-page': pageCount === 1 }">
@@ -332,9 +349,12 @@
     gap: var(--space-6) var(--space-14);
     flex-wrap: wrap;
   }
+  .summary {
+    --summary-gap: var(--space-14);
+    gap: var(--summary-gap);
+  }
   .summary,
   .paging {
-    gap: var(--space-14);
     flex-wrap: wrap;
     white-space: nowrap;
   }
@@ -346,6 +366,33 @@
   .stamp {
     gap: var(--space-6);
     color: var(--steel);
+  }
+  .summary .page-selection {
+    flex: none;
+    margin-inline: calc(var(--space-32) - var(--summary-gap)) 0;
+  }
+  .page-selection :deep(button) {
+    min-height: var(--space-30);
+    padding: 0 var(--space-9);
+    gap: var(--space-5);
+    border-radius: var(--radius-7);
+    border-color: var(--tone-green-line);
+    background: var(--tone-green-bg);
+    color: var(--tone-green-ink);
+    font-size: var(--font-size-12-5);
+  }
+  .page-selection :deep(.selection-clear) {
+    border-color: var(--library-header-divider);
+    background: var(--palette-ffffff);
+    color: var(--library-header-ink);
+  }
+  .page-selection :deep(button:enabled:hover) {
+    color: var(--library-name-arrow-active);
+    border-color: var(--palette-89bca7);
+    background: var(--palette-d8ede6);
+  }
+  .page-selection :deep(svg) {
+    stroke-width: 1.95;
   }
   .reset {
     color: var(--tone-green-ink);
@@ -396,8 +443,10 @@
       height: auto;
       font-size: var(--font-size-13);
     }
+    .summary {
+      --summary-gap: var(--space-6);
+    }
     .list-tools,
-    .summary,
     .paging {
       gap: var(--space-6);
     }
@@ -405,13 +454,27 @@
       padding-block: var(--space-4) var(--space-8);
       min-height: 0;
     }
-    .stamp,
+    .list-tools:not(.selecting) .stamp,
     .paging .divider,
     kbd {
       display: none;
     }
   }
   @container (max-width: 530px) {
+    .selecting .summary {
+      flex-basis: 100%;
+    }
+    .selecting .mode-label span {
+      display: none;
+    }
+    .page-selection :deep(button) {
+      min-height: var(--control-touch-area);
+      padding-inline: var(--space-7);
+      gap: var(--space-4);
+    }
+    .summary .page-selection {
+      gap: var(--space-5);
+    }
     .types {
       gap: 0;
     }
@@ -455,10 +518,28 @@
       margin-left: auto;
     }
   }
+  @container (max-width: 390px) {
+    .stamp svg {
+      display: none;
+    }
+  }
   @container (max-width: 350px) {
+    .stamp {
+      display: none;
+    }
+    .summary .page-selection {
+      gap: var(--space-3);
+    }
+    .page-selection :deep(button) {
+      padding-inline: var(--space-5);
+      gap: var(--space-3);
+    }
     /* Keep the pager on its own line when the reset or jump action appears. */
     .paging :deep(.page-navigation) {
       flex-basis: 100%;
+    }
+    .selecting .paging :deep(.page-navigation) {
+      flex-basis: auto;
     }
     .mode-label span {
       display: none;
@@ -495,8 +576,11 @@
     .list-tools {
       row-gap: 0;
     }
-    .summary {
+    .list-tools:not(.selecting) .summary {
       flex: 0 1 auto;
+    }
+    .selecting .reset {
+      order: 1;
     }
   }
   @container (max-width: 283px) {
@@ -505,6 +589,23 @@
     }
   }
   @container (max-width: 270px) {
+    .summary .page-selection {
+      margin-inline-start: 0;
+    }
+    .page-selection :deep(button) {
+      gap: var(--space-2);
+      padding-inline: var(--space-2);
+      font-size: var(--font-size-12);
+    }
+    .page-selection :deep(svg) {
+      width: var(--space-12);
+    }
+    .selecting .paging :deep(.page-steps) {
+      gap: 0;
+    }
+    .selecting .paging :deep(.page-total svg) {
+      display: none;
+    }
     .paging.single-page :deep(.page-navigation) {
       display: none;
     }
@@ -521,6 +622,12 @@
 
     .paging :deep(.page-navigation) {
       margin-inline: auto;
+    }
+  }
+  @media (max-width: 600px) and (max-height: 700px) {
+    .selecting .summary {
+      order: 2;
+      padding-block-start: var(--space-4);
     }
   }
 </style>

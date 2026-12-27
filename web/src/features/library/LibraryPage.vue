@@ -11,7 +11,6 @@
   import { errorText } from '../../app/errors';
   import LibraryToolbar from './LibraryToolbar.vue';
   import LibraryBatchBar from './LibraryBatchBar.vue';
-  import LibrarySelectionMenu from './LibrarySelectionMenu.vue';
   import { useToast } from '../../app/use-toast';
   import { ref, onActivated, onDeactivated, onUnmounted, computed, nextTick, watch } from 'vue';
   import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -531,7 +530,7 @@
     headerScroll = ref<HTMLElement>();
   const {
     headerColumns,
-    optionsHeight,
+    scrollAwayHeight,
     headerWidth,
     tableOverflows,
     scheduleHeaderLayout,
@@ -928,19 +927,20 @@
   watch(
     () => chosen.value.size,
     (size) => {
-      if (!size && multi.value && batchDock.value?.contains(document.activeElement)) {
-        headerScroll.value
-          ?.querySelector<HTMLButtonElement>('.selection-cell button')
-          ?.focus({ preventScroll: true });
-      }
+      if (size || !multi.value) return;
+      const panel = optionsPanel.value;
+      // Clearing disables its own button and removes the floating bar. Invert stays usable.
+      if (
+        !batchDock.value?.contains(document.activeElement) &&
+        !panel?.querySelector('.selection-clear:focus')
+      )
+        return;
+      const target =
+        panel?.querySelector<HTMLButtonElement>('.select-all:enabled') ??
+        panel?.querySelector<HTMLButtonElement>('.mode');
+      target?.focus({ preventScroll: true });
     }
   );
-  const pageSelection = computed(() => ({
-    canSelect: !busy.value && !!currentPage.value?.items.length,
-    canClear: chosen.value.size > 0,
-    onSelect: selectPage,
-    onClear: clearSelection
-  }));
   function changePage(number: number) {
     clearTimeout(searchTimer);
     const previousPage =
@@ -1136,7 +1136,7 @@
     <div
       ref="fixedControls"
       class="library-fixed-controls"
-      :style="{ '--library-options-height': `${optionsHeight}px` }"
+      :style="{ '--library-scroll-away-height': `${scrollAwayHeight}px` }"
     >
       <div ref="optionsPanel" class="file-panel library-panel-controls">
         <LibraryToolbar
@@ -1151,6 +1151,9 @@
           :failed="!!error"
           :updating="!!page && !currentPage && !error"
           :multi="multi"
+          :can-clear="chosen.size > 0"
+          @select="selectPage"
+          @clear="clearSelection"
           @search="search"
           @change="changePage"
           @toggle-multi="
@@ -1199,11 +1202,7 @@
                   :key="index"
                   :style="{ width: `${width}px` }"
               /></colgroup>
-              <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort">
-                <template #selection>
-                  <LibrarySelectionMenu :page-selection="pageSelection" />
-                </template>
-              </LibraryTableHeader>
+              <LibraryTableHeader :multi="multi" :sort="sort" @sort="toggleSort" />
             </table>
           </div>
         </div>
@@ -1214,7 +1213,6 @@
       <LibraryBatchBar
         :selected="chosen.size"
         :visible="visibleSelected"
-        :page-selection="pageSelection"
         :available="!!currentPage"
         :compact="viewportWidth <= 670"
         :ready="ready"
@@ -1652,10 +1650,10 @@
   .library-header-backdrop {
     background: var(--workspace-canvas);
   }
-  /* On short screens only the column header stays pinned. */
+  /* On short screens pin only the active selection controls and the table header. */
   @media (max-width: 600px) and (max-height: 700px) {
     .library-fixed-controls {
-      top: calc(-1 * var(--library-options-height));
+      top: calc(-1 * var(--library-scroll-away-height));
     }
   }
   @media (max-height: 500px) {
@@ -1735,7 +1733,7 @@
     outline: var(--space-2) solid var(--tone-green-ink);
     outline-offset: var(--space-2);
   }
-  .file-table :deep(:is(.table-sort, .selection-trigger):focus-visible) {
+  .file-table :deep(.table-sort:focus-visible) {
     outline-offset: calc(-1 * var(--space-2));
   }
   .library-panel-controls {
@@ -1848,7 +1846,7 @@
   .file-table tbody tr.return-anchor td:first-child {
     box-shadow: var(--shadow-13);
   }
-  .file-table tr.return-anchor :deep(.subtle) {
+  .file-table :is(tr.is-selected, tr.return-anchor) :deep(.subtle) {
     color: var(--steel);
   }
   .file-table :deep(.row-actions button) {

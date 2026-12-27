@@ -20,14 +20,20 @@ export function useStickyHeader({
   headerScroll
 }: StickyHeaderElements) {
   const headerColumns = ref<number[]>([]),
-    optionsHeight = ref(0),
+    scrollAwayHeight = ref(0),
     headerWidth = ref(0),
     tableOverflows = ref(false)
   let layoutObserver: ResizeObserver | undefined,
     headerFrame = 0
   function updateHeaderLayout() {
     headerFrame = 0
-    optionsHeight.value = optionsPanel.value?.offsetHeight ?? 0
+    const panel = optionsPanel.value
+    // Short screens put the selection row last. Keep it reachable as the filters scroll away.
+    const selection = panel?.querySelector('.selecting .summary')
+    scrollAwayHeight.value =
+      panel && selection
+        ? selection.getBoundingClientRect().top - panel.getBoundingClientRect().top
+        : (panel?.offsetHeight ?? 0)
     const table = fileTable.value,
       head = table?.tHead
     const row = head?.rows[0]
@@ -71,7 +77,7 @@ export function useStickyHeader({
   onScopeDispose(stopObservingLayout)
   return {
     headerColumns,
-    optionsHeight,
+    scrollAwayHeight,
     headerWidth,
     tableOverflows,
     scheduleHeaderLayout,

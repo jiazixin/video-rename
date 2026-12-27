@@ -1,12 +1,5 @@
 import { onDeactivated, ref, useId, watch, type TemplateRef } from 'vue'
 
-export type LibraryPageSelection = {
-  canSelect: boolean
-  canClear: boolean
-  onSelect: (invert: boolean) => void
-  onClear: () => void
-}
-
 export function useSelectionMenu(
   root: TemplateRef<HTMLElement>,
   trigger: TemplateRef<HTMLButtonElement>

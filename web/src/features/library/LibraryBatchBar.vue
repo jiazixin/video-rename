@@ -7,16 +7,13 @@
     Images,
     Sparkles,
     Trash2,
-    Undo2,
-    X
+    Undo2
   } from '@lucide/vue';
-  import LibrarySelectionMenu from './LibrarySelectionMenu.vue';
-  import { useSelectionMenu, type LibraryPageSelection } from './selection-menu';
+  import { useSelectionMenu } from './selection-menu';
 
   const {
     selected,
     visible,
-    pageSelection,
     compact,
     available,
     ready,
@@ -28,7 +25,6 @@
   } = defineProps<{
     selected: number;
     visible: number;
-    pageSelection: LibraryPageSelection;
     compact: boolean;
     available: boolean;
     ready: boolean;
@@ -141,7 +137,10 @@
 
 <template>
   <div class="batch-toolbar" :class="{ compact }" role="group" aria-label="批量操作">
-    <LibrarySelectionMenu :page-selection="pageSelection" :selected="selected" :visible="visible" />
+    <span class="selection-total" role="status" aria-atomic="true">
+      <strong>已选 {{ selected }} 项</strong>
+      <small v-if="visible !== selected">本页可见 {{ visible }} 项</small>
+    </span>
     <template v-if="!compact">
       <span class="divider" aria-hidden="true" />
       <button
@@ -180,16 +179,6 @@
         </button>
       </div>
     </div>
-    <span v-if="!compact" class="divider" aria-hidden="true" />
-    <button
-      type="button"
-      class="clear-selection"
-      title="清空所有页的勾选"
-      aria-label="清空所有页的勾选"
-      :disabled="!pageSelection.canClear"
-      @click="pageSelection.onClear()"
-      ><X :size="16"
-    /></button>
   </div>
 </template>
 
@@ -233,9 +222,20 @@
     background: var(--tone-red-bg);
     color: var(--tone-red-ink);
   }
-  .batch-toolbar .clear-selection {
-    width: 32px;
-    padding: 0;
+  .selection-total {
+    display: grid;
+    gap: var(--space-2);
+    padding-inline: var(--space-10);
+    color: var(--library-name-arrow-active);
+    line-height: var(--line-height-1-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .selection-total strong {
+    font-size: var(--font-size-14);
+  }
+  .selection-total small {
+    font-size: var(--font-size-11);
+    color: var(--steel);
   }
   .divider {
     width: var(--space-1);
@@ -297,6 +297,12 @@
     .batch-toolbar.compact {
       gap: var(--space-2);
       padding-inline: var(--space-4);
+    }
+    .selection-total {
+      padding-inline: var(--space-2);
+    }
+    .selection-total strong {
+      font-size: var(--font-size-13);
     }
     .compact button.primary:enabled {
       padding-inline: var(--space-6);

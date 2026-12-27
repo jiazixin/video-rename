@@ -65,23 +65,47 @@ async function rowFill(row: Locator) {
   return { fill: defined(sample.colors[0]), leftEdge: sample.leftEdge }
 }
 
-test('表头可全选，瓷白浮条固定在底部，已选菜单支持键盘反选和清空', async ({ page }) => {
+test('多选图文按钮距更新时间 32px，浮条只显示数量和批量操作', async ({ page }) => {
   await openDirectory(page)
-  await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
+  const mode = page.getByRole('button', { name: '多选模式', exact: true })
+  const all = page.getByRole('button', { name: '全选本页', exact: true })
+  const invert = page.getByRole('button', { name: '反选本页', exact: true })
+  const clear = page.getByRole('button', { name: '清空全部选择', exact: true })
+  await expect(all).toHaveCount(0)
+  await mode.click()
   const toolbar = page.getByRole('group', { name: '批量操作' })
   const checkbox = bodyRows(page).first().getByRole('checkbox')
   await expect(toolbar).toHaveCount(0)
-  await page.getByRole('button', { name: '选择', exact: true }).click()
-  await expect(page.getByRole('button', { name: '清空全部选择' })).toBeDisabled()
-  await page.getByRole('button', { name: '全选本页', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择', exact: true })).toHaveCount(0)
+  await expect(page.locator('.library-table-header .selection-cell')).toBeEmpty()
+  await expect(clear).toBeDisabled()
+  const stamp = defined(await page.getByTitle(/^更新于 /).boundingBox())
+  expect(defined(await all.boundingBox()).x - stamp.x - stamp.width).toBeCloseTo(32, 0)
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: 'test-results/library-multiselect.png' })
+  await mode.press('Tab')
+  await expect(all).toBeFocused()
+  await all.press('Enter')
   await expect(checkbox).toBeChecked()
   await expect(toolbar.getByRole('button', { name: '查看已选' })).toHaveCount(0)
   await expect(toolbar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  for (const width of [1440, 1280, 1241, 1024, 390, 320]) {
+  for (const width of [1440, 1280, 1241, 1024, 801, 600, 480, 460, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await settleAnimations(page)
     const count = defined(await toolbar.getByText('已选 100 项').boundingBox())
     const bar = defined(await toolbar.boundingBox())
+    const toggle = defined(await mode.boundingBox())
+    let edge = toggle.x + toggle.width
+    for (const command of [all, invert, clear]) {
+      await expect(command.locator('svg')).toBeVisible()
+      const box = defined(await command.boundingBox())
+      expect(box.y + box.height / 2).toBeCloseTo(toggle.y + toggle.height / 2, 0)
+      expect(box.x).toBeGreaterThan(edge)
+      edge = box.x + box.width
+      expect(edge).toBeLessThanOrEqual(width)
+      if (width <= 600) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     expect(count.x - bar.x).toBeLessThanOrEqual(24)
     expect(900 - bar.y - bar.height).toBeCloseTo(16, 0)
     expect(bar.x + bar.width).toBeLessThanOrEqual(width)
@@ -93,28 +117,24 @@ test('表头可全选，瓷白浮条固定在底部，已选菜单支持键盘�
     if (width === 1440 || width === 390 || width === 320)
       await page.screenshot({ path: `test-results/library-selected-${width}.png` })
   }
-  const trigger = toolbar.getByRole('button', { name: '已选 100 项' })
-  const all = toolbar.getByRole('button', { name: '全选本页' })
-  const invert = toolbar.getByRole('button', { name: '反选本页' })
-  const clear = toolbar.getByRole('button', { name: '清空全部选择' })
-  await trigger.click()
-  await trigger.press('Tab')
-  await expect(all).toBeFocused()
   await all.press('Tab')
   await expect(invert).toBeFocused()
   await invert.press('Tab')
   await expect(clear).toBeFocused()
-  await clear.press('Tab')
-  await expect(toolbar.getByRole('button', { name: '批量操作' })).toBeFocused()
+  await clear.press('Enter')
+  await expect(all).toBeFocused()
+  await expect(clear).toBeDisabled()
+  await expect(toolbar).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await trigger.click()
-  await clear.press('Tab')
-  await expect(toolbar.getByRole('button', { name: '抽帧所选项' })).toBeFocused()
-  await trigger.click()
+  await all.press('Enter')
+  await expect(checkbox).toBeChecked()
   await invert.press('Enter')
   await expect(checkbox).not.toBeChecked()
   await expect(toolbar).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '选择', exact: true })).toBeFocused()
+  await expect(invert).toBeFocused()
+  await mode.click()
+  await expect(all).toHaveCount(0)
+  await expect(checkbox).toHaveCount(0)
 })
 
 test('多选框与行居中，目录悬停留白不改变名称起点', async ({ page }) => {
@@ -245,10 +265,11 @@ async function expectAligned(page: Page, columns: number, atTop = false) {
             const body = cells?.[i]?.getBoundingClientRect() ?? placeholder
             // Measure only the glyphs. Centering a button that includes its arrow shifts the text.
             const range = document.createRange()
-            range.selectNodeContents(
-              head.querySelector('.sort-label span, .selection-trigger span') ?? head
-            )
-            const title = range.getBoundingClientRect()
+            range.selectNodeContents(head.querySelector('.sort-label span') ?? head)
+            // The checkbox column has no painted title. Its edges and center must still align.
+            const title = head.classList.contains('selection-cell')
+              ? visible
+              : range.getBoundingClientRect()
             let offset = title.left + title.width / 2 - (body.left + body.width / 2)
             if (head.classList.contains('filename-cell')) {
               const name = cells?.[i]?.querySelector('.file-name')?.getBoundingClientRect()

@@ -137,5 +137,49 @@ it('keeps the active sort button and announced direction in sync when columns ch
   expect(mode).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getAllByRole('columnheader')).toHaveLength(8)
   expect(screen.getByRole('columnheader', { name: '选择' })).toBeInTheDocument()
+  for (const name of ['全选本页', '反选本页', '清空全部选择']) {
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+  }
   expect(size).toHaveClass('is-active')
+})
+
+it('keeps the selection commands in the toolbar before and after a selection', async () => {
+  const user = userEvent.setup()
+  const items = [
+    { ...directory, id: 2, name: '素材' },
+    { ...directory, id: 3, name: '备份' }
+  ]
+  await renderDirectory(() =>
+    Promise.resolve(Response.json({ ...emptyPage, items, total: items.length }))
+  )
+  await screen.findByRole('row', { name: /素材/ })
+  const mode = screen.getByRole('button', { name: '多选模式' })
+  expect(screen.queryByRole('button', { name: '全选本页' })).not.toBeInTheDocument()
+  await user.click(mode)
+  expect(screen.queryByRole('button', { name: '选择' })).not.toBeInTheDocument()
+  const all = screen.getByRole('button', { name: '全选本页' })
+  const invert = screen.getByRole('button', { name: '反选本页' })
+  const clear = screen.getByRole('button', { name: '清空全部选择' })
+  expect(clear).toBeDisabled()
+  await user.tab()
+  expect(all).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2)
+  await user.tab()
+  expect(invert).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+  expect(invert).toHaveFocus()
+  await user.click(screen.getByRole('checkbox', { name: '选择 素材' }))
+  await user.click(invert)
+  expect(screen.getByRole('checkbox', { name: '选择 备份' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: '选择 素材' })).not.toBeChecked()
+  await user.tab()
+  expect(clear).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(clear).toBeDisabled()
+  expect(all).toHaveFocus()
+  expect(screen.queryByRole('group', { name: '批量操作' })).not.toBeInTheDocument()
+  await user.click(mode)
+  expect(all).not.toBeInTheDocument()
 })

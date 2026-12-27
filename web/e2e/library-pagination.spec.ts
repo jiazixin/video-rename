@@ -99,7 +99,6 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await setup(page, '多选体验-范围')
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   const bar = page.getByRole('group', { name: '批量操作' })
-  const selection = bar.getByRole('button', { name: /^已选 / })
   await expect(bar).toHaveCount(0)
   const checkbox = (index: number) =>
     page.getByLabel(`选择 clip${String(index).padStart(3, '0')}.mp4`, { exact: true })
@@ -119,8 +118,7 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 11 项'
   )
-  await selection.click()
-  await bar.getByRole('button', { name: '清空全部选择', exact: true }).click()
+  await page.getByRole('button', { name: '清空全部选择', exact: true }).click()
   await expect(bar).toHaveCount(0)
   await checkbox(9).click({ modifiers: ['Shift'] })
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
@@ -133,8 +131,7 @@ test('Shift 连选包含两端，支持反向选择和已选端点', async ({ pa
   await checkbox(4).focus()
   await page.keyboard.press('Space')
   await expect(checkbox(4)).toBeChecked()
-  await selection.click()
-  await bar.getByRole('button', { name: '反选本页', exact: true }).click()
+  await page.getByRole('button', { name: '反选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 90 项'
   )
@@ -438,7 +435,6 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
   expect(jitter).toBeLessThan(2)
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await expect.poll(aligned).toBeLessThan(2)
-  await controls.getByRole('button', { name: '选择', exact: true }).click()
   await controls.getByRole('button', { name: '全选本页', exact: true }).click()
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
     '已选 100 项'

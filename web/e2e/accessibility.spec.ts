@@ -118,4 +118,11 @@ test('文件目录的行与列标题同表，排序按钮只出现一次', async
   await expect(header).toHaveAttribute('aria-sort', 'descending')
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   await expect(table.getByRole('columnheader')).toHaveCount(8)
+  await expect(table.getByRole('columnheader', { name: '选择', exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: '全选本页', exact: true }).click()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await settle(page)
+    await expectNoSeriousViolations(page, `library multi-select at ${width}px`)
+  }
 })

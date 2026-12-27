@@ -1,5 +1,11 @@
 <script setup lang="ts">
-  const { canSelect, canClear } = defineProps<{ canSelect: boolean; canClear: boolean }>();
+  import { ArrowRightLeft, ListChecks, X } from '@lucide/vue';
+
+  const { canSelect, canClear, showIcons } = defineProps<{
+    canSelect: boolean;
+    canClear: boolean;
+    showIcons?: boolean;
+  }>();
   const emit = defineEmits<{ select: [invert: boolean]; clear: [] }>();
 </script>
 
@@ -7,11 +13,12 @@
   <div class="page-selection">
     <button
       type="button"
+      class="select-all"
       title="全选本页"
       aria-label="全选本页"
       :disabled="!canSelect"
       @click="emit('select', false)"
-      >全选</button
+      ><ListChecks v-if="showIcons" :size="15" aria-hidden="true" />全选</button
     >
     <button
       type="button"
@@ -19,15 +26,16 @@
       aria-label="反选本页"
       :disabled="!canSelect"
       @click="emit('select', true)"
-      >反选</button
+      ><ArrowRightLeft v-if="showIcons" :size="14" aria-hidden="true" />反选</button
     >
     <button
       type="button"
+      class="selection-clear"
       title="清空全部选择"
       aria-label="清空全部选择"
       :disabled="!canClear"
       @click="emit('clear')"
-      >清空</button
+      ><X v-if="showIcons" :size="15" aria-hidden="true" />清空</button
     >
   </div>
 </template>

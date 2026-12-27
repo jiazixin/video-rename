@@ -432,7 +432,6 @@ test('离开文件目录后超过100个目标的标记仍完整提交', async ({
   await page.getByRole('option', { name: '200 项 / 页', exact: true }).click()
   await expect(bodyRows(page)).toHaveCount(101)
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
-  await page.getByRole('button', { name: '选择', exact: true }).click()
   await page.getByRole('button', { name: '全选本页', exact: true }).click()
   let release!: () => void
   const delayed = new Promise<void>((resolve) => {
