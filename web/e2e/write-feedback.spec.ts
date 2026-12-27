@@ -128,10 +128,6 @@ test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', as
   for (const e of entries) await page.getByLabel(`选择 ${e.name}`, { exact: true }).check()
   await page
     .getByRole('group', { name: '批量操作' })
-    .getByRole('button', { name: '更多', exact: true })
-    .click()
-  await page
-    .getByRole('group', { name: '批量操作' })
     .getByRole('button', { name: '还原', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: '批量还原', exact: true })

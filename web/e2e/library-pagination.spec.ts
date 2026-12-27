@@ -440,7 +440,7 @@ test('红框工具区随页面上移后吸顶，标题与目录信息滚走，�
     '已选 100 项'
   )
   const bar = page.getByRole('group', { name: '批量操作' })
-  await expect(bar.getByRole('button', { name: '更多', exact: true })).toBeInViewport()
+  await expect(bar.getByRole('button', { name: '删除', exact: true })).toBeInViewport({ ratio: 1 })
   await nav.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(bodyRows(page).first()).toContainText('clip100.mp4')
   await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(

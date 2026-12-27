@@ -54,7 +54,7 @@
     danger?: boolean;
     run: () => void;
   };
-  const quickActions = computed<Action[]>(() => [
+  const actions = computed<Action[]>(() => [
     {
       label: '抽帧',
       name: '抽帧所选项',
@@ -84,10 +84,7 @@
       run: () => {
         emit('mark', true);
       }
-    }
-  ]);
-  const menuActions = computed<Action[]>(() => [
-    ...(compact ? quickActions.value : []),
+    },
     {
       label: '取消标记',
       icon: CircleMinus,
@@ -143,31 +140,32 @@
     </span>
     <template v-if="!compact">
       <span class="divider" aria-hidden="true" />
-      <button
-        v-for="action in quickActions"
-        :key="action.label"
-        type="button"
-        :class="{ primary: action.primary }"
-        v-bind="actionProps(action)"
-        @click="action.run"
-      >
-        <component :is="action.icon" :size="16" />{{ action.label }}
-      </button>
+      <template v-for="action in actions" :key="action.label">
+        <span v-if="action.danger" class="divider" aria-hidden="true" />
+        <button
+          type="button"
+          :class="{ primary: action.primary, danger: action.danger }"
+          v-bind="actionProps(action)"
+          @click="action.run"
+        >
+          <component :is="action.icon" :size="16" />{{ action.label }}
+        </button>
+      </template>
     </template>
-    <div ref="root" class="action-menu" @keydown.esc.stop.prevent="close(true)">
+    <div v-else ref="root" class="action-menu" @keydown.esc.stop.prevent="close(true)">
       <button
         ref="trigger"
         type="button"
-        :class="{ primary: compact }"
+        class="primary"
         :aria-expanded="open"
         :aria-controls="open ? id : undefined"
         @click="open = !open"
       >
-        {{ compact ? '批量操作' : '更多' }}<ChevronDown :size="13" />
+        批量操作<ChevronDown :size="13" />
       </button>
       <div v-if="open" :id="id" class="action-options">
         <button
-          v-for="action in menuActions"
+          v-for="action in actions"
           :key="action.label"
           type="button"
           :class="{ danger: action.danger }"
@@ -246,6 +244,7 @@
   .action-menu {
     position: relative;
     display: flex;
+    margin-left: auto;
   }
   .action-options {
     display: grid;
@@ -281,9 +280,6 @@
     width: min(100%, 380px);
     padding: var(--space-7) var(--space-8);
   }
-  .compact .action-menu {
-    margin-left: auto;
-  }
   .compact button.primary:enabled {
     padding-inline: var(--space-10);
   }
@@ -291,6 +287,18 @@
     .batch-toolbar button {
       min-width: var(--control-touch-area);
       min-height: var(--control-touch-area);
+    }
+  }
+  @media (max-width: 800px) {
+    .batch-toolbar:not(.compact) {
+      gap: var(--space-2);
+      padding-inline: var(--space-6);
+    }
+    .batch-toolbar:not(.compact) .selection-total,
+    .batch-toolbar:not(.compact) button,
+    .batch-toolbar:not(.compact) button.primary:enabled {
+      padding-inline: var(--space-4);
+      gap: var(--space-4);
     }
   }
   @media (max-width: 360px) {

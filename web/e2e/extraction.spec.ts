@@ -94,18 +94,10 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     const batch = page.getByRole('group', { name: '批量操作' })
     await expect(batch).toHaveCount(0)
     await page.getByLabel('选择 prepared.mp4', { exact: true }).check()
-    for (const name of ['抽帧所选项', '自动命名所选项', '标记已处理']) {
+    for (const name of ['抽帧所选项', '自动命名所选项', '标记已处理', '取消标记', '还原', '删除']) {
       await expect(batch.getByRole('button', { name, exact: true })).toBeVisible()
     }
-    await batch.getByRole('button', { name: '更多', exact: true }).click()
-    for (const name of ['取消标记', '还原', '删除']) {
-      await expect(batch.getByRole('button', { name, exact: true })).toBeVisible()
-    }
-    await page.keyboard.press('Escape')
-    await page
-      .getByRole('group', { name: '批量操作' })
-      .getByRole('button', { name: '抽帧所选项', exact: true })
-      .click()
+    await batch.getByRole('button', { name: '抽帧所选项', exact: true }).click()
     const second = await submitRun(page)
     const secondLog = await (await page.request.get(`/api/extractions?run=${second}`)).json()
     expect(secondLog.success.items).toHaveLength(1)

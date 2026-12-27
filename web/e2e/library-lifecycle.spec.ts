@@ -144,10 +144,6 @@ for (const batch of [false, true])
       await page.getByLabel('选择 delete.txt', { exact: true }).check()
       await page
         .getByRole('group', { name: '批量操作' })
-        .getByRole('button', { name: '更多', exact: true })
-        .click()
-      await page
-        .getByRole('group', { name: '批量操作' })
         .getByRole('button', { name: '删除', exact: true })
         .click()
     } else {
@@ -393,10 +389,6 @@ test('离开文件目录后批量删除的迟到失败不会重新弹框', async
   try {
     await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
     await page.getByLabel('选择 delete.txt', { exact: true }).check()
-    await page
-      .getByRole('group', { name: '批量操作' })
-      .getByRole('button', { name: '更多', exact: true })
-      .click()
     await page
       .getByRole('group', { name: '批量操作' })
       .getByRole('button', { name: '删除', exact: true })

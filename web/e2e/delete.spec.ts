@@ -58,25 +58,28 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
   await expect(toolbar).toBeInViewport({ ratio: 1 })
   await expect(toolbar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(toolbar.getByRole('status')).toHaveText('已选 2 项')
-  await expect(toolbar.getByRole('button')).toHaveText(['抽帧', '自动命名', '标记已处理', '更多'])
-  await expect(toolbar.locator('.divider')).toHaveCount(1)
+  await expect(toolbar.getByRole('button')).toHaveText([
+    '抽帧',
+    '自动命名',
+    '标记已处理',
+    '取消标记',
+    '还原',
+    '删除'
+  ])
+  await expect(toolbar.locator('.divider')).toHaveCount(2)
   for (const name of ['全选本页', '反选本页', '清空全部选择']) {
     await expect(toolbar.getByRole('button', { name, exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name, exact: true })).toBeEnabled()
   }
-  const more = toolbar.getByRole('button', { name: '更多', exact: true })
-  await more.click()
   for (const name of ['取消标记', '还原', '删除'])
     await expect(toolbar.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: 'test-results/batch-delete-desktop.png' })
   await remove.hover()
   await expect(remove).toHaveCSS('background-color', 'rgb(255, 240, 240)')
-  await page.keyboard.press('Escape')
-  await expect(remove).toHaveCount(0)
-  await page.screenshot({ path: 'test-results/batch-delete-desktop.png' })
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await page.getByLabel('选择 file104.txt', { exact: true }).check()
-  await more.click()
-  await remove.click()
+  await expect(remove).toHaveAccessibleDescription('符合 3 项')
+  await remove.press('Enter')
   const dialog = page.getByRole('dialog', { name: '批量删除', exact: true })
   await expect(dialog).toContainText('3 个条目')
   await expect(dialog.getByRole('listitem')).toHaveText([
@@ -88,16 +91,23 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
   await expect(dialog).toContainText('不进入回收站')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(dialog).toHaveCount(0)
+  await expect(remove).toBeFocused()
   for (const name of ['子目录/内容.txt', 'file000.txt', 'file104.txt'])
     expect(existsSync(join(path, name))).toBe(true)
   await expect(toolbar.getByText(/^已选 /)).toHaveText('已选 3 项')
   await page.setViewportSize({ width: 390, height: 844 })
   await settleAnimations(page)
-  await expect(toolbar.getByRole('button', { name: '批量操作', exact: true })).toBeVisible()
+  const menu = toolbar.getByRole('button', { name: '批量操作', exact: true })
+  await expect(menu).toBeVisible()
   await expect(toolbar).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: 'test-results/batch-delete-mobile.png' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await toolbar.getByRole('button', { name: '批量操作', exact: true }).click()
+  await menu.click()
+  await expect(remove).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
+  await expect(remove).toHaveCount(0)
+  await expect(menu).toBeFocused()
+  await menu.click()
   await remove.click()
   await dialog.getByRole('button', { name: '确认永久删除', exact: true }).click()
   await expect(dialog).toHaveCount(0)
@@ -140,7 +150,6 @@ test('批量删除部分失败保留勾选，执行中禁止重复提交，重�
   })
   try {
     const toolbar = page.getByRole('group', { name: '批量操作' })
-    await toolbar.getByRole('button', { name: '更多', exact: true }).click()
     await toolbar.getByRole('button', { name: '删除', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '批量删除', exact: true })
     await dialog.getByRole('button', { name: '确认永久删除', exact: true }).click()

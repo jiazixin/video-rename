@@ -89,7 +89,7 @@ test('多选图文按钮距更新时间 32px，浮条只显示数量和批量操
   await expect(checkbox).toBeChecked()
   await expect(toolbar.getByRole('button', { name: '查看已选' })).toHaveCount(0)
   await expect(toolbar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  for (const width of [1440, 1280, 1241, 1024, 801, 600, 480, 460, 390, 320]) {
+  for (const width of [1440, 1280, 1241, 1024, 801, 768, 671, 670, 600, 480, 460, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await settleAnimations(page)
     const count = defined(await toolbar.getByText('已选 100 项').boundingBox())
@@ -109,12 +109,18 @@ test('多选图文按钮距更新时间 32px，浮条只显示数量和批量操
     expect(count.x - bar.x).toBeLessThanOrEqual(24)
     expect(900 - bar.y - bar.height).toBeCloseTo(16, 0)
     expect(bar.x + bar.width).toBeLessThanOrEqual(width)
-    for (const button of await toolbar.getByRole('button').all()) {
+    const actions = toolbar.getByRole('button')
+    await expect(actions).toHaveCount(width > 670 ? 6 : 1)
+    let actionEdge = count.x + count.width
+    for (const button of await actions.all()) {
       const box = defined(await button.boundingBox())
       expect(box.y + box.height / 2).toBeCloseTo(bar.y + bar.height / 2, 0)
-      expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width)
+      expect(box.x).toBeGreaterThan(actionEdge)
+      actionEdge = box.x + box.width
+      expect(actionEdge).toBeLessThanOrEqual(bar.x + bar.width)
+      if (width <= 1240) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
     }
-    if (width === 1440 || width === 390 || width === 320)
+    if ([1440, 671, 390, 320].includes(width))
       await page.screenshot({ path: `test-results/library-selected-${width}.png` })
   }
   await all.press('Tab')

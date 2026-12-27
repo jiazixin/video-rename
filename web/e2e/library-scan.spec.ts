@@ -401,14 +401,13 @@ for (const viewport of [
     })
 
     const dock = page.getByRole('group', { name: '批量操作', exact: true })
-    const menu = dock.getByRole('button', {
-      name: viewport.width === 390 ? '批量操作' : '更多',
-      exact: true
-    })
-    await menu.click()
+    const menu = dock.getByRole('button', { name: '批量操作', exact: true })
+    if (viewport.width === 390) await menu.click()
     await dock.getByRole('button', { name: '删除', exact: true }).click({ trial: true })
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
+    if (viewport.width === 390) {
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeFocused()
+    }
 
     updates.generation = '3'
     const states = updates.requests.state

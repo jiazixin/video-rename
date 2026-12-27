@@ -30,30 +30,40 @@ describe('LibraryBatchBar', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^已选 3 项$/)
   })
 
-  it('keeps eligibility, busy guards and both mark directions on the desktop', async () => {
+  it('shows all six actions inline on desktop and keeps eligibility and busy guards', async () => {
     const user = userEvent.setup()
     const props = { ...fixture(), ready: false, saving: true, restoreCount: 0 }
     const view = render(LibraryBatchBar, { props })
+    expect(screen.getAllByRole('button').map((action) => action.textContent)).toEqual([
+      '抽帧',
+      '自动命名',
+      '标记已处理',
+      '取消标记',
+      '还原',
+      '删除'
+    ])
     expect(button('抽帧所选项')).toHaveAccessibleDescription('符合 1 项')
     expect(button('自动命名所选项')).toBeDisabled()
     await user.click(button('标记已处理'))
-    await user.click(button('更多'))
+    await user.tab()
+    expect(button('取消标记')).toHaveFocus()
+    expect(button('取消标记')).toHaveAccessibleDescription('符合 2 项')
     expect(button('还原')).toBeDisabled()
     expect(button('删除')).toBeDisabled()
-    await user.click(button('取消标记'))
+    await user.keyboard('{Enter}')
     expect(view.emitted().mark).toEqual([[true], [false]])
-    expect(button('更多')).toHaveFocus()
+    expect(button('取消标记')).toHaveFocus()
     await view.rerender({ ...props, available: false, saving: false })
-    expect(button('抽帧所选项')).toBeDisabled()
-    await user.click(button('更多'))
-    expect(button('删除')).toBeDisabled()
+    for (const action of screen.getAllByRole('button')) expect(action).toBeDisabled()
   })
 
   it('keeps the compact actions keyboard accessible and dismisses the menu on outside clicks', async () => {
     const user = userEvent.setup()
     const view = render(LibraryBatchBar, { props: { ...fixture(), compact: true } })
     const launcher = button('批量操作')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
     await user.click(launcher)
+    expect(button('删除')).toHaveTextContent('删除 3')
     await user.tab()
     expect(button('抽帧所选项')).toHaveFocus()
     await user.keyboard('{Escape}')
