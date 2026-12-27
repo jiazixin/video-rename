@@ -839,6 +839,7 @@ test('播放器窄屏控件和矮屏倍速完整，音量方向键不改变播�
   await page.setViewportSize({ width: 320, height: 568 })
   await button(page, '播放视频 preview.webm').click()
   const media = page.getByLabel('视频画面', { exact: true })
+  await expect(media).toHaveJSProperty('disablePictureInPicture', true)
   await expect
     .poll(() => media.evaluate((el: HTMLVideoElement) => el.readyState))
     .toBeGreaterThanOrEqual(2)

@@ -193,6 +193,7 @@
         :src="src"
         autoplay
         playsinline
+        disablepictureinpicture
         preload="metadata"
         @click="toggle"
         @loadedmetadata="onLoadedMetadata"
