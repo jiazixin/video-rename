@@ -9,7 +9,7 @@ import (
 
 // DefaultFailureKeywords returns a fresh list so edits cannot change defaults.
 func DefaultFailureKeywords() []string {
-	return []string{"命名失败", "拒绝", "无法完成", "sorry"}
+	return []string{"失败", "拒绝", "无法", "sorry", "违反"}
 }
 
 // FailureTitleError checks the complete model title before filename cleaning.

@@ -24,12 +24,13 @@ func TestFailureKeywordsDefaultsEmptyPersistenceAndRestart(t *testing.T) {
 		}
 	}()
 	store := Store{db: db}
+	want := []string{"失败", "拒绝", "无法", "sorry", "违反"}
 	got, err := store.FailureKeywords(t.Context())
-	if err != nil || !slices.Equal(got, []string{"命名失败", "拒绝", "无法完成", "sorry"}) {
+	if err != nil || !slices.Equal(got, want) {
 		t.Fatal(got, err)
 	}
 	got[0] = "changed"
-	if !slices.Equal(DefaultFailureKeywords(), []string{"命名失败", "拒绝", "无法完成", "sorry"}) {
+	if !slices.Equal(DefaultFailureKeywords(), want) {
 		t.Fatal("default list shared mutable memory")
 	}
 	if err := store.Save(t.Context(), Default()); err != nil {

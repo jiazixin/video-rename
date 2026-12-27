@@ -14,9 +14,12 @@ func TestFailureTitleSubstringRules(t *testing.T) {
 		failed   bool
 	}{
 		{"default marker", "命名失败：画面不足", nil, true},
+		{"default failure", "视频分析失败", nil, true},
 		{"default refusal", "模型拒绝回答该标题", nil, true},
 		{"default unfinished", "很抱歉，无法完成此次任务", nil, true},
+		{"default unable", "无法识别画面", nil, true},
 		{"default mixed case", "SoRrY, I cannot help", nil, true},
+		{"default violation", "该内容违反相关规定", nil, true},
 		{"ordinary title", "雨后街道上孩子们奔跑的午后", nil, false},
 		{"Chinese sentence", "本次因看不清画面而停止命名", []string{"看不清画面"}, true},
 		{"English sentence", "I CANNOT identify this scene", []string{"I cannot identify"}, true},

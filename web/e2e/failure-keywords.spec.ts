@@ -1,7 +1,7 @@
 import { defined, toasts } from './support'
 import { test, expect, type Page } from '@playwright/test'
 
-const defaults = ['命名失败', '拒绝', '无法完成', 'sorry']
+const defaults = ['失败', '拒绝', '无法', 'sorry', '违反']
 
 async function login(page: Page) {
   await page.goto('/')
@@ -73,7 +73,7 @@ test('失败关键词增删、空列表、恢复默认与真实持久化', async
     await expect(removeKeyword(page, '我不能为这个视频生成标题')).toBeVisible()
     await expect(removeKeyword(page, '拒绝')).toHaveCount(0)
 
-    for (const keyword of ['命名失败', '无法完成', 'sorry', '我不能为这个视频生成标题']) {
+    for (const keyword of ['失败', '无法', 'sorry', '违反', '我不能为这个视频生成标题']) {
       await removeKeyword(page, keyword).click()
     }
     await expect(page.getByText(/不检查失败关键词/)).toBeVisible()
