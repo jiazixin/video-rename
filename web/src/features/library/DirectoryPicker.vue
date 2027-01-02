@@ -10,7 +10,7 @@
   import { useApi } from '../../app/use-api';
   import { type Page } from '../../app/contracts';
   const { api } = useApi();
-  const { compact } = defineProps<{ compact?: boolean }>();
+  const { showProgress } = defineProps<{ showProgress?: boolean }>();
   const id = useId();
   const model = defineModel<number[]>({ required: true });
   const emit = defineEmits<{
@@ -98,7 +98,7 @@
         <strong :title="page?.directory.name || '整个媒体库'">{{
           page?.directory.name || '整个媒体库'
         }}</strong></span
-      ><DirectoryStatus v-if="page" :entry="page.directory" /></label
+      ><DirectoryStatus v-if="showProgress && page" :entry="page.directory" /></label
     ><div v-if="error" class="notice error" role="alert"
       >{{ error
       }}<button
@@ -121,15 +121,18 @@
           :checked="model.includes(entry.id)"
           @change="toggle(entry.id)" /><button
           type="button"
-          :aria-describedby="`${id}-status-${entry.id}`"
+          :aria-describedby="showProgress ? `${id}-status-${entry.id}` : undefined"
           @click="enter(entry.id)"
           ><Folder :size="18" /><span class="picker-entry-name" :title="entry.name">{{
             entry.name
           }}</span
           ><ChevronRight :size="15" /></button
-        ><DirectoryStatus :id="`${id}-status-${entry.id}`" :entry="entry" /></div></div
-    ><div v-if="!compact || page?.items.length" class="picker-bottom"
-      ><span v-if="!compact || (page?.total || 0) > 50"
+        ><DirectoryStatus
+          v-if="showProgress"
+          :id="`${id}-status-${entry.id}`"
+          :entry="entry" /></div></div
+    ><div v-if="page?.items.length" class="picker-bottom"
+      ><span v-if="(page?.total || 0) > 50"
         >本页已选 {{ selectedOnPage }} / {{ page?.items.length || 0 }} · 共选
         {{ model.length }} 个目录</span
       ><div class="picker-selection"
@@ -150,7 +153,7 @@
           >取消本页选择</button
         ></div
       ><PageNavigation
-        v-if="!compact || (page?.total || 0) > 50"
+        v-if="(page?.total || 0) > 50"
         :page="pageNumber"
         :total-pages="Math.ceil((page?.total || 0) / 50)"
         :disabled="busy"

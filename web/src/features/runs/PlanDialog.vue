@@ -239,7 +239,7 @@
         </div>
         <DirectoryPicker
           v-model="targets"
-          compact
+          show-progress
           data-field="targets"
           @paths="Object.assign(paths, $event)"
         />

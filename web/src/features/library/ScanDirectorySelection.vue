@@ -51,23 +51,48 @@
     </ul>
     <p v-else class="empty compact">{{ empty }}</p>
     <ModalTransition
-      ><ModalDialog v-if="open" :title="`选择${title}`" wide @close="open = false">
-        <p class="help">{{ description }} 确认后加入设置草稿，保存扫描设置后生效。</p>
+      ><ModalDialog
+        v-if="open"
+        :title="`选择${title}`"
+        class="compact-dialog"
+        wide
+        @close="open = false"
+      >
         <DirectoryPicker v-model="draft" @paths="Object.assign(knownPaths, $event)" />
-        <p v-if="draft.length > 100" role="alert" class="notice error">最多选择 100 个目录。</p>
-        <template #footer
-          ><div class="modal-actions"
-            ><button type="button" @click="open = false">取消</button
-            ><button type="button" class="primary" :disabled="draft.length > 100" @click="confirm"
+        <template #footer>
+          <div class="modal-actions scan-actions">
+            <span v-if="draft.length > 100" role="alert" class="limit-error"
+              >已选 {{ draft.length }} 个，最多 100 个</span
+            >
+            <span v-else role="status">已选 {{ draft.length }} / 100 · 含子目录</span>
+            <button type="button" @click="open = false">取消</button>
+            <button type="button" class="primary" :disabled="draft.length > 100" @click="confirm"
               >确认选择</button
-            ></div
-          ></template
-        >
+            >
+          </div>
+        </template>
       </ModalDialog></ModalTransition
     >
   </section>
 </template>
 <style scoped>
+  .scan-actions {
+    flex-wrap: wrap;
+    align-items: center;
+    color: var(--steel);
+    font-size: var(--font-size-12);
+  }
+  .scan-actions span {
+    margin-right: auto;
+  }
+  .limit-error {
+    color: var(--tone-red-ink);
+  }
+  @media (max-width: 370px) {
+    .scan-actions span {
+      flex-basis: 100%;
+    }
+  }
   .scan-directory-selection {
     min-width: 0;
     margin-bottom: var(--space-22);

@@ -1,4 +1,4 @@
-import { bodyRows, defined, libraryDirectory, toasts } from './support'
+import { bodyRows, defined, libraryDirectory, settleAnimations, toasts } from './support'
 import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,6 +41,11 @@ test('后台扫描默认关闭、间隔一小时，范围与间隔保存后重�
     await panel.getByRole('button', { name: '添加扫描范围', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '选择扫描范围' })
     await dialog.getByLabel('选择当前目录', { exact: true }).check()
+    await expect(dialog.locator('.modal-footer')).toContainText('已选 1 / 100 · 含子目录')
+    await expect(dialog.locator('.directory-progress')).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: '上页目录' })).toHaveCount(0)
+    await settleAnimations(page)
+    await dialog.screenshot({ path: 'test-results/scan-targets.png', animations: 'disabled' })
     await dialog.getByRole('button', { name: '确认选择', exact: true }).click()
     await panel.scrollIntoViewIfNeeded()
     await page.screenshot({
@@ -612,6 +617,8 @@ test('排除目录可多选、取消、移除和保存，两个范围共用弹�
     await expect(dialog.getByLabel('选择 家庭影像', { exact: true })).not.toBeChecked()
     await dialog.getByLabel('选择 家庭影像', { exact: true }).check()
     await dialog.getByLabel('选择 工作素材', { exact: true }).check()
+    await expect(dialog.locator('.modal-footer')).toContainText('已选 2 / 100 · 含子目录')
+    await expect(dialog).not.toContainText('确认后加入设置草稿')
     await dialog.getByRole('button', { name: '确认选择', exact: true }).click()
     await expect(excluded.getByRole('listitem')).toHaveCount(2)
     await expect(add).toBeFocused()
@@ -629,6 +636,8 @@ test('排除目录可多选、取消、移除和保存，两个范围共用弹�
     await page.keyboard.press('Shift+Tab')
     await expect(dialog.getByRole('button', { name: '确认选择', exact: true })).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await settleAnimations(page)
+    await dialog.screenshot({ path: 'test-results/scan-exclude.png', animations: 'disabled' })
     await page.screenshot({ path: 'test-results/scan-exclusions-modal-mobile.png', fullPage: true })
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -689,4 +698,39 @@ test('目录选择弹窗加载失败可重试，长路径列表在窄屏不溢�
   await expect(dialog.getByLabel('选择 家庭影像', { exact: true })).toBeEnabled()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(excluded.getByRole('listitem')).toContainText(longPath)
+})
+
+test('选择排除目录跨页保留勾选，超出上限时底栏禁止确认', async ({ page }) => {
+  await login(page)
+  await page.goto('/settings/scan')
+  await page.getByRole('button', { name: '添加排除目录' }).click()
+  const dialog = page.getByRole('dialog', { name: '选择排除目录' })
+  await dialog.getByRole('button', { name: '返回定位测试', exact: true }).click()
+  const all = dialog.getByRole('button', { name: '全选本页' })
+  const next = dialog.getByRole('button', { name: '下页目录' })
+  const confirm = dialog.getByRole('button', { name: '确认选择' })
+  const footer = dialog.locator('.modal-footer')
+  for (const offset of [0, 50]) {
+    await expect(
+      dialog.getByLabel('选择 目录_' + String(offset).padStart(3, '0'), { exact: true })
+    ).toBeVisible()
+    await all.click()
+    await expect(footer).toContainText('已选 ' + String(offset + 50) + ' / 100')
+    await next.click()
+  }
+  await page.setViewportSize({ width: 320, height: 568 })
+  const extra = dialog.getByLabel('选择 目录_100', { exact: true })
+  await extra.check()
+  await expect(footer.getByRole('alert')).toHaveText('已选 101 个，最多 100 个')
+  await expect(confirm).toBeDisabled()
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await extra.uncheck()
+  await expect(confirm).toBeEnabled()
+  await dialog.getByRole('button', { name: '上页目录' }).click()
+  await expect(dialog.getByLabel('选择 目录_050', { exact: true })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.getByRole('region', { name: '排除目录', exact: true }).getByRole('listitem')
+  ).toHaveCount(0)
 })
