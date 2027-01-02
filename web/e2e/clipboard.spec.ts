@@ -177,6 +177,10 @@ for (const mode of ['http', 'reject'] as const) {
   }) => {
     await mockPages(page)
     await installClipboard(page, mode)
+    if (mode === 'http')
+      await page.addInitScript(() => {
+        Object.defineProperty(document, 'execCommand', { value: () => false })
+      })
     await login(page, mode === 'http' ? 'http://clipboard-http.test:18790/' : '/')
     const diagnostic = await openResponse(page)
     await diagnostic.getByRole('button', { name: '复制', exact: true }).click()
@@ -305,4 +309,36 @@ test('不同入口同时复制时阻止重复，前次失败后可以重试', as
     responseText,
     JSON.stringify(historyItem, null, 2)
   ])
+})
+
+test('HTTP 复制详情使用浏览器复制事件，禁用复制时可选取完整 JSON', async ({ page }) => {
+  await mockPages(page)
+  await installClipboard(page, 'http')
+  await login(page, 'http://clipboard-http.test:18790/')
+  await page.getByRole('button', { name: '运行记录', exact: true }).click()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '运行记录详情' })
+  const button = dialog.getByRole('button', { name: '复制详情' })
+  await page.evaluate(() => {
+    document.addEventListener('copy', (event) => {
+      document.body.dataset.copied = event.clipboardData?.getData('text/plain')
+    })
+  })
+  await button.click()
+  await expect(toasts(page)).toContainText(['已复制运行记录详情'])
+  expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
+    JSON.stringify(historyItem, null, 2)
+  )
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'execCommand', { value: () => false })
+  })
+  await button.click()
+  const manual = dialog.getByLabel('手动复制运行记录详情')
+  await expect(manual).toBeFocused()
+  expect(
+    await manual.evaluate((el) => {
+      const field = el as HTMLTextAreaElement
+      return field.value.slice(field.selectionStart, field.selectionEnd)
+    })
+  ).toBe(JSON.stringify(historyItem, null, 2))
 })

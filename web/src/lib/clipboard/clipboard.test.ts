@@ -42,3 +42,27 @@ describe('copyText', () => {
     expect(writeText.mock.calls).toEqual([['first'], ['third']])
   })
 })
+
+it('writes plain text through the copy event on HTTP and removes the temporary listener', async () => {
+  vi.stubGlobal('isSecureContext', false)
+  const setData = vi.fn()
+  const event = new Event('copy', { cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { setData } })
+  Object.defineProperty(document, 'execCommand', {
+    configurable: true,
+    value: (command: string) => {
+      expect(command).toBe('copy')
+      document.dispatchEvent(event)
+      return true
+    }
+  })
+  try {
+    await copyText('fixture')
+    expect(event.defaultPrevented).toBe(true)
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'fixture')
+    document.dispatchEvent(event)
+    expect(setData).toHaveBeenCalledTimes(1)
+  } finally {
+    Reflect.deleteProperty(document, 'execCommand')
+  }
+})

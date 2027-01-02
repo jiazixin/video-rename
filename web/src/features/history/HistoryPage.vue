@@ -43,7 +43,7 @@
     type Run
   } from '../../app/contracts';
   import { actionNames } from '../../app/labels';
-  import { copyText } from '../../lib/clipboard/clipboard';
+  import { ClipboardError, copyText } from '../../lib/clipboard/clipboard';
   import { vTabIndicator } from '../../lib/motion/tab-indicator';
   import RunLink from '../../components/RunLink.vue';
   import DateTime from '../../components/DateTime.vue';
@@ -69,6 +69,25 @@
     detailError = ref(''),
     copying = ref(false),
     copyError = ref('');
+  const manualCopy = ref('');
+  const copyField = ref<HTMLTextAreaElement>();
+  watch(
+    copyField,
+    (field) => {
+      if (field) {
+        field.focus();
+        field.select();
+      }
+    },
+    { flush: 'post' }
+  );
+  watch(
+    () => selected.value?.id,
+    () => {
+      manualCopy.value = '';
+      copyError.value = '';
+    }
+  );
   const limit = ref(50),
     total = ref(0),
     multi = ref(false),
@@ -309,11 +328,16 @@
     if (!row || copying.value) return;
     copying.value = true;
     copyError.value = '';
+    manualCopy.value = '';
+    const text = JSON.stringify(row, null, 2);
     try {
-      await copyText(JSON.stringify(row, null, 2));
-      if (selected.value === row) toast.show('已复制运行记录详情');
+      await copyText(text);
+      if (selected.value?.id === row.id) toast.show('已复制运行记录详情');
     } catch (e) {
-      if (selected.value === row) copyError.value = errorText(e);
+      if (selected.value?.id === row.id) {
+        copyError.value = errorText(e);
+        if (e instanceof ClipboardError && e.code === 'copy_manual') manualCopy.value = text;
+      }
     } finally {
       copying.value = false;
     }
@@ -759,7 +783,17 @@
           :record="selected"
         /><div v-if="detailError" role="alert" class="notice error">{{ detailError }}</div
         ><div v-if="copyError" role="alert" class="notice error">{{ copyError }}</div
-        ><p v-if="selected.undone" class="help"
+        ><textarea
+          v-if="manualCopy"
+          ref="copyField"
+          class="manual-copy"
+          aria-label="手动复制运行记录详情"
+          readonly
+          rows="5"
+          :value="manualCopy"
+          @focus="copyField?.select()"
+        ></textarea>
+        <p v-if="selected.undone" class="help"
           >本次改名已还原<template v-if="selected.restored_at">
             · <DateTime :value="selected.restored_at" /></template
           ><template v-if="selected.restore_operation">
@@ -837,6 +871,10 @@
   </section>
 </template>
 <style scoped>
+  .manual-copy {
+    width: 100%;
+    resize: vertical;
+  }
   .history-table.success {
     --history-actions-width: 124px;
   }

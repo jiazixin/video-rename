@@ -53,7 +53,7 @@ video-rename combines a Go server, an embedded Vue 3 interface, and SQLite in a 
 | Data directory | Local disk; media may reside on a network mount |
 | Building from source | Go 1.27.5, Node.js ≥ 26.0, npm; Git when building from a Git checkout |
 
-Copy buttons use the browser Clipboard API, which requires HTTPS or localhost and the relevant permission. When unavailable, the text remains selectable for manual copying.
+Copy buttons prefer the Clipboard API. On a local network over HTTP, the app tries the browser’s copy command. If copying is blocked, the run history dialog selects the full text for manual copying.
 
 ## Quick start
 
