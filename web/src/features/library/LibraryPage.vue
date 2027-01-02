@@ -293,7 +293,6 @@
     inlineError,
     inlineHint,
     submissionError,
-    draftFor,
     setInlineInput,
     cancelInlineRename,
     beginInlineRename,
@@ -1326,17 +1325,13 @@
                     v-else-if="e.kind === 'file'"
                     type="button"
                     class="name-button inline-rename-trigger"
-                    :title="draftFor(e) ? `已保留草稿，继续编辑 ${e.name}` : `双击重命名 ${e.name}`"
-                    :aria-description="
-                      draftFor(e) ? '有未保存的草稿，按 Enter 继续编辑' : undefined
-                    "
+                    :title="`双击重命名 ${e.name}`"
                     :aria-label="`双击或按 Enter 重命名 ${e.name}`"
                     aria-keyshortcuts="Enter F2"
                     @click="$event.detail === 0 && beginInlineRename(e)"
                     @dblclick="beginInlineRename(e)"
                     @keydown.enter.prevent="beginInlineRename(e)"
                     @keydown.f2.prevent="beginInlineRename(e)"
-                    ><span v-if="draftFor(e)" class="rename-draft" aria-hidden="true">草稿</span
                     ><span class="name-text"><EntryName :name="e.name" /></span
                   ></button>
                   <span v-else class="name-text" :title="e.name"><EntryName :name="e.name" /></span>
@@ -1920,14 +1915,6 @@
   .rename-extension:focus-visible {
     outline: 2px solid var(--palette-89bca7);
     outline-offset: -2px;
-  }
-  .rename-draft {
-    flex: none;
-    border-radius: var(--radius-4);
-    padding-inline: var(--space-4);
-    background: var(--tone-amber-bg);
-    color: var(--tone-amber-ink);
-    font-size: var(--font-size-12);
   }
   .inline-rename small[role='status'] {
     color: var(--steel);

@@ -1,6 +1,6 @@
 import { ApiError } from '../../app/api'
 import { errorText } from '../../app/errors'
-import { computed, ref, nextTick, shallowReactive } from 'vue'
+import { computed, ref, nextTick } from 'vue'
 import { useApi } from '../../app/use-api'
 import type { Entry } from '../../app/contracts'
 import { renameFeedback, renameTarget } from './rename-validation'
@@ -29,23 +29,13 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
       (conflict.value ? '目标已存在，原文件未改名。请换一个名称。' : submissionError.value)
   )
   const inlineHint = computed(() => feedback.value.hint)
-  // Never write names to browser storage or reuse a draft on a changed entry.
-  const drafts = shallowReactive(
-    new Map<number, { etag: string; original: string; value: string; full: boolean }>()
-  )
-  function draftFor(entry: Entry) {
-    const draft = drafts.get(entry.id)
-    if (draft?.etag === entry.etag && draft.original === entry.name) return draft
-  }
   function setInlineInput(el: unknown) {
     inlineInput.value = el instanceof HTMLInputElement ? el : undefined
   }
   function finishInlineRename() {
     if (inlineSaving.value) return
     const id = inlineEntry.value?.id
-    if (id) drafts.delete(id)
-    inlineEntry.value = undefined
-    submissionError.value = ''
+    cancelInlineRename()
     void nextTick(() => {
       if (id)
         document
@@ -55,41 +45,23 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
   }
   function cancelInlineRename() {
     if (inlineSaving.value) return
-    const entry = inlineEntry.value
-    if (!entry) return
-    const stem = nameWithoutExtension(entry.name)
-    const initial = stem + (inlineFullName.value ? inlineExtension.value : '')
-    drafts.delete(entry.id)
-    if (inlineName.value !== initial) {
-      drafts.set(entry.id, {
-        etag: inlineETag.value,
-        original: entry.name,
-        value: inlineName.value,
-        full: inlineFullName.value
-      })
-      const oldest = drafts.keys().next().value
-      if (drafts.size > 20 && oldest !== undefined) drafts.delete(oldest)
-    }
     inlineEntry.value = undefined
+    inlineName.value = ''
     submissionError.value = ''
   }
   async function beginInlineRename(e: Entry) {
     if (e.kind !== 'file' || inlineSaving.value) return
-    cancelInlineRename()
-    const draft = draftFor(e)
     composing = false
-    inlineFullName.value = draft?.full ?? false
+    inlineFullName.value = false
     conflictName.value = ''
     inlineEntry.value = e
     inlineETag.value = e.etag
     submissionError.value = ''
     inlineExtension.value = normalizedExtension(e.name)
-    inlineName.value = draft?.value ?? nameWithoutExtension(e.name)
+    inlineName.value = nameWithoutExtension(e.name)
     await nextTick()
     inlineInput.value?.focus()
-    if (draft)
-      inlineInput.value?.setSelectionRange(inlineName.value.length, inlineName.value.length)
-    else inlineInput.value?.select()
+    inlineInput.value?.select()
   }
   async function editInlineExtension() {
     if (inlineSaving.value) return
@@ -172,7 +144,6 @@ export function useInlineRename(options: { beforeSave: () => void; onSaved: () =
     inlineError,
     inlineHint,
     submissionError,
-    draftFor,
     setInlineInput,
     cancelInlineRename,
     beginInlineRename,
