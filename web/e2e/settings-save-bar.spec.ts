@@ -268,6 +268,9 @@ test('离开确认支持继续编辑、保存并切换和放弃并切换', async
   const target = page.getByRole('button', { name: '后台目录扫描', exact: true })
   const dialog = page.getByRole('dialog', { name: '有未保存的修改' })
   await target.click()
+  await expect(dialog.locator('.dialog-target')).toHaveText('编号规则')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/settings-unsaved.png', animations: 'disabled' })
   await dialog.getByRole('button', { name: '继续编辑' }).click()
   await expect(target).toBeFocused()
   await expect(prefix).toHaveValue('EXAMPLE_')
@@ -277,6 +280,16 @@ test('离开确认支持继续编辑、保存并切换和放弃并切换', async
   expect(writes).toHaveLength(1)
   await page.getByLabel('扫描间隔（分钟）', { exact: true }).fill('123')
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
+  await expect(dialog.locator('.dialog-target')).toHaveText('后台目录扫描')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await settleAnimations(page)
+  await dialog.screenshot({
+    path: 'test-results/settings-unsaved-mobile.png',
+    animations: 'disabled'
+  })
+  for (const button of await dialog.locator('.modal-footer button').all())
+    await expect(button).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1440, height: 1000 })
   await dialog.getByRole('button', { name: '放弃并切换' }).click()
   await expect(page.getByRole('heading', { name: '文件目录.' })).toBeVisible()
   await expect(saveBar(page)).toHaveCount(0)

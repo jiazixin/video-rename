@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { bodyRows, warnsOnLeave } from './support'
+import { bodyRows, settleAnimations, warnsOnLeave } from './support'
 
 async function openNotifications(page: Page) {
   await page.goto('/')
@@ -178,7 +178,10 @@ test('记录失败独立重试，切换设置保护通知草稿，有改动的�
   const switchTo = page.getByRole('button', { name: '抽帧设置', exact: true })
   await switchTo.click()
   const leave = page.getByRole('dialog', { name: '放弃通知设置修改？' })
-  await expect(leave).toContainText('企业微信')
+  await expect(leave.locator('.dialog-target')).toHaveText('企业微信')
+  await expect(leave).not.toContainText('example.invalid')
+  await settleAnimations(page)
+  await leave.screenshot({ path: 'test-results/notification-discard.png', animations: 'disabled' })
   await leave.getByRole('button', { name: '继续编辑' }).click()
   await expect(endpoint).toHaveValue('https://example.invalid/hook')
   await expect(form.getByRole('switch', { name: '启用企业微信' })).toBeChecked()

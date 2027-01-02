@@ -11,7 +11,7 @@
   import NumberingSettings from './NumberingSettings.vue';
   import ProcessingSettings from './ProcessingSettings.vue';
   import { LibraryScanSettings } from '../library';
-  import { nextTick, onScopeDispose, provide, shallowRef } from 'vue';
+  import { computed, nextTick, onScopeDispose, provide, shallowRef } from 'vue';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
   import SelectField from '../../components/SelectField.vue';
   import ModalDialog from '../../components/ModalDialog.vue';
@@ -34,6 +34,7 @@
     { id: 'sampling', label: '抽帧设置', icon: Film },
     { id: 'notifications', label: '通知设置', icon: Bell }
   ];
+  const currentTab = computed(() => tabs.find((item) => item.id === tab));
   const router = useRouter();
   const draft = shallowRef<FormDraft>();
   provide(activeDraftKey, draft);
@@ -102,19 +103,31 @@
         v-else-if="tab === 'sampling'" /><NotificationsPage v-else-if="tab === 'notifications'"
     /></Transition>
     <ModalTransition>
-      <ModalDialog v-if="pending" title="有未保存的修改" @close="choose('stay')">
-        <p>切换后将丢失当前页面的修改。要先保存吗？</p>
-        <div class="modal-actions leave-actions">
-          <button type="button" @click="choose('stay')">继续编辑</button>
-          <button type="button" class="danger-button" @click="choose('discard')">放弃并切换</button>
-          <button
-            type="button"
-            class="primary"
-            :disabled="!draft?.canSave.value"
-            @click="choose('save')"
-            >保存并切换</button
-          >
+      <ModalDialog
+        v-if="pending"
+        class="compact-dialog"
+        title="有未保存的修改"
+        @close="choose('stay')"
+      >
+        <div v-if="currentTab" class="dialog-target">
+          <span class="target-icon"><component :is="currentTab.icon" :size="22" /></span>
+          <strong>{{ currentTab.label }}</strong>
         </div>
+        <template #footer>
+          <div class="modal-actions leave-actions">
+            <button type="button" @click="choose('stay')">继续编辑</button>
+            <button type="button" class="danger-button" @click="choose('discard')"
+              >放弃并切换</button
+            >
+            <button
+              type="button"
+              class="primary"
+              :disabled="!draft?.canSave.value"
+              @click="choose('save')"
+              >保存并切换</button
+            >
+          </div>
+        </template>
       </ModalDialog>
     </ModalTransition>
   </section>
@@ -124,9 +137,13 @@
     flex-wrap: wrap;
   }
   @media (max-width: 600px) {
-    .leave-actions > button {
+    .leave-actions {
+      gap: var(--space-6);
+    }
+    .modal-actions.leave-actions > button {
       flex: 1 1 auto;
-      min-height: var(--control-touch-area);
+      padding-inline: var(--space-6);
+      font-size: var(--font-size-12);
     }
   }
 </style>

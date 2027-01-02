@@ -551,17 +551,26 @@
       ><ModalDialog
         v-if="deleteTarget"
         title="删除提示词"
+        class="compact-dialog"
+        :submit-error="deleteError"
         @close="!deleting && (deleteTarget = undefined)"
-        ><p>确定删除“{{ deleteTarget.title }}”？</p
-        ><p class="help">删除不可恢复；被模型配置引用时，需先更换提示词。</p
-        ><div v-if="deleteError" role="alert" class="notice error">{{ deleteError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="deleting" @click="deleteTarget = undefined">取消</button
-          ><button class="cancel-run" :disabled="deleting" @click="remove"
-            ><Trash2 :size="16" />{{ deleting ? '正在删除…' : '确认删除' }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
+      >
+        <div class="dialog-target danger">
+          <span class="target-icon"><Trash2 :size="22" /></span>
+          <div class="target-text">
+            <strong>{{ deleteTarget.title }}</strong>
+            <small>删除后无法恢复</small>
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="deleting" @click="deleteTarget = undefined">取消</button>
+            <button class="danger-button" :disabled="deleting" @click="remove">
+              <Trash2 :size="16" />{{ deleting ? '正在删除…' : '确认删除' }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog></ModalTransition
     >
   </section>
 </template>

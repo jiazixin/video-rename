@@ -15,7 +15,6 @@
     Copy,
     Trash2,
     ChevronDown,
-    FilePenLine,
     ScanEye
   } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
@@ -772,15 +771,13 @@
         >
       </ModalDialog></ModalTransition
     >
-    <DiscardDialog :open="!!pending" compact title="放弃模型配置修改？" @decide="decide">
-      <div class="dialog-target danger">
-        <span class="target-icon"><FilePenLine :size="22" /></span>
-        <div class="target-text">
-          <strong>{{ form.title.trim() || selected?.title || '未命名配置' }}</strong>
-          <small v-if="apiKey">本次输入的密钥也会丢失</small>
-        </div>
-      </div>
-    </DiscardDialog>
+    <DiscardDialog
+      :open="!!pending"
+      title="放弃模型配置修改？"
+      :target="form.title.trim() || selected?.title || '未命名配置'"
+      :hint="apiKey ? '本次输入的密钥也会丢失' : ''"
+      @decide="decide"
+    />
     <ModalTransition>
       <ModalDialog
         v-if="deleteTarget"

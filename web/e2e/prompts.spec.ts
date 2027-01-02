@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { toasts } from './support'
+import { settleAnimations, toasts } from './support'
 async function login(page: Page) {
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
@@ -40,8 +40,14 @@ test('固定提示词与提示词库的新增、编辑、引用保护和持久�
     await expect(card).toContainText('命名提示词 · 下拉绑定提示词')
     await page.goto('/settings/prompts')
     await page.getByRole('button', { name: '删除提示词 下拉绑定提示词', exact: true }).click()
+    const deletion = page.getByRole('dialog', { name: '删除提示词' })
+    await expect(deletion.locator('.dialog-target strong')).toHaveText('下拉绑定提示词')
+    await expect(deletion).toContainText('删除后无法恢复')
+    await settleAnimations(page)
+    await deletion.screenshot({ path: 'test-results/prompt-delete.png', animations: 'disabled' })
     await page.getByRole('button', { name: '确认删除', exact: true }).click()
-    await expect(page.getByRole('dialog')).toContainText('1 个模型配置使用此提示词')
+    await expect(deletion.getByRole('alert')).toContainText('1 个模型配置使用此提示词')
+    await expect(deletion.getByRole('alert')).toBeFocused()
     await page.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '模型配置', exact: true }).click()
     await page.getByRole('button', { name: '编辑模型配置 下拉测试配置', exact: true }).click()

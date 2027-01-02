@@ -1,4 +1,4 @@
-import { defined, toasts } from './support'
+import { defined, settleAnimations, toasts } from './support'
 import { test, expect, type Locator } from '@playwright/test'
 
 async function expectDurationControlsAdjacent(input: Locator, unit: Locator) {
@@ -144,7 +144,10 @@ test('重试与缓存保留设置、清空确认和失败反馈', async ({ page 
   })
   await clear.click()
   const dialog = page.getByRole('dialog', { name: '确认清空缓存？' })
-  await expect(dialog).toContainText('正在使用或正在抽帧的缓存会保留')
+  await expect(dialog).toContainText('保留使用中和抽帧中的缓存')
+  await expect(dialog).toContainText('需重新抽帧')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/cache-clear.png', animations: 'disabled' })
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   expect(calls).toBe(0)
   await page.route(
@@ -166,6 +169,7 @@ test('重试与缓存保留设置、清空确认和失败反馈', async ({ page 
   await clear.click()
   await dialog.getByRole('button', { name: '清空缓存', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('服务暂时无法完成请求')
+  await expect(dialog.getByRole('alert')).toBeFocused()
   await dialog.getByRole('button', { name: '清空缓存', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(toasts(page).first()).toContainText('已清理')

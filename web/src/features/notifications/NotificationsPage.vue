@@ -451,9 +451,12 @@
           next-label="下一页发送记录"
           @change="changePage" /></div></div
   ></section>
-  <DiscardDialog :open="!!pending" title="放弃通知设置修改？" @decide="decide">
-    {{ unsaved.join('、') }}的修改尚未保存。切换后将清空这些输入。
-  </DiscardDialog>
+  <DiscardDialog
+    :open="!!pending"
+    title="放弃通知设置修改？"
+    :target="unsaved.join('、')"
+    @decide="decide"
+  />
 </template>
 
 <style scoped>

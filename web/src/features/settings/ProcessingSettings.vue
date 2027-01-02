@@ -563,18 +563,26 @@
       ><ModalDialog
         v-if="clearDialog"
         title="确认清空缓存？"
+        class="compact-dialog"
+        :submit-error="clearError"
         @close="!clearing && (clearDialog = false)"
-        ><p
-          >将删除当前未被任务使用的截图缓存。后续命名需要重新抽帧，不影响原视频、命名结果和运行记录。</p
-        ><p class="help">正在使用或正在抽帧的缓存会保留。</p
-        ><div v-if="clearError" class="notice error" role="alert">{{ clearError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="clearing" @click="clearDialog = false">取消</button
-          ><button class="cache-clear" :disabled="clearing" @click="clearCache">{{
-            clearing ? '正在清理…' : '清空缓存'
-          }}</button></div
-        ></ModalDialog
-      ></ModalTransition
+      >
+        <div class="dialog-target danger">
+          <span class="target-icon"><Trash2 :size="22" /></span>
+          <div class="target-text">
+            <strong>闲置截图缓存</strong>
+            <small>保留使用中和抽帧中的缓存，清理后需重新抽帧。</small>
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="clearing" @click="clearDialog = false">取消</button>
+            <button class="danger-button" :disabled="clearing" @click="clearCache">
+              <Trash2 :size="16" />{{ clearing ? '正在清理…' : '清空缓存' }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog></ModalTransition
     >
   </section>
 </template>

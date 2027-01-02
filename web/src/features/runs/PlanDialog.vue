@@ -4,7 +4,7 @@
   import { useDialogDraft } from '../../lib/forms/use-dialog-draft';
   import DiscardDialog from '../../components/DiscardDialog.vue';
   import { vFormErrors } from '../../app/form-errors';
-  import { Check, Clock3, FilePenLine, Play } from '@lucide/vue';
+  import { Check, Clock3, Play } from '@lucide/vue';
   import ModalDialog from '../../components/ModalDialog.vue';
   import SelectField from '../../components/SelectField.vue';
   import PlanTargets from './PlanTargets.vue';
@@ -102,15 +102,13 @@
     :submit-error="error || previewError"
     @close="close"
   >
-    <DiscardDialog :open="!!pending" compact title="放弃计划修改？" @decide="decide">
-      <div class="dialog-target danger">
-        <span class="target-icon"><FilePenLine :size="22" /></span>
-        <div class="target-text">
-          <strong>{{ name.trim() || title }}</strong>
-          <small v-if="scopeSummary">{{ scopeSummary }}</small>
-        </div>
-      </div>
-    </DiscardDialog>
+    <DiscardDialog
+      :open="!!pending"
+      title="放弃计划修改？"
+      :target="name.trim() || title"
+      :hint="scopeSummary"
+      @decide="decide"
+    />
     <form
       id="plan-editor"
       ref="editor"
