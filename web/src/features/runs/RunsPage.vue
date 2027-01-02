@@ -879,22 +879,34 @@
       <ModalDialog
         v-if="reviewedPlan"
         title="核对命名计划"
+        class="compact-dialog"
+        :submit-error="runError"
         @close="!pendingPlans.has(reviewedPlan.id) && (reviewedPlan = undefined)"
       >
-        <h3>{{ reviewedPlan.name }}</h3>
-        <PlanTargets
-          :targets="reviewedPlan.targets"
-          :paths="reviewedPaths"
-          :recursive="reviewedPlan.recursive"
-        />
-        <ModelPicker
-          locked
-          :model-value="reviewedPlan.model_config_id"
-          @verified="verified = $event"
-          @recheck="emit('changed')"
-        />
-        <p class="help">本次立即执行一次，不修改定时计划。已命名或已标记处理的视频会跳过。</p>
-        <div v-if="runError" class="notice error" role="alert">{{ runError }}</div>
+        <div class="plan-review">
+          <div class="dialog-target">
+            <span class="target-icon"><CalendarDays :size="22" /></span>
+            <div class="target-text">
+              <strong>{{ reviewedPlan.name }}</strong>
+              <small
+                >{{ reviewedPlan.targets.length }} 个目录 ·
+                {{ reviewedPlan.recursive ? '含子目录' : '仅当前层' }}</small
+              >
+            </div>
+          </div>
+          <PlanTargets
+            :targets="reviewedPlan.targets"
+            :paths="reviewedPaths"
+            :recursive="reviewedPlan.recursive"
+          />
+          <ModelPicker
+            locked
+            show-hosts
+            :model-value="reviewedPlan.model_config_id"
+            @verified="verified = $event"
+            @recheck="emit('changed')"
+          />
+        </div>
         <template #footer>
           <div class="modal-actions">
             <button :disabled="pendingPlans.has(reviewedPlan.id)" @click="reviewedPlan = undefined"
@@ -905,98 +917,140 @@
               :disabled="!verified || pendingPlans.has(reviewedPlan.id)"
               @click="runPlan(reviewedPlan)"
             >
-              {{ pendingPlans.has(reviewedPlan.id) ? '正在提交…' : '确认运行' }}</button
-            ></div
-          >
+              <Play :size="16" />{{ pendingPlans.has(reviewedPlan.id) ? '正在提交…' : '确认运行' }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog>
+    </ModalTransition>
+    <ModalTransition>
+      <ModalDialog
+        v-if="restoreTarget"
+        class="compact-dialog"
+        title="还原批次"
+        :submit-error="restoreError"
+        @close="!restoring && (restoreTarget = undefined)"
+      >
+        <div class="dialog-target">
+          <span class="target-icon"><Undo2 :size="23" /></span>
+          <div class="target-text">
+            <strong>批次 #{{ restoreTarget.id }}</strong>
+            <small v-if="!restoreResult">恢复原名，不覆盖同名文件</small>
+            <small v-else :role="restoreResult.failed ? 'alert' : 'status'"
+              >已还原 {{ restoreResult.restored }} 项 · 跳过 {{ restoreResult.skipped }} 项 · 失败
+              {{ restoreResult.failed }} 项</small
+            >
+          </div>
+        </div>
+        <div v-if="restoreResult?.failed" class="notice error">
+          <ul v-if="restoreResult.errors.length">
+            <li v-for="failure in restoreResult.errors" :key="failure.operation">
+              {{ failure.name }}（操作 #{{ failure.operation }}）：{{ errorText(failure.error) }}
+            </li>
+          </ul>
+          <p v-if="restoreResult.failed > 100">仅显示前 100 条</p>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="restoring" @click="restoreTarget = undefined">{{
+              restoreResult ? '关闭' : '取消'
+            }}</button>
+            <button
+              v-if="!restoreResult || restoreResult.failed"
+              class="primary"
+              :disabled="restoring"
+              @click="restoreBatch"
+            >
+              <Undo2 :size="16" />{{ restoreLabel }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog>
+    </ModalTransition>
+    <ModalTransition>
+      <ModalDialog
+        v-if="pauseTarget"
+        class="compact-dialog"
+        :title="pauseTarget.status === 'paused' ? '继续运行' : '暂停调度'"
+        :submit-error="pauseError"
+        @close="!pauseBusy && (pauseTarget = undefined)"
+      >
+        <div class="dialog-target">
+          <span class="target-icon"
+            ><Play v-if="pauseTarget.status === 'paused'" :size="22" /><Pause v-else :size="22"
+          /></span>
+          <div class="target-text">
+            <strong>批次 #{{ pauseTarget.id }}</strong>
+            <small>{{
+              pauseTarget.status === 'paused'
+                ? '从未完成的任务继续处理'
+                : '正在执行的步骤会正常完成'
+            }}</small>
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="pauseBusy" @click="pauseTarget = undefined">返回</button>
+            <button class="primary" :disabled="pauseBusy" @click="confirmPause">
+              <Play v-if="pauseTarget.status === 'paused'" :size="16" /><Pause
+                v-else
+                :size="16"
+              />{{ pauseLabel }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog>
+    </ModalTransition>
+    <ModalTransition>
+      <ModalDialog
+        v-if="cancelTarget"
+        class="compact-dialog"
+        title="取消运行"
+        :submit-error="cancelError"
+        @close="!cancelling && (cancelTarget = undefined)"
+      >
+        <div class="dialog-target danger">
+          <span class="target-icon"><CircleMinus :size="23" /></span>
+          <div class="target-text">
+            <strong>批次 #{{ cancelTarget.id }}</strong>
+            <small>停止未完成的任务，保留已有结果</small>
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="cancelling" @click="cancelTarget = undefined">返回</button>
+            <button class="danger-button" :disabled="cancelling" @click="confirmCancel">
+              <X :size="16" />{{ cancelling ? '正在取消…' : '确认取消' }}
+            </button>
+          </div>
         </template>
       </ModalDialog>
     </ModalTransition>
     <ModalTransition
       ><ModalDialog
-        v-if="restoreTarget"
-        :title="`还原批次 #${restoreTarget.id}`"
-        @close="!restoring && (restoreTarget = undefined)"
-        ><p>将本批次成功改名的文件恢复为本批次处理前的名称。</p
-        ><p class="help"
-          >已还原的文件会跳过；后续又改名、内容变化或原名被占用的文件不会强制覆盖。还原成功后可重新自动命名，已启用的定时计划也可能再次处理。</p
-        ><div v-if="restoreError" class="notice error" role="alert">{{ restoreError }}</div
-        ><div v-if="restoreResult?.failed" role="alert" class="notice error"
-          >已还原 {{ restoreResult.restored }} 项 · 已还原跳过 {{ restoreResult.skipped }} 项 · 失败
-          {{ restoreResult.failed }} 项<ul v-if="restoreResult.errors.length"
-            ><li v-for="failure in restoreResult.errors" :key="failure.operation"
-              >{{ failure.name }}（操作 #{{ failure.operation }}）：{{
-                errorText(failure.error)
-              }}</li
-            ></ul
-          ><p v-if="restoreResult.failed > 100">仅显示前 100 条失败详情。</p></div
-        ><div class="modal-actions"
-          ><button :disabled="restoring" @click="restoreTarget = undefined">{{
-            restoreResult ? '关闭' : '暂不还原'
-          }}</button
-          ><button
-            v-if="!restoreResult || restoreResult.failed"
-            class="primary"
-            :disabled="restoring"
-            @click="restoreBatch"
-            >{{ restoreLabel }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
-    <ModalTransition
-      ><ModalDialog
-        v-if="pauseTarget"
-        :title="pauseTarget.status === 'paused' ? '继续运行' : '暂停调度'"
-        @close="!pauseBusy && (pauseTarget = undefined)"
-        ><p
-          >确定{{ pauseTarget.status === 'paused' ? '继续运行' : '暂停' }}批次 #{{
-            pauseTarget.id
-          }}？</p
-        ><p class="help">{{
-          pauseTarget.status === 'paused'
-            ? '将从未完成的任务继续处理，与其他运行中的批次共享并发名额。'
-            : '确认后停止调度新的抽帧与模型请求，正在执行的步骤会正常完成并释放名额，其他批次可继续运行。已完成的结果保留，之后可点击“继续运行”。'
-        }}</p
-        ><div v-if="pauseError" class="notice error" role="alert">{{ pauseError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="pauseBusy" @click="pauseTarget = undefined">返回</button
-          ><button class="primary" :disabled="pauseBusy" @click="confirmPause">{{
-            pauseLabel
-          }}</button></div
-        ></ModalDialog
-      ></ModalTransition
-    >
-    <ModalTransition
-      ><ModalDialog
-        v-if="cancelTarget"
-        title="取消运行"
-        @close="!cancelling && (cancelTarget = undefined)"
-        ><p>确定取消运行 #{{ cancelTarget.id }}？</p
-        ><p class="help">未完成的任务将停止，已完成的改名不会撤销。定时计划仍保持原设置。</p
-        ><div v-if="cancelError" class="notice error" role="alert">{{ cancelError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="cancelling" @click="cancelTarget = undefined">继续运行</button
-          ><button class="cancel-run" :disabled="cancelling" @click="confirmCancel"
-            ><X :size="16" />{{ cancelling ? '正在取消…' : '确认取消' }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
-    <ModalTransition
-      ><ModalDialog
         v-if="deletePlan"
         title="删除运行计划"
+        class="compact-dialog"
+        :submit-error="deleteError"
         @close="!deleting && (deletePlan = undefined)"
-        ><p>删除“{{ deletePlan.name }}”后，将不再自动触发。已有运行和历史记录会保留。</p
-        ><div v-if="deleteError" class="notice error" role="alert">{{ deleteError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="deleting" @click="deletePlan = undefined">取消</button
-          ><button class="danger-button" :disabled="deleting" @click="remove"
-            ><Trash2 :size="16" />{{ deleting ? '正在删除…' : '删除计划' }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
+      >
+        <div class="dialog-target danger">
+          <span class="target-icon"><Trash2 :size="22" /></span>
+          <div class="target-text">
+            <strong>{{ deletePlan.name }}</strong>
+            <small>保留已有批次和记录</small>
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="deleting" @click="deletePlan = undefined">取消</button>
+            <button class="danger-button" :disabled="deleting" @click="remove">
+              <Trash2 :size="16" />{{ deleting ? '正在删除…' : '删除计划' }}
+            </button>
+          </div>
+        </template>
+      </ModalDialog>
+    </ModalTransition>
     <ModalTransition
       ><RunDetail
         v-if="detail"

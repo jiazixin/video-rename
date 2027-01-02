@@ -171,17 +171,10 @@
       </ol>
       <p v-if="lastFailure(item)" class="run-live-failure">{{ lastFailure(item) }}</p>
     </article>
-    <p v-if="loaded && !items.length" class="detail-empty" role="status">{{
-      active
-        ? '当前没有处理中的文件，可能正在扫描或等待处理名额。'
-        : '批次已结束，没有处理中的文件。'
-    }}</p>
-
-    <section class="run-live-recent" aria-labelledby="run-live-recent-title">
-      <h4 id="run-live-recent-title"
-        ><History :size="16" />最近结束<span class="detail-caption">最近 20 个，新的在上</span></h4
-      >
-      <ol v-if="recent.length">
+    <p v-if="loaded && !items.length" class="detail-empty" role="status">暂无处理中的文件</p>
+    <section v-if="recent.length" class="run-live-recent" aria-labelledby="run-live-recent-title">
+      <h4 id="run-live-recent-title"><History :size="16" />最近结束</h4>
+      <ol>
         <li v-for="item in recent" :key="item.id" :data-tone="recentTone(item.status)">
           <span class="run-live-recent-meta"
             ><time>{{ clock(item.finished_ms) }}</time> · {{ recentMeta(item) }}</span
@@ -198,7 +191,6 @@
           >
         </li>
       </ol>
-      <p v-else-if="loaded" class="detail-caption">还没有处理结束的文件。</p>
     </section>
   </div>
 </template>

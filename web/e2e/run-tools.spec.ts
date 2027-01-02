@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { mockRunPages } from './run-pages'
-import { toasts } from './support'
+import { settleAnimations, toasts } from './support'
 test('本页选择跨页保留、批次操作和折叠日志复制', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
@@ -96,7 +96,11 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
   ).toBeDisabled()
   await page.screenshot({ path: 'test-results/run-batch-actions.png' })
   await row.getByRole('button', { name: '还原批次', exact: true }).click()
+  await expect(dialog).toContainText('批次 #900')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/batch-restore.png', animations: 'disabled' })
   await dialog.getByRole('button', { name: '确认还原批次' }).click()
+  await expect(dialog).toContainText('已还原 2 项')
   await expect(toasts(page).first()).toContainText('已还原 2 项')
   await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
   await page.route('**/api/logs?*', (route) =>
@@ -137,7 +141,7 @@ test('本页选择跨页保留、批次操作和折叠日志复制', async ({ pa
   await page.getByRole('button', { name: '详情', exact: true }).click()
   await expect(dialog.getByText(/decoder unavailable/)).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: /原始请求|原始响应/ })).toHaveCount(0)
-  await dialog.getByRole('button', { name: '抽帧 / 媒体诊断日志' }).click()
+  await dialog.getByRole('button', { name: '媒体诊断' }).click()
   await expect(dialog.getByText(/decoder unavailable/)).toBeVisible()
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await dialog.getByRole('button', { name: '复制', exact: true }).click()

@@ -1,4 +1,11 @@
-import { bodyRows, defined, libraryDirectory, pageReadout, toasts } from './support'
+import {
+  bodyRows,
+  defined,
+  libraryDirectory,
+  pageReadout,
+  settleAnimations,
+  toasts
+} from './support'
 import { fileRecords, recordPage } from './run-record-pages'
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -148,6 +155,16 @@ test('计划创建、Cron 预览、暂停、编辑和删除', async ({ page }) =
   await page.getByRole('button', { name: '计划管理', exact: true }).click()
   await page.getByRole('button', { name: '新建自动计划', exact: true }).click()
   await page.getByLabel('计划名称', { exact: true }).fill('每日旅行整理')
+  const editor = page.getByRole('dialog', { name: '新建自动计划' })
+  await expect(editor.getByRole('combobox', { name: '模型', exact: true })).toContainText(
+    '视觉模型 · 本地测试'
+  )
+  await expect(editor).not.toContainText(
+    /新文件会先|视频截图和提示词|原视频|已命名或手动标记|勾选上方目录/
+  )
+  await expect(editor.getByRole('region', { name: '实际处理范围' })).toHaveCount(0)
+  await settleAnimations(page)
+  await editor.screenshot({ path: 'test-results/plan-create.png', animations: 'disabled' })
   await page.getByRole('button', { name: '预览执行时间' }).click()
   await expect(page.getByRole('dialog').getByRole('list').getByRole('listitem')).toHaveCount(5)
   await page.getByLabel('选择 2026 · 旅行记录', { exact: true }).check()
@@ -162,6 +179,11 @@ test('计划创建、Cron 预览、暂停、编辑和删除', async ({ page }) =
   await page.getByRole('button', { name: '保存计划', exact: true }).click()
   await page.screenshot({ path: 'test-results/runs-desktop.png', fullPage: true })
   await page.getByRole('button', { name: '删除 每日旅行整理' }).click()
+  const deletion = page.getByRole('dialog', { name: '删除运行计划' })
+  await expect(deletion).toContainText('每日旅行整理')
+  await expect(deletion).toContainText('保留已有批次和记录')
+  await settleAnimations(page)
+  await deletion.screenshot({ path: 'test-results/plan-delete.png', animations: 'disabled' })
   await page.getByRole('button', { name: '删除计划', exact: true }).click()
   await expect(page.getByRole('heading', { name: '每日旅行整理', exact: true })).toHaveCount(0)
 })
@@ -227,7 +249,7 @@ test('提示词新增、持久化、编辑和计划选择', async ({ page }) => 
     '旅行专用提示词 · 视觉模型 · 本地测试'
   )
   await page.getByLabel('选择 2026 · 旅行记录', { exact: true }).check()
-  await page.getByLabel('保存后启用计划', { exact: true }).uncheck()
+  await page.getByLabel('保存后启用', { exact: true }).uncheck()
   await page.getByRole('button', { name: '保存计划', exact: true }).click()
   await expect(page.getByRole('heading', { name: '提示词绑定测试', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '编辑 提示词绑定测试' }).click()
@@ -383,7 +405,7 @@ test('目录日志分列与统一下拉框键盘操作', async ({ page }) => {
   await expect(page.getByRole('listbox')).toBeVisible()
 })
 
-test('取消运行必须确认，继续运行和关闭均不提交取消', async ({ page }) => {
+test('取消运行必须确认，返回和关闭均不提交取消', async ({ page }) => {
   await login(page)
   await page.getByRole('button', { name: '取消测试', exact: true }).click()
   await expect(page.getByText('pending.mp4', { exact: true })).toBeVisible()
@@ -398,7 +420,7 @@ test('取消运行必须确认，继续运行和关闭均不提交取消', async
   await row.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '取消运行' })).toBeVisible()
   expect(cancellations).toBe(0)
-  await page.getByRole('button', { name: '继续运行', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '返回', exact: true }).click()
   expect(cancellations).toBe(0)
   await row.getByRole('button', { name: '取消', exact: true }).click()
   await page.keyboard.press('Escape')
@@ -1396,8 +1418,9 @@ test('清除已选和全部历史不影响还原', async ({ page }) => {
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '清除记录', exact: true }).click()
   await expect(page.getByRole('button', { name: '确认清除', exact: true })).toBeDisabled()
-  await page.getByRole('radio', { name: /当前分类的全部/ }).check()
-  await page.getByRole('button', { name: /清除全部失败记录（\d+ 条）/ }).click()
+  await page.getByRole('radio', { name: /^全部记录/ }).check()
+  await expect(page.getByRole('dialog').getByText('失败记录', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /清除全部（\d+ 条）/ }).click()
   await expect(page.getByRole('heading', { name: '没有失败记录', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '清除记录', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
@@ -1754,7 +1777,13 @@ test('计划与批次独立、来源筛选及目录选择处理状态', async ({
   await expect(page.getByRole('region', { name: '手动计划', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '自动计划', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '新建手动计划', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: '新建手动计划', exact: true })).toBeVisible()
+  const manual = page.getByRole('dialog', { name: '新建手动计划', exact: true })
+  await expect(manual).toBeVisible()
+  await expect(manual.getByLabel('选择当前目录')).toBeEnabled()
+  await expect(manual.getByRole('button', { name: '立即运行' })).toBeDisabled()
+  await expect(manual.getByRole('combobox', { name: '执行频率' })).toHaveCount(0)
+  await settleAnimations(page)
+  await manual.screenshot({ path: 'test-results/plan-manual.png', animations: 'disabled' })
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByRole('button', { name: '新建命名任务', exact: true })).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -1778,7 +1807,10 @@ test('计划与批次独立、来源筛选及目录选择处理状态', async ({
   await expect(picker.getByText('全部已处理', { exact: true })).toBeVisible()
   await expect(picker.getByText('部分已处理', { exact: true })).toBeVisible()
   await page.getByLabel('选择 2026 · 旅行记录', { exact: true }).check()
-  await expect(picker).toContainText('共选 1 个目录')
+  await expect(
+    picker.getByRole('list', { name: '目标目录清单' }).getByRole('listitem')
+  ).toHaveCount(1)
+  await expect(picker.locator('.modal-footer')).toContainText('2026 · 旅行记录 · 含子目录')
   await page.screenshot({ path: 'test-results/plan-picker-status.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(picker.getByText('全部已处理', { exact: true })).toBeVisible()
@@ -2169,9 +2201,7 @@ test('通知同步浏览器时区和请求上下文统计', async ({ page }) => 
   await expect(
     page.getByText('文字粗估：约 1.20K Token · 图片 8 张 · 输出上限 4.10K Token')
   ).toBeVisible()
-  await expect(
-    page.getByText('请求体：1024.0 KiB（含图片编码，与上下文 Token 不同）')
-  ).toBeVisible()
+  await expect(page.getByText('请求体：1024.0 KiB（含图片编码）')).toBeVisible()
   await page.screenshot({ path: 'test-results/context-estimate.png', fullPage: true })
 })
 

@@ -129,7 +129,7 @@ for (const width of [320, 390, 1440]) {
       const layout = await content.evaluate((el) => {
         const bounds = el.getBoundingClientRect(),
           range = document.createRange()
-        const paragraph = el.querySelector('p')
+        const paragraph = el.querySelector('p, .dialog-target strong')
         if (paragraph) range.selectNodeContents(paragraph)
         return {
           left: bounds.left,
@@ -137,6 +137,7 @@ for (const width of [320, 390, 1440]) {
           text: [...range.getClientRects()].map((r) => ({ left: r.left, right: r.right }))
         }
       })
+      expect(layout.text.length).toBeGreaterThan(0)
       for (const bounds of layout.text) {
         expect(bounds.left).toBeGreaterThanOrEqual(layout.left)
         expect(bounds.right).toBeLessThanOrEqual(layout.right)

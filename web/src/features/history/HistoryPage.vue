@@ -20,6 +20,8 @@
   import { useToast } from '../../app/use-toast';
   import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
   import {
+    FileVideo,
+    Files,
     CheckCircle2,
     AlertCircle,
     Search,
@@ -783,150 +785,203 @@
           next-label="下一页运行记录"
           @change="changePage" /></div
     ></div>
-    <ModalTransition
-      ><ModalDialog v-if="selected" title="运行记录详情" @close="selected = undefined"
-        ><dl class="detail-list"
-          ><dt>时间</dt><dd><DateTime :value="selected.created" /></dd><dt>操作类型</dt
-          ><dd>{{ actionNames[selected.action] || selected.action }}</dd
-          ><dt>原路径</dt><dd>{{ displayPath(selected.old_path) || '—' }}</dd
-          ><template v-if="selected.category === 'success'"
-            ><dt>新路径</dt><dd>{{ displayPath(selected.new_path) || '—' }}</dd></template
+    <ModalTransition>
+      <ModalDialog
+        v-if="selected"
+        class="compact-dialog record-detail"
+        title="运行记录详情"
+        :submit-error="detailError"
+        @close="selected = undefined"
+      >
+        <template #tools>
+          <button
+            class="icon-btn copy-detail"
+            aria-label="复制详情"
+            title="复制详情"
+            :disabled="copying"
+            @click="copy"
+            ><Copy :size="17"
+          /></button>
+        </template>
+        <div class="record-body">
+          <div class="dialog-target" :class="{ danger: selected.category === 'failure' }">
+            <span class="target-icon"
+              ><AlertCircle v-if="selected.category === 'failure'" :size="23" /><CheckCircle2
+                v-else
+                :size="23"
+            /></span>
+            <div class="target-text">
+              <strong
+                >{{ actionNames[selected.action] || selected.action }} ·
+                {{ selected.category === 'failure' ? '失败' : '成功' }}</strong
+              >
+              <small
+                >{{ formatTime(selected.created)
+                }}<template v-if="selected.run"> · 批次 <RunLink :run="selected.run" /></template
+              ></small>
+            </div>
+          </div>
+          <dl class="record-fields">
+            <dt>原路径</dt><dd>{{ displayPath(selected.old_path) || '—' }}</dd>
+            <template v-if="selected.category === 'success'">
+              <dt>新路径</dt
+              ><dd class="result-name">{{ displayPath(selected.new_path) || '—' }}</dd>
+            </template>
+            <template v-else>
+              <template v-if="selected.attempted_name">
+                <dt>{{ selected.action === 'automatic' ? '拟用名称' : '尝试名称' }}</dt>
+                <dd
+                  >{{ selected.attempted_name
+                  }}{{ selected.retry_mode === 'blocked' ? '（待核对）' : '（未生效）' }}</dd
+                >
+              </template>
+              <dt>失败原因</dt
+              ><dd class="failure">{{ errorText(selected.error) || '操作失败' }}</dd>
+              <template v-if="systemDetail">
+                <dt>系统诊断</dt><dd>{{ systemDetail }}</dd>
+              </template>
+              <template v-if="selected.retry_mode === 'blocked'">
+                <dt>重试受限</dt><dd>{{ errorText({ code: 'retry_name_unavailable' }) }}</dd>
+              </template>
+            </template>
+          </dl>
+          <div v-if="selected.undone" class="record-state"
+            >本次改名已还原<template v-if="selected.restored_at">
+              · {{ formatTime(selected.restored_at) }}</template
+            ><template v-if="selected.restore_operation">
+              · 还原操作 #{{ selected.restore_operation }}</template
+            ></div
           >
-          <template v-else-if="selected.attempted_name"
-            ><dt>{{ selected.action === 'automatic' ? '生成的文件名' : '尝试名称' }}</dt
-            ><dd
-              >{{ selected.attempted_name
-              }}{{ selected.retry_mode === 'blocked' ? '（待核对）' : '（未生效）' }}</dd
-            ></template
+          <div
+            v-else-if="
+              selected.category === 'success' &&
+              selected.operation &&
+              !selected.can_restore &&
+              selected.action !== 'restore'
+            "
+            class="record-state"
+            >不可还原</div
           >
-          <dt>批次</dt><dd><RunLink :run="selected.run" /></dd><dt>模型配置</dt
-          ><dd :title="modelHint(selected)">{{ modelName(selected) }}</dd
-          ><template v-if="selected.action === 'automatic'"
-            ><dt>{{ selected.category === 'success' ? '模型来源' : '最后请求来源' }}</dt
-            ><dd
-              ><span
-                class="history-model-source"
-                role="note"
-                :data-source="selected.model_source"
-                :title="modelSourceHint(selected)"
-                >{{ modelSource(selected) }}</span
-              ></dd
-            ><template v-if="!selected.reused_name"
-              ><dt>模型 ID</dt><dd>{{ selected.model || '—' }}</dd></template
-            ></template
-          ><dt v-if="selected.tokens">Token 用量</dt
-          ><dd v-if="selected.tokens">{{ tokenValue(selected) }} · {{ tokenHint(selected) }}</dd>
-          <dt>{{ selected.category === 'failure' ? '失败原因' : '详情' }}</dt
-          ><dd>{{
-            selected.category === 'failure'
-              ? errorText(selected.error) || '操作失败'
-              : '操作已成功完成'
-          }}</dd>
-          <template v-if="systemDetail"
-            ><dt>系统诊断</dt><dd>{{ systemDetail }}</dd></template
+          <dl
+            v-if="selected.action === 'automatic' || selected.tokens"
+            class="record-fields record-model"
           >
-        </dl>
-        <p v-if="selected.retry_mode === 'blocked'" class="help">{{
-          errorText({ code: 'retry_name_unavailable' })
-        }}</p>
-        <p v-else-if="selected.retry_mode === 'rename'" class="help"
-          >重试将使用已生成的文件名，不调用模型。</p
-        >
-        <FailureDiagnostics
-          v-if="selected.has_request || selected.has_response || selected.has_processing_log"
-          :key="selected.id"
-          :record="selected"
-        /><div v-if="detailError" role="alert" class="notice error">{{ detailError }}</div
-        ><div v-if="copyError" role="alert" class="notice error">{{ copyError }}</div
-        ><textarea
-          v-if="manualCopy"
-          ref="copyField"
-          class="manual-copy"
-          aria-label="手动复制运行记录详情"
-          readonly
-          rows="5"
-          :value="manualCopy"
-          @focus="copyField?.select()"
-        ></textarea>
-        <p v-if="selected.undone" class="help"
-          >本次改名已还原<template v-if="selected.restored_at">
-            · <DateTime :value="selected.restored_at" /></template
-          ><template v-if="selected.restore_operation">
-            · 还原操作 #{{ selected.restore_operation }}</template
-          ></p
-        >
-        <p v-else-if="selected.can_restore" class="help"
-          >仅最近一次尚未撤销的改名可还原。提交前将重新核验文件和名称占用。</p
-        >
-        <p
-          v-else-if="
-            selected.category === 'success' && selected.operation && selected.action !== 'restore'
-          "
-          class="help"
-          >这条记录已不可还原。请在文件目录核对当前文件和最近一次命名。</p
-        ><div class="modal-actions"
-          ><button
-            v-if="canRetry(selected)"
-            :disabled="retrying"
-            @click="openRetry(false, selected)"
-            ><Sparkles v-if="selected.category === 'success'" :size="15" /><RotateCcw
-              v-else
-              :size="15"
-            />{{ selected.retry_mode === 'rename' ? '仅重试改名' : repeatAction }}</button
-          ><button :disabled="copying" @click="copy"><Copy :size="15" />复制详情</button
-          ><button v-if="selected.can_restore" :disabled="busy" class="primary" @click="restore"
-            ><Undo2 :size="15" />还原此次命名</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
-    <ModalTransition
-      ><ModalDialog
+            <template v-if="selected.action === 'automatic'">
+              <template v-if="!selected.reused_name">
+                <dt>模型配置</dt><dd :title="modelHint(selected)">{{ modelName(selected) }}</dd>
+                <template v-if="selected.model && selected.model !== modelName(selected)">
+                  <dt>模型 ID</dt><dd>{{ selected.model }}</dd>
+                </template>
+              </template>
+              <dt>{{ selected.category === 'success' ? '模型来源' : '最后请求来源' }}</dt>
+              <dd
+                ><span
+                  class="history-model-source"
+                  role="note"
+                  :data-source="selected.model_source"
+                  :title="modelSourceHint(selected)"
+                  >{{ modelSource(selected) }}</span
+                ></dd
+              >
+            </template>
+            <template v-if="selected.tokens">
+              <dt>Token 用量</dt
+              ><dd
+                >{{ tokenValue(selected) }} ·
+                {{ selected.token_estimated ? '文字估算' : '模型返回' }}</dd
+              >
+            </template>
+          </dl>
+          <FailureDiagnostics
+            v-if="selected.has_request || selected.has_response || selected.has_processing_log"
+            :key="selected.id"
+            :record="selected"
+          />
+          <div v-if="copyError" role="alert" class="notice error">{{ copyError }}</div>
+          <textarea
+            v-if="manualCopy"
+            ref="copyField"
+            class="manual-copy"
+            aria-label="手动复制运行记录详情"
+            readonly
+            rows="5"
+            :value="manualCopy"
+            @focus="copyField?.select()"
+          ></textarea>
+        </div>
+        <template v-if="canRetry(selected) || selected.can_restore" #footer>
+          <div class="modal-actions">
+            <button
+              v-if="canRetry(selected)"
+              :disabled="retrying"
+              :class="{ primary: !selected.can_restore }"
+              @click="openRetry(false, selected)"
+            >
+              <Sparkles v-if="selected.category === 'success'" :size="16" /><RotateCcw
+                v-else
+                :size="16"
+              />{{ selected.retry_mode === 'rename' ? '仅重试改名' : repeatAction }}
+            </button>
+            <button v-if="selected.can_restore" :disabled="busy" class="primary" @click="restore"
+              ><Undo2 :size="16" />还原此次命名</button
+            >
+          </div>
+        </template>
+      </ModalDialog>
+    </ModalTransition>
+    <ModalTransition>
+      <ModalDialog
         v-if="retryScope"
-        :title="retryScope.category === 'success' ? '重新命名成功记录' : '重试失败记录'"
+        class="compact-dialog"
+        :title="retryScope.category === 'success' ? '重新命名' : '重试失败记录'"
+        :submit-error="retryError"
         @close="!retrying && (retryScope = undefined)"
-        ><p v-if="retryScope.all"
-          >当前共有
-          <strong>{{ retryScope.total }} 条</strong
-          >自动命名失败记录可重试，包括其他页，不受筛选条件限制，也不限于勾选项。提交时按最新记录核对文件。</p
-        ><p v-else-if="retryScope.name">{{ repeatAction }}文件 {{ retryScope.name }}</p
-        ><p v-else
-          >{{ repeatAction }}选中的 {{ retryScope.ids.length }} 条自动命名{{
-            retryScope.category === 'success' ? '成功' : '失败'
-          }}记录。</p
-        ><template v-if="retryScope.renameOnly === undefined">
-          <p v-if="!retryError" role="status">正在核对拟用名称…</p>
-          <button v-else @click="checkRetryScope">重新核对</button>
+      >
+        <div class="record-body">
+          <div class="dialog-target">
+            <span class="target-icon"
+              ><FileVideo v-if="retryScope.name" :size="23" /><Files v-else :size="23"
+            /></span>
+            <div class="target-text">
+              <strong>{{
+                retryScope.name ||
+                (retryScope.all ? '全部' : '已选') + ' ' + retryScope.total + ' 条'
+              }}</strong>
+              <small v-if="retryScope.all">跨页 · 不受筛选和勾选限制</small>
+              <small v-if="retryScope.renameOnly">沿用已生成的名称，不调用模型</small>
+              <small v-else-if="retryScope.category === 'success'"
+                >保留已处理标记和原成功记录</small
+              >
+            </div>
+          </div>
+          <template v-if="retryScope.renameOnly === undefined">
+            <span v-if="!retryError" role="status">核对中…</span>
+          </template>
+          <dl v-else-if="retryScope.renameOnly && retryScope.attemptedName" class="record-fields">
+            <dt>改为</dt><dd class="result-name">{{ retryScope.attemptedName }}</dd>
+          </dl>
+          <div v-else-if="!retryScope.renameOnly" :inert="retrying">
+            <ModelPicker v-model="retryModel" show-hosts @verified="retryConfirmed = $event" />
+          </div>
+        </div>
+        <template #footer>
+          <div class="modal-actions">
+            <button :disabled="retrying" @click="retryScope = undefined">取消</button>
+            <button
+              v-if="retryScope.renameOnly === undefined && retryError"
+              class="primary"
+              @click="checkRetryScope"
+              >重新核对</button
+            >
+            <button v-else class="primary" :disabled="retrying || !retryReady" @click="retry">
+              <RefreshCw :size="16" :class="{ spin: retrying }" />{{
+                retrying ? '正在提交…' : retryConfirmation
+              }}
+            </button>
+          </div>
         </template>
-        <template v-else-if="retryScope.renameOnly">
-          <p v-if="retryScope.attemptedName" class="retry-name"
-            >生成的文件名：{{ retryScope.attemptedName }}</p
-          >
-          <p
-            >只使用已生成的文件名改名，不抽帧，不调用模型。文件已变化或目标重名时不会覆盖。成功后移除旧失败记录。</p
-          >
-        </template>
-        <template v-else
-          ><div :inert="retrying"
-            ><ModelPicker v-model="retryModel" @verified="retryConfirmed = $event" /></div
-          ><p class="help"
-            >使用所选模型配置的最新设置创建一个批次。同一文件只提交一次。{{
-              retryScope.category === 'success'
-                ? '本次会重新生成并修改当前文件名；仅对选中的有效自动命名结果允许本次重试。已处理标记始终保留，失败或取消仍受保护；原成功记录保留，新结果另行记录。手动改名、显式标记或已被后续改名取代的记录不支持重试。'
-                : '已有拟用名称的文件只重试改名，不调用模型。其余文件会重新调用模型，可能产生费用。成功后自动移除旧失败记录。'
-            }}</p
-          ></template
-        ><div v-if="retryError" class="notice error" role="alert">{{ retryError }}</div
-        ><div class="modal-actions"
-          ><button :disabled="retrying" @click="retryScope = undefined">取消</button
-          ><button class="primary" :disabled="retrying || !retryReady" @click="retry"
-            ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
-              retrying ? '正在提交…' : retryConfirmation
-            }}</button
-          ></div
-        ></ModalDialog
-      ></ModalTransition
-    >
+      </ModalDialog>
+    </ModalTransition>
     <ModalTransition
       ><ClearRecordsDialog
         v-if="clearScope"
@@ -941,8 +996,46 @@
     width: 100%;
     resize: vertical;
   }
-  .retry-name {
-    overflow-wrap: anywhere;
+  .copy-detail {
+    margin-left: auto;
+  }
+  .record-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-16);
+  }
+  .record-fields {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-6) var(--space-16);
+    margin: 0;
+    font-size: var(--font-size-13);
+  }
+  .record-fields dt,
+  .record-state {
+    color: var(--steel);
+  }
+  .record-state {
+    font-size: var(--font-size-12);
+  }
+  .record-fields dd {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+  .result-name {
+    color: var(--tone-green-ink);
+    font-weight: var(--font-weight-600);
+  }
+  .failure {
+    color: var(--tone-red-ink);
+  }
+  .record-model {
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-14);
+  }
+  .record-detail .modal-actions {
+    flex-wrap: wrap;
   }
   .history-table.success {
     --history-actions-width: 124px;

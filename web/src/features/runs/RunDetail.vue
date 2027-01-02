@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { formatCount, formatPercent } from '../../lib/format/number';
   import { errorText } from '../../app/errors';
-  import { computed, nextTick, ref } from 'vue';
+  import { computed, ref } from 'vue';
   import {
     Check,
     Minus,
@@ -100,19 +100,10 @@
     if (!stats) return 0;
     return filter.value === 'all' ? stats.total : stats[filter.value];
   };
-  const captions: Record<RecordFilter, string> = {
-    all: '按提交时的目录分组，包含排队文件；失败次数在文件内展开。',
-    running: '正在处理的文件按开始时间排列，最久的在前；下方是最近结束的文件。',
-    done: '按提交时的目录分组，列出本批次已完成的文件及新文件名。',
-    skipped: '按提交时的目录分组，列出未处理的文件及跳过原因。',
-    failed: '按提交时的目录分组，只列出重试后仍失败的文件。'
-  };
   const emptyText = computed(() => {
     if (records.busy) return '正在读取运行记录…';
-    if (records.error) return '暂时无法读取运行记录';
-    if (filter.value === 'all')
-      return active.value ? '发现文件后会显示在这里，排队文件也会保留。' : '当前范围没有文件任务。';
-    return `当前范围没有${filters.value.find((f) => f.value === filter.value)?.label}的文件。`;
+    if (filter.value === 'all') return active.value ? '等待发现文件' : '暂无文件';
+    return `暂无${filters.value.find((f) => f.value === filter.value)?.label}的文件`;
   });
   function toggleDirectory(path: string) {
     if (closedDirectories.value.has(path)) closedDirectories.value.delete(path);
@@ -242,14 +233,6 @@
     if (item.status === 'done') return '— 未记录改名结果';
     return lastAttempt(item)?.status === 'success' ? '— 未记录拟用名称' : '— 未生成有效名称';
   };
-  const promptBody = ref<HTMLElement>();
-  async function inspectPrompt() {
-    promptOpen.value = !promptOpen.value;
-    if (promptOpen.value) {
-      await nextTick();
-      promptBody.value?.scrollIntoView({ block: 'nearest' });
-    }
-  }
   async function copyPath(value: string) {
     copyError.value = '';
     try {
@@ -265,10 +248,6 @@
   }
   const recordsSummary = computed(() => {
     if (records.loaded) return `${records.all_total} 个文件 · ${records.directories.length} 个目录`;
-    return records.error ? '读取失败' : '正在读取…';
-  });
-  const recordsPageSummary = computed(() => {
-    if (records.loaded) return `共 ${records.total} 个文件 · 每页 100 项`;
     return records.error ? '读取失败' : '正在读取…';
   });
   const attemptStatuses: Record<string, string> = { success: '成功', cancelled: '已取消' };
@@ -289,7 +268,7 @@
         >{{ statusNames[run.status] || run.status }}</StatusBadge
       >
       <p class="detail-header-meta"
-        ><span>提交于 {{ formatTime(run.created) }}</span
+        ><span>{{ formatTime(run.created) }}</span
         ><span><Clock3 :size="13" />{{ active ? '已耗时' : '总耗时' }} {{ elapsed }}</span></p
       >
     </template>
@@ -333,47 +312,28 @@
           >
         </div>
       </div>
-      <div v-if="renameOnly" class="detail-metadata">仅重试改名 · 不调用模型</div>
-      <div v-else-if="run.task !== 'extract'" class="detail-metadata">
-        <span>{{
-          run.request_config?.retry_enabled ? `失败最多重试 ${retryLimit} 次` : '自动重试已关闭'
-        }}</span>
-        <span class="metadata-separator" aria-hidden="true">·</span>
-        <span class="metadata-model" :title="run.request_config?.fallback_model_title"
-          >兜底模型：{{ run.request_config?.fallback_model_title || '不使用' }}</span
-        >
-        <template v-if="run.prompt_body">
-          <span class="metadata-separator" aria-hidden="true">·</span>
-          <button
-            class="detail-prompt-tag"
-            :aria-expanded="promptOpen"
-            aria-controls="run-prompt-snapshot"
-            :title="`提示词快照 · 配置：${run.model_config_title || '未记录'}`"
-            @click="promptOpen = !promptOpen"
-            ><ChevronRight :size="13" :class="{ 'is-open': promptOpen }" /><span
-              >提示词快照 · {{ run.model_config_title || '查看内容' }}</span
-            ></button
-          >
-        </template>
-      </div>
-      <div
-        v-if="promptOpen"
-        id="run-prompt-snapshot"
-        ref="promptBody"
-        class="detail-prompt-body"
-        role="region"
-        aria-label="提示词快照"
-        ><p class="detail-caption">创建批次时保存的完整提示词</p><pre>{{ run.prompt_body }}</pre>
-      </div>
-      <div v-if="run.task === 'extract'" class="detail-metadata"
-        ><span>独立抽帧 · 不使用模型</span></div
-      >
       <div v-if="run.error" role="alert" class="detail-run-error"
         ><CircleAlert :size="16" /><span>{{ errorText(run.error) }}</span></div
       >
       <div class="detail-batch-progress">
         <div
-          ><span>批次处理进度 <small>含完成、跳过与失败</small></span
+          ><span v-if="renameOnly">仅重试改名 · 不调用模型</span>
+          <span v-else-if="run.task === 'extract'">独立抽帧 · 不使用模型</span>
+          <button
+            v-else-if="run.prompt_body"
+            class="detail-prompt-tag"
+            :aria-expanded="promptOpen"
+            aria-controls="run-prompt-snapshot"
+            :title="run.model_config_title"
+            @click="promptOpen = !promptOpen"
+          >
+            <ChevronRight :size="13" :class="{ 'is-open': promptOpen }" /><span
+              >提示词快照<template v-if="run.model_config_title">
+                · {{ run.model_config_title }}</template
+              ></span
+            >
+          </button>
+          <span v-else>处理进度</span
           ><strong
             >{{ formatCount(processed) }} / {{ formatCount(run.discovered || 0)
             }}<span>{{ percent(processed) }}</span></strong
@@ -388,6 +348,15 @@
           :aria-valuemax="100"
           ><span :style="{ width: `${progress}%` }" :data-tone="tone(run.status)"
         /></div>
+      </div>
+      <div
+        v-if="promptOpen"
+        id="run-prompt-snapshot"
+        class="detail-prompt-body"
+        role="region"
+        aria-label="提示词快照"
+      >
+        <pre tabindex="0">{{ run.prompt_body }}</pre>
       </div>
       <div class="detail-sections">
         <section class="detail-section">
@@ -425,9 +394,6 @@
               </div>
               <SelectField v-model="directory" :options="directoryOptions" label="记录目录筛选" />
             </div>
-            <p class="detail-caption"
-              >{{ captions[filter] }}{{ active ? '运行期间自动刷新。' : '批次已结束。' }}</p
-            >
             <ul
               v-if="filter === 'skipped' && records.skip_reasons.length"
               class="detail-skip-reasons"
@@ -489,7 +455,7 @@
                 :id="`run-directory-${groupIndex}`"
                 class="detail-directory-files"
               >
-                <p class="detail-caption"
+                <p v-if="group.items.length < groupCount(group.stats)" class="detail-caption"
                   >本页 {{ group.items.length }} / {{ groupCount(group.stats) }} 个{{
                     filterNoun[filter]
                   }}文件</p
@@ -560,7 +526,9 @@
                           ><dt>开始时间</dt><dd><DateTime :value="attempt.started" /></dd
                           ><dt>耗时</dt><dd>{{ attempt.duration_ms }} ms</dd><dt>请求状态</dt
                           ><dd>{{ attemptStatus(attempt.status) }}</dd
-                          ><dt>错误信息</dt><dd>{{ errorText(attempt.error) || '—' }}</dd></dl
+                          ><template v-if="attempt.error"
+                            ><dt>错误信息</dt><dd>{{ errorText(attempt.error) }}</dd></template
+                          ></dl
                         ></div
                       >
                     </div>
@@ -569,13 +537,18 @@
               </div>
             </section>
             <p
-              v-if="!records.items.length && (filter !== 'running' || !records.loaded)"
+              v-if="
+                !records.error && !records.items.length && (filter !== 'running' || !records.loaded)
+              "
               class="detail-empty"
               role="status"
               >{{ emptyText }}</p
             >
-            <div class="pagination" aria-label="运行记录分页"
-              ><span class="subtle">{{ recordsPageSummary }}</span
+            <div
+              v-if="records.loaded && records.total > 100"
+              class="pagination"
+              aria-label="运行记录分页"
+              ><span class="subtle">共 {{ records.total }} 个文件</span
               ><PageNavigation
                 :page="records.page"
                 :total-pages="Math.ceil(records.total / 100)"
@@ -607,7 +580,7 @@
               ><span v-for="target in targetNames" :key="target"
                 ><Folder :size="15" /><span :title="target">{{ target }}</span></span
               ><small class="detail-recursive">{{
-                run.recursive ? '包含子目录' : '仅所选目标的当前层'
+                run.recursive ? '包含子目录' : '仅当前层'
               }}</small></div
             ><dl class="detail-config">
               <div
@@ -625,32 +598,18 @@
                 ><div
                   ><dt>兜底模型</dt
                   ><dd>{{ run.request_config?.fallback_model_title || '不使用' }}</dd></div
-                ><div
-                  ><dt>提示词</dt
-                  ><dd
-                    ><button
-                      v-if="run.prompt_body"
-                      class="detail-config-prompt"
-                      :aria-expanded="promptOpen"
-                      aria-controls="run-prompt-snapshot"
-                      @click="inspectPrompt"
-                      >{{ promptOpen ? '收起' : '查看' }}提示词快照</button
-                    ><span v-else>—</span></dd
-                  ></div
                 ></template
               >
               <div
-                ><dt>包含子目录</dt><dd>{{ run.recursive ? '是' : '否' }}</dd></div
-              ><div
                 ><dt>提交时间</dt><dd>{{ formatTime(run.created) }}</dd></div
               ><div
                 ><dt>开始时间</dt><dd>{{ run.started ? formatTime(run.started) : '—' }}</dd></div
               ><div
                 ><dt>结束时间</dt><dd>{{ run.finished ? formatTime(run.finished) : '—' }}</dd></div
               ><div
-                ><dt>总耗时</dt><dd>{{ elapsed }}</dd></div
-              > </dl
-            ><p class="detail-caption">总耗时不含排队等待，含暂停时间。</p></div
+                ><dt title="含暂停，不含排队">总耗时</dt><dd>{{ elapsed }}</dd></div
+              >
+            </dl></div
           >
         </section>
       </div>

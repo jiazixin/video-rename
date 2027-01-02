@@ -1,60 +1,3 @@
-.weekday-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-12);
-  margin: var(--space-5) 0 var(--space-20);
-}
-.weekday-picker label {
-  flex-direction: row;
-  align-items: center;
-  font-size: var(--font-size-12);
-  margin: 0;
-}
-.weekday-picker .field-error {
-  flex-basis: 100%;
-}
-.weekday-picker input {
-  width: 15px;
-}
-.preview-rule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 var(--space-18);
-  padding: var(--space-10) var(--space-12);
-  background: var(--surface);
-  border-radius: var(--radius-6);
-}
-.preview-rule code {
-  font-size: var(--font-size-12);
-}
-.preview-rule button {
-  font-size: var(--font-size-11);
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
-.preview-rule button[aria-disabled='true'] {
-  cursor: wait;
-}
-.schedule-preview {
-  font-size: var(--font-size-13);
-  line-height: var(--line-height-1-9);
-  color: var(--steel);
-  font-variant-numeric: tabular-nums;
-  margin-bottom: var(--space-18);
-}
-.schedule-preview ol {
-  padding-left: var(--space-24);
-  margin: var(--space-6) 0 0;
-}
-.preview-rule {
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-.preview-rule code {
-  overflow-wrap: anywhere;
-}
 .plan-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
@@ -190,31 +133,187 @@
     padding: var(--space-16);
   }
 }
-.plan-config-row {
+.plan-review,
+.plan-editor {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--space-16);
-  margin-bottom: var(--space-18);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
 }
-.plan-config-row > .prompt-picker {
-  display: contents;
+.plan-name,
+.plan-directory-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
 }
-.plan-config-row label {
+.plan-name {
+  align-items: flex-end;
+}
+.plan-name .plan-field {
+  flex: 1;
+}
+.plan-directory-heading {
+  margin-bottom: var(--space-6);
+}
+.plan-directory-heading h3 {
+  margin: 0;
+  font-size: var(--font-size-13);
+}
+.plan-config-row,
+.schedule-fields {
+  display: grid;
+  gap: var(--space-12);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: start;
+}
+.plan-config-row .plan-field:only-child {
+  grid-column: 1 / -1;
+}
+.plan-field,
+.plan-editor .plan-switch {
   min-width: 0;
-  margin-bottom: 0;
+  margin: 0;
+  gap: var(--space-6);
+  font-size: var(--font-size-13);
+  line-height: var(--space-28);
+  font-weight: var(--font-weight-600);
 }
-.plan-config-row .select-field {
+.plan-editor .plan-switch {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-8);
+  font-weight: var(--font-weight-500);
+  font-size: var(--font-size-12);
+  color: var(--steel);
+}
+.plan-name .plan-switch {
+  min-height: var(--space-40);
+}
+.plan-field input,
+.plan-field .select-trigger,
+.preview-rule {
+  line-height: var(--line-height-20);
+  min-height: var(--space-40);
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-500);
+  border-radius: var(--radius-8);
+}
+.plan-field input,
+.plan-field .select-field {
   width: 100%;
   min-width: 0;
 }
-.plan-config-row .prompt-picker > details,
-.plan-config-row .prompt-picker > .help,
-.plan-config-row .prompt-picker > .notice {
-  grid-column: 1/-1;
-  margin: var(--space-10) 0 0;
+.plan-schedule {
+  padding-block: var(--space-12) var(--space-16);
+  border-block: 1px solid var(--line);
 }
-.plan-config-row .select-trigger {
-  max-width: 100%;
+.schedule-fields {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 2.3fr) repeat(2, minmax(0, 1fr)) auto;
+}
+.schedule-fields.hourly,
+.schedule-fields.cron {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 2.3fr) minmax(0, 2fr) auto;
+}
+.preview-rule {
+  margin-top: calc(var(--space-28) + var(--space-6));
+  font-size: var(--font-size-13);
+  color: var(--tone-green-ink);
+  padding-inline: var(--space-10);
+}
+.preview-rule[aria-disabled='true'] {
+  cursor: wait;
+}
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-10) var(--space-16);
+  margin-top: var(--space-14);
+}
+.weekday-picker label {
+  flex-direction: row;
+  align-items: center;
+  font-size: var(--font-size-12);
+  margin: 0;
+}
+.weekday-picker .field-error {
+  flex-basis: 100%;
+}
+.schedule-preview {
+  margin-top: var(--space-12);
+  padding: var(--space-10) var(--space-12);
+  font-size: var(--font-size-12);
+  background: var(--control-hover);
+  border-radius: var(--radius-8);
+  color: var(--steel);
+  font-variant-numeric: tabular-nums;
+}
+.schedule-preview ol {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  margin: var(--space-6) 0 0;
+}
+.plan-editor .directory-picker .picker-list {
+  max-height: 192px;
+}
+.plan-editor .directory-picker .picker-current {
+  padding-block: var(--space-6);
+  min-height: var(--space-40);
+}
+@media (max-width: 650px) {
+  .schedule-fields,
+  .schedule-fields.hourly,
+  .schedule-fields.cron {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .schedule-fields.cron .cron-field {
+    grid-column: 1/-1;
+  }
+  .preview-rule {
+    margin: 0;
+    grid-column: 1/-1;
+    justify-self: end;
+    min-height: var(--space-32);
+    border: 0;
+    padding: 0;
+  }
+  .schedule-fields.hourly .preview-rule {
+    grid-column: 2;
+    align-self: end;
+  }
+  .plan-config-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .plan-editor {
+    gap: var(--space-10);
+  }
+  .plan-field {
+    gap: 0;
+    line-height: var(--space-32);
+  }
+  .plan-field input,
+  .plan-field .select-trigger,
+  .plan-editor .plan-switch,
+  .preview-rule {
+    min-height: var(--control-touch-area);
+  }
+  .plan-schedule {
+    padding-block: var(--space-8);
+  }
+  .schedule-fields {
+    row-gap: var(--space-6);
+  }
+  .plan-config-row {
+    row-gap: 0;
+  }
+  .plan-field input {
+    padding-inline: var(--space-8);
+  }
 }
 
 /* Compact run timelines grouped by day. */

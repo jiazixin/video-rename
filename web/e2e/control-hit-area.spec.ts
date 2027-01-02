@@ -249,7 +249,7 @@ test('字段与开关只在控件本身响应点击', async ({ page }) => {
   await page.goto('/history')
   await page.getByRole('button', { name: '清除记录', exact: true }).click()
   await dialogFocused(page)
-  await expect(page.getByRole('radio', { name: /当前分类的全部/ })).toBeEnabled()
+  await expect(page.getByRole('radio', { name: /^全部记录/ })).toBeEnabled()
   await sweep(page, '清除运行记录', found)
 
   expect(found.misfires).toEqual([])

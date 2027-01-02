@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { settleAnimations } from './support'
 import { mockRunPages } from './run-pages'
 
 test('批次暂停确认、错误重试、恢复、详情与窄屏', async ({ page }) => {
@@ -77,11 +78,15 @@ test('批次暂停确认、错误重试、恢复、详情与窄屏', async ({ pa
   ).toHaveCount(0)
   await row.getByRole('button', { name: '暂停调度' }).click()
   await expect(dialog).toContainText('正在执行的步骤会正常完成')
+  await expect(dialog).toContainText('批次 #910')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/batch-pause.png', animations: 'disabled' })
   await dialog.getByRole('button', { name: '返回', exact: true }).click()
   expect(pauses).toBe(0)
   await row.getByRole('button', { name: '暂停调度' }).click()
   await dialog.getByRole('button', { name: '确认暂停' }).click()
   await expect(dialog.getByRole('alert')).toContainText('服务暂时无法完成请求')
+  await expect(dialog.getByRole('alert')).toBeFocused()
   fail = false
   await dialog.getByRole('button', { name: '确认暂停' }).click()
   await expect(dialog).toHaveCount(0)

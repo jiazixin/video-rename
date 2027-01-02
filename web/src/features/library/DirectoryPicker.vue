@@ -10,6 +10,7 @@
   import { useApi } from '../../app/use-api';
   import { type Page } from '../../app/contracts';
   const { api } = useApi();
+  const { compact } = defineProps<{ compact?: boolean }>();
   const id = useId();
   const model = defineModel<number[]>({ required: true });
   const emit = defineEmits<{
@@ -127,8 +128,8 @@
           }}</span
           ><ChevronRight :size="15" /></button
         ><DirectoryStatus :id="`${id}-status-${entry.id}`" :entry="entry" /></div></div
-    ><div class="picker-bottom"
-      ><span
+    ><div v-if="!compact || page?.items.length" class="picker-bottom"
+      ><span v-if="!compact || (page?.total || 0) > 50"
         >本页已选 {{ selectedOnPage }} / {{ page?.items.length || 0 }} · 共选
         {{ model.length }} 个目录</span
       ><div class="picker-selection"
@@ -149,6 +150,7 @@
           >取消本页选择</button
         ></div
       ><PageNavigation
+        v-if="!compact || (page?.total || 0) > 50"
         :page="pageNumber"
         :total-pages="Math.ceil((page?.total || 0) / 50)"
         :disabled="busy"

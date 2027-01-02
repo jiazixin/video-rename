@@ -144,7 +144,7 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByRole('option', { name: '抽帧', exact: true }).click()
     await page.getByLabel('计划名称', { exact: true }).fill('定时抽帧测试')
     await page.getByLabel('选择 独立抽帧测试', { exact: true }).check()
-    await page.getByLabel('保存后启用计划', { exact: true }).uncheck()
+    await page.getByLabel('保存后启用', { exact: true }).uncheck()
     const created = page.waitForResponse(
       (r) => r.url().endsWith('/api/schedules') && r.request().method() === 'POST'
     )
@@ -156,9 +156,7 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await expect(card).toContainText('抽帧')
     await page.getByRole('button', { name: '编辑 定时抽帧测试' }).click()
     await expect(page.getByRole('combobox', { name: '计划任务类型' })).toHaveText('抽帧')
-    await expect(page.getByRole('dialog').getByRole('combobox', { name: '模型配置' })).toHaveCount(
-      0
-    )
+    await expect(page.getByRole('dialog').getByRole('combobox', { name: '模型' })).toHaveCount(0)
     await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
     const scheduledResponse = page.waitForResponse((r) =>
       /\/api\/schedules\/\d+\/run$/.test(r.url())
@@ -371,7 +369,8 @@ test('抽帧历史切换分类保持列宽、独立分页、无批次、窄屏�
   await page.screenshot({ path: 'test-results/extraction-history-mobile.png', fullPage: true })
   await page.getByRole('button', { name: '清除全部抽帧记录', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('成功 51 条 · 失败 1 条')
-  await page.getByRole('button', { name: '清除全部已结束记录（52 条）', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('全部已结束记录')
+  await page.getByRole('button', { name: '清除全部（52 条）', exact: true }).click()
   await expect(success).toContainText('暂无抽帧成功记录')
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await expect(failure).toContainText('暂无抽帧失败记录')

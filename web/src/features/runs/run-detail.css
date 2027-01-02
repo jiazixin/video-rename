@@ -219,26 +219,6 @@
   font: inherit;
   white-space: nowrap;
 }
-.detail-metadata {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8) var(--space-12);
-  flex-wrap: wrap;
-  font-size: var(--font-size-12);
-  color: var(--steel);
-  margin-bottom: var(--space-22);
-  min-width: 0;
-}
-.metadata-separator {
-  color: var(--palette-c2c7cf);
-}
-.metadata-model {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .detail-prompt-tag {
   padding: var(--space-3) var(--space-8);
   min-width: 0;
@@ -274,7 +254,7 @@
   font-size: var(--font-size-13);
   max-height: 240px;
   overflow: auto;
-  margin: var(--space-8) 0 0;
+  margin: 0;
 }
 .detail-run-error {
   display: flex;
@@ -383,11 +363,6 @@
   color: var(--steel);
   font-size: var(--font-size-12);
 }
-.detail-batch-progress small {
-  color: var(--ash);
-  margin-left: var(--space-8);
-  font-size: var(--font-size-11);
-}
 .detail-batch-progress strong {
   font-weight: var(--font-weight-500);
   white-space: nowrap;
@@ -476,14 +451,6 @@
   gap: var(--space-12);
   align-items: baseline;
 }
-.detail-config-prompt {
-  border: 0;
-  background: transparent;
-  color: var(--detail-success);
-  font-size: var(--font-size-12);
-  padding: 0;
-  white-space: normal;
-}
 .run-detail-dialog .detail-empty {
   padding: var(--space-12) 0;
   margin: 0;
@@ -539,10 +506,6 @@
   .detail-lifecycle small {
     font-size: var(--font-size-10);
     min-height: 30px;
-  }
-  .detail-batch-progress small {
-    display: block;
-    margin-left: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -616,12 +579,15 @@
   color: var(--detail-error);
 }
 .detail-directory-files {
-  padding: var(--space-12) var(--space-16) 0;
+  padding: 0 var(--space-16);
 }
 .detail-record-file {
   border-top: 1px solid var(--line);
   padding: var(--space-14) 0;
   min-width: 0;
+}
+.detail-record-file:first-child {
+  border-top: none;
 }
 .detail-record-heading {
   display: flex;
@@ -863,10 +829,6 @@
   margin: 0 0 var(--space-10);
   font-size: var(--font-size-13);
   font-weight: var(--font-weight-600);
-}
-.run-live-recent h4 .detail-caption {
-  margin: 0;
-  font-weight: var(--font-weight-400);
 }
 .run-live-recent ol {
   margin: 0 0 0 var(--space-7);

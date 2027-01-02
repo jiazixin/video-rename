@@ -177,12 +177,12 @@ test('加载、错误、空记录与无失败状态不混淆', async ({ page }) 
   await expect(dialog.getByRole('button', { name: /^运行记录/ })).not.toContainText('0 个文件')
   release()
   await expect(body.getByRole('alert')).toContainText('读取失败')
-  await expect(body.getByRole('status')).toHaveText('暂时无法读取运行记录')
+  await expect(body.getByRole('status')).toHaveCount(0)
   fail = false
   await body.getByRole('button', { name: '重试', exact: true }).click()
-  await expect(body.getByRole('status')).toHaveText('当前范围没有文件任务。')
+  await expect(body.getByRole('status')).toHaveText('暂无文件')
   await body.getByRole('button', { name: /^最终失败/ }).click()
-  await expect(body.getByRole('status')).toHaveText('当前范围没有最终失败的文件。')
+  await expect(body.getByRole('status')).toHaveText('暂无最终失败的文件')
 })
 
 test('切换筛选忽略迟到响应，终态最后刷新后停止轮询', async ({ page }) => {
@@ -449,7 +449,12 @@ test('处理中视图按用时排列阶段时间轴，并显示拟用名称、�
   await body.getByRole('button', { name: /^已跳过/ }).click()
   await expect(body.getByRole('list', { name: '跳过原因' })).toHaveText('已处理，跳过 2')
   await expect(fileRecords(body)).toHaveCount(2)
-  await expect(body).toContainText('本页 1 / 1 个跳过文件')
+  await expect(directories(body)).toHaveCount(2)
+  for (const directory of await directories(body).all()) {
+    await expect(fileRecords(directory)).toHaveCount(1)
+    await expect(directory).not.toContainText('本页 1 / 1')
+  }
+  await expect(body.getByLabel('运行记录分页', { exact: true })).toHaveCount(0)
   await body.getByRole('button', { name: /^已完成/ }).click()
   await expect(fileRecords(body)).toHaveCount(2)
   await expect(body).toContainText('海边日落延时.mp4')
@@ -457,7 +462,7 @@ test('处理中视图按用时排列阶段时间轴，并显示拟用名称、�
   await body.getByRole('combobox', { name: '记录目录筛选' }).click()
   await page.getByRole('option', { name: '综艺（2）', exact: true }).click()
   await expect(body.getByRole('button', { name: /^已完成/ })).toContainText('0')
-  await expect(body.getByRole('status')).toHaveText('当前范围没有已完成的文件。')
+  await expect(body.getByRole('status')).toHaveText('暂无已完成的文件')
   await body.getByRole('button', { name: /^处理中/ }).focus()
   await page.keyboard.press('Enter')
   await expect(cards).toHaveCount(0)

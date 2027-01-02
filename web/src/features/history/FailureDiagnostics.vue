@@ -80,17 +80,15 @@
     }
   }
   const titles: Record<string, string> = {
-    processing: '媒体处理诊断（包含失败采样点与工具报错）',
-    request: '请求体（图片数据省略、密钥脱敏）'
+    processing: '媒体诊断',
+    request: '请求体 · 已脱敏，省略图片',
+    response: '响应体 · 已脱敏'
   };
   const emptyTexts: Record<string, string> = {
-    processing: '未保存媒体诊断日志；如需排查，可重试后查看诊断。',
-    request: '未记录请求体（尚未发起模型请求或请求内容未保存）。'
+    processing: '未保存诊断日志',
+    request: '未记录请求体',
+    response: '未记录响应体'
   };
-  const title = computed(() => titles[active.value] ?? '响应体（密钥脱敏）');
-  const emptyText = computed(
-    () => emptyTexts[active.value] ?? '未记录响应体（服务未返回响应或响应内容未保存）。'
-  );
 </script>
 <template>
   <div
@@ -102,7 +100,7 @@
         v-if="record.has_processing_log"
         :aria-expanded="active === 'processing'"
         @click="toggle('processing')"
-        >抽帧 / 媒体诊断日志</button
+        >媒体诊断</button
       ><button
         v-if="record.has_request"
         :aria-expanded="active === 'request'"
@@ -119,20 +117,19 @@
       ><p v-else-if="error" role="alert">{{ error }} <button @click="load">重新读取</button></p
       ><template v-else-if="data?.[active]"
         ><header
-          ><span>{{ title }}</span
+          ><span>{{ titles[active] }}</span
           ><button :disabled="copying" @click="copy">{{
             copied ? '已复制' : '复制'
           }}</button></header
         ><p v-if="copyError" role="alert">{{ copyError }}</p
         ><div v-if="active === 'request'" class="context-summary">
           <p v-if="actualInput !== undefined"
-            ><strong>实际输入上下文：{{ formatThousands(actualInput) }} Token</strong>（{{
-              actualInput
-            }}
-            Token，服务返回）</p
+            ><strong :title="actualInput + ' Token'"
+              >实际输入上下文：{{ formatThousands(actualInput) }} Token</strong
+            ></p
           >
-          <template v-if="context"
-            ><p
+          <template v-if="context">
+            <p
               >文字粗估：约 {{ formatThousands(context.text_tokens_estimate) }} Token · 图片
               {{ context.images }} 张 · 输出上限
               {{
@@ -140,19 +137,12 @@
                   ? formatThousands(context.max_output_tokens) + ' Token'
                   : '未设置'
               }}</p
-            ><p>请求体：{{ formatKiB(context.request_bytes) }}（含图片编码，与上下文 Token 不同）</p
-            ><p class="help"
-              >文字粗估不含图片 Token
-              和协议开销，不能当作总上下文；总输入未知时无法判断是否超限。不同模型的分词和图片处理规则不同，1K
-              = 1000 Token。</p
-            ></template
-          >
-          <p v-else-if="actualInput === undefined" class="help"
-            >此记录未保存上下文统计，且没有服务返回的输入用量；图片数据已省略，无法还原总输入
-            Token。</p
-          > </div
+            >
+            <p>请求体：{{ formatKiB(context.request_bytes) }}（含图片编码）</p>
+          </template>
+          <p v-else-if="actualInput === undefined">未记录输入用量</p> </div
         ><pre tabindex="0">{{ data[active] }}</pre></template
-      ><p v-else>{{ emptyText }}</p></section
+      ><p v-else>{{ emptyTexts[active] }}</p></section
     ></div
   >
 </template>
@@ -192,9 +182,11 @@
     gap: var(--space-8);
     flex-wrap: wrap;
   }
-  .diagnostic-buttons button {
-    font-size: var(--font-size-11);
-    padding: var(--space-4) var(--space-10);
+  @media (max-width: 600px) {
+    .diagnostic-buttons button {
+      min-height: var(--control-touch-area);
+      padding-inline: var(--space-8);
+    }
   }
   .diagnostic-buttons button[aria-expanded='true'] {
     border-color: var(--palette-619982);

@@ -1,4 +1,4 @@
-import { defined, toasts } from './support'
+import { defined, settleAnimations, toasts } from './support'
 import { test, expect, type Page } from '@playwright/test'
 import { mockRunPages } from './run-pages'
 import { attempts, fileRecords, recordPage } from './run-record-pages'
@@ -167,6 +167,11 @@ test('时间线详情示例、模型展开、复制、移动布局和实时刷�
     '取消'
   ])
   await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toHaveCount(1)
+  await expect(dialog).not.toContainText('按提交时的目录分组')
+  await expect(dialog.getByText('最大重试次数')).toBeHidden()
+  await settleAnimations(page)
+  await dialog.locator('.modal-content').evaluate((el) => (el.scrollTop = 0))
+  await dialog.screenshot({ path: 'test-results/batch-detail.png', animations: 'disabled' })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await dialog
     .getByRole('button', { name: `复制当前路径 ${'长文件名'.repeat(40)}.mp4`, exact: true })
@@ -231,6 +236,8 @@ test('时间线详情示例、模型展开、复制、移动布局和实时刷�
   await expect(dialog.getByRole('region', { name: '批次配置与提交范围' })).toContainText(
     'vision-main'
   )
+  await expect(dialog.getByText('最大重试次数')).toBeVisible()
+  await expect(dialog.getByRole('region', { name: '批次配置与提交范围' })).toContainText('5060ti')
   await dialog.getByRole('button', { name: /^提示词快照/ }).click()
   await expect(dialog.getByRole('region', { name: '提示词快照' })).toContainText('长提示词内容')
   await page.setViewportSize({ width: 390, height: 844 })

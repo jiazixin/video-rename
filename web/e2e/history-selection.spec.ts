@@ -1,4 +1,4 @@
-import { bodyRows, defined, pageReadout } from './support'
+import { bodyRows, defined, pageReadout, settleAnimations } from './support'
 import { test, expect, type Page } from '@playwright/test'
 
 async function openHistory({
@@ -130,6 +130,35 @@ test('空分类禁用清除记录，筛选零匹配仍能核对该分类的全�
   await expect(dialog.getByRole('button', { name: '确认清除' })).toBeDisabled()
 })
 
+test('清除总数读取失败可重试，窄屏确认保留分类和焦点', async ({ page }) => {
+  await openHistory({ page })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.route(
+    '**/api/logs?*',
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: { error: { code: 'internal' } }
+      }),
+    { times: 1 }
+  )
+  const trigger = page.getByRole('button', { name: '清除记录', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '清除运行记录' })
+  const all = dialog.getByRole('radio', { name: /^全部记录/ })
+  await expect(all).toBeDisabled()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await dialog.getByRole('alert').getByRole('button', { name: '重试' }).click()
+  await expect(all).toBeEnabled()
+  await expect(all).not.toBeChecked()
+  await dialog.getByText('全部记录 251 条').click()
+  await expect(all).toBeChecked()
+  await expect(dialog.getByRole('button', { name: '清除全部（251 条）' })).toBeInViewport()
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})
+
 test('模型配置列直接区分主模型和兜底模型，详情说明来源，缺失记录和手动操作不误判', async ({
   page
 }) => {
@@ -159,6 +188,13 @@ test('模型配置列直接区分主模型和兜底模型，详情说明来源�
       .click()
     const dialog = page.getByRole('dialog', { name: '运行记录详情', exact: true })
     await expect(dialog.getByText('备用模型', { exact: true })).toBeVisible()
+    await expect(dialog).not.toContainText('操作已成功完成')
+    await expect(dialog).not.toContainText('仅最近一次')
+    await settleAnimations(page)
+    await dialog.screenshot({
+      path: 'test-results/log-' + (category === '成功记录' ? 'success' : 'failure') + '.png',
+      animations: 'disabled'
+    })
     await expect(dialog.getByRole('note')).toHaveText('兜底模型')
     await expect(dialog.getByText('fallback-vision', { exact: true })).toBeVisible()
     await expect(
@@ -224,16 +260,27 @@ test('成功记录仅重试所选结果，确认说明保护标记和历史保�
   await page.route('**/api/runs/500', (route) =>
     route.fulfill({ json: { id: 500, status: 'completed' } })
   )
+  await page.route('**/api/system/settings', (route) =>
+    route.fulfill({
+      json: { settings: { retry_enabled: true, fallback_model_id: 2 } }
+    })
+  )
   await page.getByRole('button', { name: '重新命名所选', exact: true }).click()
-  let dialog = page.getByRole('dialog', { name: '重新命名成功记录', exact: true })
-  await expect(dialog).toContainText('已处理标记始终保留，失败或取消仍受保护')
-  await expect(dialog).toContainText('原成功记录保留')
+  let dialog = page.getByRole('dialog', { name: '重新命名', exact: true })
+  await expect(dialog).toContainText('保留已处理标记和原成功记录')
+  await expect(dialog).toContainText('主机 · primary.invalid')
+  await expect(dialog).toContainText('兜底 · backup.invalid')
+  await expect(dialog.getByText('原提示词', { exact: true })).toBeHidden()
+  await dialog.getByText('提示词', { exact: true }).click()
+  await expect(dialog.getByText('原提示词', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('新提示词', { exact: true })).toBeVisible()
+  await expect(dialog).not.toContainText('使用所选模型配置的最新设置')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   expect(calls).toBe(0)
   await expect(page.getByRole('checkbox', { name: '选择记录 9', exact: true })).toBeChecked()
   await page.getByRole('button', { name: '批量重新命名（1）', exact: true }).click()
-  dialog = page.getByRole('dialog', { name: '重新命名成功记录', exact: true })
-  await dialog.getByRole('combobox', { name: '模型配置', exact: true }).click()
+  dialog = page.getByRole('dialog', { name: '重新命名', exact: true })
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).click()
   await page.getByRole('option', { name: '备用模型', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(dialog.getByRole('button', { name: '确认重新命名', exact: true })).toBeInViewport()
@@ -427,9 +474,9 @@ test('右上角重试全部失败不带筛选或选中 ID，提交时防重复�
     .getByRole('button', { name: '重试全部失败项（249）', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: '重试失败记录', exact: true })
-  await expect(dialog).toContainText('包括其他页，不受筛选条件限制')
+  await expect(dialog).toContainText('跨页 · 不受筛选和勾选限制')
   expect(calls).toBe(0)
-  await dialog.getByRole('combobox', { name: '模型配置', exact: true }).click()
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).click()
   await page.getByRole('option', { name: '备用模型', exact: true }).click()
   await dialog.getByRole('button', { name: '确认重试全部失败项', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '正在提交…', exact: true })).toBeDisabled()
@@ -478,16 +525,20 @@ for (const mode of ['单条', '详情', '多选'])
     }
     await openRetry()
     let dialog = page.getByRole('dialog', { name: '重试失败记录', exact: true })
-    await expect(dialog.getByRole('combobox', { name: '模型配置', exact: true })).toHaveText(
-      '原模型'
-    )
+    await expect(dialog.getByRole('combobox', { name: '模型', exact: true })).toHaveText('原模型')
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     expect(requests).toHaveLength(0)
     await openRetry()
     dialog = page.getByRole('dialog', { name: '重试失败记录', exact: true })
-    await dialog.getByRole('combobox', { name: '模型配置', exact: true }).click()
+    await dialog.getByRole('combobox', { name: '模型', exact: true }).click()
     await page.getByRole('option', { name: '备用模型', exact: true }).click()
-    await expect(dialog).toContainText(mode === '多选' ? '选中的 2 条' : '片段10.mp4')
+    await expect(dialog).toContainText(mode === '多选' ? '已选 2 条' : '片段10.mp4')
+    await expect(dialog).toContainText('主机 · backup.invalid')
+    await settleAnimations(page)
+    await dialog.screenshot({
+      path: 'test-results/log-retry-' + mode + '.png',
+      animations: 'disabled'
+    })
     await page.screenshot({ path: `test-results/history-retry-${mode}.png` })
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(dialog.getByRole('button', { name: '确认重试', exact: true })).toBeInViewport()
@@ -529,8 +580,9 @@ test('重试提交失败保留弹窗、选择和模型，修正后可重试', as
   await expect(dialog.getByRole('button', { name: '确认重试', exact: true })).toBeEnabled()
   await dialog.getByRole('button', { name: '确认重试', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('所选模型配置不存在或已删除')
-  await expect(dialog.getByRole('combobox', { name: '模型配置', exact: true })).toHaveText('原模型')
-  await dialog.getByRole('combobox', { name: '模型配置', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog.getByRole('combobox', { name: '模型', exact: true })).toHaveText('原模型')
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).click()
   await page.getByRole('option', { name: '备用模型', exact: true }).click()
   await dialog.getByRole('button', { name: '确认重试', exact: true }).click()
   await expect(dialog).toHaveCount(0)
