@@ -779,6 +779,78 @@ tbody tr:hover {
   padding-top: var(--space-20);
   margin-top: var(--space-22);
 }
+.compact-dialog {
+  --modal-title-size: var(--font-size-18);
+  --modal-header-padding: var(--space-14) var(--space-18) var(--space-14) var(--space-24);
+  --modal-content-padding: var(--space-20) var(--space-24);
+  --line: var(--library-table-rule);
+}
+.compact-dialog .submit-error {
+  white-space: pre-wrap;
+}
+.compact-dialog .icon-btn {
+  color: var(--steel);
+}
+.compact-dialog .modal-actions button {
+  padding-inline: var(--space-18);
+}
+@media (max-width: 600px) {
+  .compact-dialog {
+    --modal-content-padding: var(--space-16);
+    --modal-header-padding: var(--space-6) var(--space-6) var(--space-6) var(--space-16);
+  }
+  .compact-dialog .icon-btn,
+  .compact-dialog .modal-actions button {
+    min-height: var(--control-touch-area);
+    min-width: var(--control-touch-area);
+  }
+  .compact-dialog .modal-actions button {
+    padding-inline: var(--space-14);
+  }
+}
+.dialog-target {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--library-name-ink);
+}
+.dialog-target strong {
+  font-size: var(--font-size-15);
+  font-weight: var(--font-weight-600);
+  overflow-wrap: anywhere;
+}
+.dialog-target .target-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-40);
+  height: var(--space-40);
+  background: var(--target-background, var(--tone-green-bg));
+  color: var(--target-ink, var(--tone-green-ink));
+  border-radius: var(--radius-10);
+}
+.dialog-target .target-text {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.dialog-target .target-text small {
+  color: var(--steel);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .dialog-target {
+    gap: var(--space-8);
+  }
+  .dialog-target strong {
+    font-size: var(--font-size-14);
+  }
+}
+
+.dialog-target.danger {
+  --target-background: var(--tone-red-bg);
+  --target-ink: var(--tone-red-ink);
+}
 .check-label {
   display: flex;
   flex-direction: row;

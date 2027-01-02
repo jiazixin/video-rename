@@ -2,11 +2,25 @@ import { ref, onScopeDispose, onDeactivated } from 'vue'
 import { api, apiOnExit, ApiError, newRequestKey } from '../../app/api'
 import type { ServerRecord } from '../../app/contracts'
 
+export type NumberingItem = { entry: number; old_name: string; new_name: string; path?: string }
+export type NumberingBatch = {
+  id: string
+  parent: number
+  path?: string
+  status: string
+  created: string
+  undo_of: string
+  error?: ServerRecord
+  processing_log?: string
+  total: number
+  changed: number
+  items?: NumberingItem[]
+}
+
 type NumberingTask = {
   key: string
   status: string
   phase: string
-  directory?: number
   directory_done?: number
   directory_total?: number
   directories: number
@@ -36,7 +50,7 @@ export function useNumberingTask() {
     const task = { key: newRequestKey(), controller: new AbortController() }
     active = task
     const signal = task.controller.signal
-    progress.value = action === 'preview' ? '正在扫描目录并生成预览…' : '正在核对文件并编号…'
+    progress.value = action === 'preview' ? '生成预览中…' : '核对文件中…'
     try {
       let state = await api<NumberingTask>('/numbering/jobs', {
         method: 'POST',
@@ -45,10 +59,17 @@ export function useNumberingTask() {
         signal
       })
       while (state.status === 'running' || state.status === 'cancelling') {
-        progress.value =
-          action === 'preview'
-            ? `正在生成预览：已扫描 ${state.directories} 个目录、${state.files} 个文件${state.directory ? ` · 目录 #${state.directory}` : ''}`
-            : `正在编号：已完成 ${state.done} / ${state.total} 个目录、${state.files} 个文件${state.directory_total ? ` · 当前目录 ${state.directory_done ?? 0} / ${state.directory_total} 个文件` : ''}`
+        if (action === 'preview') {
+          progress.value = `已扫描 ${state.directories} 个目录、${state.files} 个文件`
+        } else {
+          const overall = `目录 ${state.done} / ${state.total} · 已处理 ${state.files} 个文件`
+          if (state.directory_total) {
+            const current = `当前目录 ${state.directory_done ?? 0} / ${state.directory_total} 个文件`
+            progress.value = state.total === 1 ? current : `${overall} · ${current}`
+          } else {
+            progress.value = overall
+          }
+        }
         await new Promise<void>((resolve, reject) => {
           const abort = () => {
             clearTimeout(timer)

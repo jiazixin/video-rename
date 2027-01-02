@@ -1,4 +1,4 @@
-import { bodyRows, defined, toasts } from './support'
+import { bodyRows, defined, settleAnimations, toasts } from './support'
 import { test, expect } from '@playwright/test'
 
 test('顶部编号不依赖视图，递归索引并按文件夹编号，刷新后可还原', async ({ page }) => {
@@ -21,20 +21,38 @@ test('顶部编号不依赖视图，递归索引并按文件夹编号，刷新�
   await expect(bodyRows(page)).toHaveCount(1)
   await actions.getByRole('button', { name: '编号', exact: true }).click()
   let dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('共 4 个目录、8 个文件，8 个需要修改')
+  await expect(dialog).toContainText('4 个目录 · 8 个文件')
+  await expect(dialog).toContainText('修改 8')
+  await expect(dialog).toContainText('含子目录 · 忽略筛选和勾选')
+  await expect(dialog.getByRole('button', { name: '编号规则' })).toHaveAttribute(
+    'aria-expanded',
+    'false'
+  )
+  await expect(dialog).not.toContainText('跳过已标记')
   await expect(bodyRows(dialog)).toHaveCount(8)
   await expect(dialog.getByRole('table')).toContainText('子目录/孙目录')
   await expect(bodyRows(dialog).nth(0)).toContainText('photo.JPG1.jpg')
   await expect(bodyRows(dialog).nth(1)).toContainText('song.MP31.mp3')
-  await page.screenshot({ path: 'test-results/directory-numbering-preview.png' })
+  await settleAnimations(page)
+  await dialog.screenshot({
+    path: 'test-results/directory-numbering-preview.png',
+    animations: 'disabled'
+  })
   await dialog.getByRole('button', { name: '确认编号', exact: true }).click()
   await expect(toasts(page).first()).toContainText('已编号 8 个文件，完成 4 个目录。')
+  await expect(dialog.getByRole('article')).toHaveCount(4)
+  await dialog.screenshot({
+    path: 'test-results/directory-numbering-history.png',
+    animations: 'disabled'
+  })
   await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
   await page.reload()
   await expect(page.getByLabel('搜索当前目录')).toHaveValue('clip')
   await page.getByLabel('搜索当前目录').fill('')
   await actions.getByRole('button', { name: '编号', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('0 个需要修改，8 个保持不变')
+  await expect(dialog).toContainText('修改 0 · 不变 8')
+  await expect(dialog.getByRole('cell', { name: '不变', exact: true })).toHaveCount(8)
+  await expect(dialog.getByRole('button', { name: '确认编号' })).toBeDisabled()
   await page.getByRole('dialog').getByRole('button', { name: '编号记录', exact: true }).click()
   dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('article')).toHaveCount(4)
@@ -139,8 +157,8 @@ test('目录编号持续反馈进度，关闭取消，预览完成仍须确认',
             id: 'preview-batch',
             path: '测试目录',
             parent: 1,
-            total: 1,
-            changed: 1,
+            total: 100,
+            changed: 100,
             status: 'preview'
           }
         ],
@@ -165,7 +183,7 @@ test('目录编号持续反馈进度，关闭取消，预览完成仍须确认',
   await expect(page.getByRole('dialog')).toContainText('已扫描 12 个目录、3500 个文件')
   // The point lies on the backdrop, outside the dialog.
   await page.mouse.click(5, 5)
-  await expect(page.getByRole('dialog')).toContainText('确定停止并关闭编号窗口吗')
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('停止预览？')
   expect(cancelled).toHaveLength(0)
   await expect(page.getByRole('button', { name: '继续处理', exact: true })).toBeFocused()
   await page.getByRole('button', { name: '继续处理', exact: true }).click()
@@ -174,7 +192,7 @@ test('目录编号持续反馈进度，关闭取消，预览完成仍须确认',
   expect(cancelled).toHaveLength(0)
   await page.getByRole('button', { name: '继续处理', exact: true }).click()
   await page.getByRole('button', { name: '停止并关闭', exact: true }).click()
-  await page.getByRole('button', { name: '确定停止并关闭', exact: true }).click()
+  await page.getByRole('button', { name: '确认停止', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect.poll(() => cancelled.length).toBe(1)
   expect(submissions).toEqual(['preview'])
@@ -207,9 +225,9 @@ test('目录编号持续反馈进度，关闭取消，预览完成仍须确认',
   await page.getByRole('button', { name: '确认编号', exact: true }).click()
   await expect.poll(() => submissions).toEqual(['preview', 'preview', 'apply'])
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('确定停止并关闭编号窗口吗')
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('停止编号？')
   expect(cancelled).toHaveLength(1)
-  await page.getByRole('button', { name: '确定停止并关闭', exact: true }).click()
+  await page.getByRole('button', { name: '确认停止', exact: true }).click()
   await expect.poll(() => cancelled.length).toBe(2)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })

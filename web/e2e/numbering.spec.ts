@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { bodyRows, defined, toasts } from './support'
+import { bodyRows, defined, settleAnimations, toasts } from './support'
 
 async function selectType(page: Page, name: string) {
   const choice = page
@@ -21,7 +21,12 @@ test('图片默认连续编号、跨页预览、小写后缀与刷新后整批�
   await expect(page.getByRole('button', { name: '一键编号', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: '一键编号', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '图片编号预览', exact: true })
-  await expect(dialog).toContainText('共 205 张图片，205 张需要修改')
+  await expect(dialog).toContainText('205 张图片')
+  await expect(dialog).toContainText('修改 205')
+  await expect(dialog).toContainText('当前目录 · 所有页')
+  await expect(dialog).not.toContainText('按系统设置')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/image-numbering.png', animations: 'disabled' })
   await expect(bodyRows(dialog).nth(0)).toHaveText('1.JPG1.jpg')
   await expect(bodyRows(dialog).nth(1)).toHaveText('1.PNG2.png')
   await expect(bodyRows(dialog).nth(2)).toHaveText('3.WEBP3.webp')
@@ -41,13 +46,13 @@ test('图片默认连续编号、跨页预览、小写后缀与刷新后整批�
   await page.reload()
   await selectType(page, '图片')
   await page.getByRole('button', { name: '一键编号', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('0 张需要修改，205 张保持不变')
+  await expect(page.getByRole('dialog')).toContainText('修改 0 · 不变 205')
   await expect(page.getByRole('button', { name: '确认编号', exact: true })).toBeDisabled()
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '编号记录', exact: true }).click()
   await page.getByRole('button', { name: '还原本次编号', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '还原图片编号', exact: true })).toContainText(
-    '205 张需要还原'
+    '还原 205'
   )
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: 'test-results/image-numbering-mobile.png', fullPage: false })
@@ -83,10 +88,16 @@ test('音频默认连续编号只处理音频并支持整批还原', async ({ pa
   await selectType(page, '音频')
   await page.getByRole('button', { name: '一键编号', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '音频编号预览', exact: true })
-  await expect(dialog).toContainText('共 3 个音频，3 个需要修改')
+  await expect(dialog).toContainText('3 个音频')
+  await expect(dialog).toContainText('修改 3')
   await expect(bodyRows(dialog).nth(0)).toHaveText('2.MP31.mp3')
   await expect(bodyRows(dialog).nth(1)).toHaveText('song.flac2.flac')
   await expect(bodyRows(dialog).nth(2)).toHaveText('track.M4A3.m4a')
+  await expect(dialog.getByRole('navigation')).toHaveCount(0)
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/audio-numbering.png', animations: 'disabled' })
+  await dialog.getByRole('button', { name: '编号规则' }).click()
+  await expect(dialog).toContainText('跳过已标记')
   await dialog.getByRole('button', { name: '确认编号', exact: true }).click()
   await expect(toasts(page).first()).toContainText('已编号 3 个音频', {
     timeout: 30000
@@ -101,7 +112,7 @@ test('音频默认连续编号只处理音频并支持整批还原', async ({ pa
   await page.getByRole('button', { name: '编号记录', exact: true }).click()
   await page.getByRole('button', { name: '还原本次编号', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '还原音频编号', exact: true })).toContainText(
-    '3 个需要还原'
+    '还原 3'
   )
   await page.getByRole('button', { name: '确认整批还原', exact: true }).click()
   await expect(toasts(page).first()).toContainText('已还原 3 个音频', {
@@ -210,7 +221,8 @@ test('大目录预览按页读取，提交显示进度并在确认后停止', as
   await selectType(page, '图片')
   await page.getByRole('button', { name: '一键编号', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '图片编号预览', exact: true })
-  await expect(dialog).toContainText('共 8003 张图片，8003 张需要修改')
+  await expect(dialog).toContainText('8,003 张图片')
+  await expect(dialog).toContainText('修改 8,003')
   await expect(bodyRows(dialog)).toHaveCount(100)
   await expect(bodyRows(dialog).first()).toHaveText('IMG_00000.JPG1.jpg')
   expect(offsets).toEqual([])
@@ -226,13 +238,61 @@ test('大目录预览按页读取，提交显示进度并在确认后停止', as
   expect(submissions).toMatchObject([{ action: 'apply', batches: ['large-preview'] }])
   // Closing while files are being renamed asks first; Escape keeps the job running.
   await page.keyboard.press('Escape')
-  await expect(applying).toContainText('确定停止并关闭编号窗口吗')
+  await expect(applying).toHaveAccessibleName('停止编号？')
   await expect(page.getByRole('button', { name: '继续处理', exact: true })).toBeFocused()
   expect(cancelled).toHaveLength(0)
   await page.getByRole('button', { name: '继续处理', exact: true }).click()
   await expect(applying.getByRole('status')).toContainText('当前目录 40 / 8003 个文件')
   await applying.getByRole('button', { name: '停止并关闭', exact: true }).click()
-  await page.getByRole('button', { name: '确定停止并关闭', exact: true }).click()
+  await page.getByRole('button', { name: '确认停止', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect.poll(() => cancelled.length).toBe(1)
+})
+
+test('一键编号空预览不可提交，窄屏长文件名不撑宽表格', async ({ page }) => {
+  const name = 'vacation'.repeat(24) + '.JPG'
+  let empty = true
+  await page.route('**/api/directories/*/numberings/preview', (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        id: 'narrow-preview',
+        status: 'preview',
+        total: empty ? 0 : 2,
+        changed: empty ? 0 : 1,
+        items: empty
+          ? []
+          : [
+              { entry: 1, old_name: name, new_name: '1.jpg' },
+              { entry: 2, old_name: '2.jpg', new_name: '2.jpg' }
+            ]
+      }
+    })
+  )
+  await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  await page.goto('/library')
+  await page.getByRole('button', { name: '图片编号测试', exact: true }).click()
+  await selectType(page, '图片')
+  const trigger = page.getByRole('button', { name: '一键编号', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '图片编号预览' })
+  const confirm = dialog.getByRole('button', { name: '确认编号' })
+  await expect(dialog).toContainText('没有可编号的图片')
+  await expect(confirm).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  empty = false
+  await trigger.click()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(dialog).toContainText('修改 1 · 不变 1')
+  const region = dialog.getByRole('region', { name: '核对原名和新名' })
+  await expect(region).toContainText(name)
+  await expect(region.getByRole('cell', { name: '不变', exact: true })).toBeVisible()
+  expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await expect(confirm).toBeEnabled()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(trigger).toBeFocused()
 })
