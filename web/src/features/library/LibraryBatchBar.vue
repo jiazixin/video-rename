@@ -10,6 +10,7 @@
     Undo2
   } from '@lucide/vue';
   import { useSelectionMenu } from './selection-menu';
+  import './library-actions.css';
 
   const {
     selected,
@@ -44,18 +45,18 @@
   const { id, open, close } = useSelectionMenu(useTemplateRef('root'), useTemplateRef('trigger'));
 
   type Action = {
+    id: 'extract' | 'name' | 'mark' | 'unmark' | 'restore' | 'delete';
     label: string;
     name?: string;
     icon: Component;
     count: number;
     title?: string;
     disabled?: boolean;
-    primary?: boolean;
-    danger?: boolean;
     run: () => void;
   };
   const actions = computed<Action[]>(() => [
     {
+      id: 'extract',
       label: '抽帧',
       name: '抽帧所选项',
       icon: Images,
@@ -66,6 +67,7 @@
       }
     },
     {
+      id: 'name',
       label: '自动命名',
       name: '自动命名所选项',
       icon: Sparkles,
@@ -76,16 +78,17 @@
       }
     },
     {
+      id: 'mark',
       label: '标记已处理',
       icon: CircleCheck,
       count: markCount,
       title: `符合 ${markCount} 项。标记选中媒体：视频跳过自动命名，图片和音频跳过编号；目录包含子目录`,
-      primary: true,
       run: () => {
         emit('mark', true);
       }
     },
     {
+      id: 'unmark',
       label: '取消标记',
       icon: CircleMinus,
       count: markCount,
@@ -95,6 +98,7 @@
       }
     },
     {
+      id: 'restore',
       label: '还原',
       icon: Undo2,
       count: restoreCount,
@@ -103,11 +107,11 @@
       }
     },
     {
+      id: 'delete',
       label: '删除',
       icon: Trash2,
       count: selected,
       disabled: saving,
-      danger: true,
       run: () => {
         emit('delete');
       }
@@ -117,6 +121,7 @@
   function actionProps(action: Action) {
     const count = `符合 ${action.count} 项`;
     return {
+      class: `action-${action.id}`,
       title: action.title ?? count,
       'aria-label': action.name,
       'aria-description': count,
@@ -140,14 +145,9 @@
     </span>
     <template v-if="!compact">
       <span class="divider" aria-hidden="true" />
-      <template v-for="action in actions" :key="action.label">
-        <span v-if="action.danger" class="divider" aria-hidden="true" />
-        <button
-          type="button"
-          :class="{ primary: action.primary, danger: action.danger }"
-          v-bind="actionProps(action)"
-          @click="action.run"
-        >
+      <template v-for="action in actions" :key="action.id">
+        <span v-if="action.id === 'delete'" class="divider" aria-hidden="true" />
+        <button type="button" v-bind="actionProps(action)" @click="action.run">
           <component :is="action.icon" :size="16" />{{ action.label }}
         </button>
       </template>
@@ -166,9 +166,8 @@
       <div v-if="open" :id="id" class="action-options">
         <button
           v-for="action in actions"
-          :key="action.label"
+          :key="action.id"
           type="button"
-          :class="{ danger: action.danger }"
           v-bind="actionProps(action)"
           @click="runFromMenu(action)"
         >
@@ -197,28 +196,25 @@
   .batch-toolbar button {
     background: transparent;
     border-color: transparent;
-    color: var(--library-header-ink);
+    color: var(--action-ink, var(--library-header-ink));
     padding: 0 var(--space-10);
     font-size: var(--font-size-13);
   }
-  .batch-toolbar button[aria-expanded='true'],
-  .batch-toolbar button:hover:not(:disabled) {
-    background: var(--palette-f1f5f3);
-    color: var(--library-name-arrow-active);
+  .batch-toolbar button:disabled {
+    color: var(--library-header-ink);
   }
-  .batch-toolbar button.primary:enabled {
+  .batch-toolbar button:not(.primary):enabled:is(:hover, :focus-visible) {
+    background: var(--action-bg, var(--palette-f1f5f3));
+  }
+  .batch-toolbar .action-delete {
+    --action-ink: var(--tone-red-ink);
+    --action-bg: var(--tone-red-bg);
+  }
+  .batch-toolbar button.primary {
     background: var(--tone-green-bg);
     border-color: var(--tone-green-line);
     color: var(--library-name-arrow-active);
-    padding-inline: var(--space-13);
     font-weight: var(--font-weight-600);
-  }
-  .batch-toolbar button.danger {
-    color: var(--tone-red-ink);
-  }
-  .batch-toolbar button.danger:hover:not(:disabled) {
-    background: var(--tone-red-bg);
-    color: var(--tone-red-ink);
   }
   .selection-total {
     display: grid;
@@ -280,9 +276,6 @@
     width: min(100%, 380px);
     padding: var(--space-7) var(--space-8);
   }
-  .compact button.primary:enabled {
-    padding-inline: var(--space-10);
-  }
   @media (max-width: 1240px) {
     .batch-toolbar button {
       min-width: var(--control-touch-area);
@@ -295,8 +288,7 @@
       padding-inline: var(--space-6);
     }
     .batch-toolbar:not(.compact) .selection-total,
-    .batch-toolbar:not(.compact) button,
-    .batch-toolbar:not(.compact) button.primary:enabled {
+    .batch-toolbar:not(.compact) button {
       padding-inline: var(--space-4);
       gap: var(--space-4);
     }
@@ -312,7 +304,7 @@
     .selection-total strong {
       font-size: var(--font-size-13);
     }
-    .compact button.primary:enabled {
+    .compact button.primary {
       padding-inline: var(--space-6);
       font-size: var(--font-size-12);
     }

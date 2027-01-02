@@ -143,6 +143,55 @@ test('多选图文按钮距更新时间 32px，浮条只显示数量和批量操
   await expect(checkbox).toHaveCount(0)
 })
 
+test('多选浮条和窄屏菜单沿用目录操作色，仅交互时显示底色', async ({ page }) => {
+  await page.route('**/api/system', (route) =>
+    route.fulfill({ json: { ready: true, model: 'fixture' } })
+  )
+  await openLibrary(page)
+  const directory = page.getByRole('group', { name: '当前目录操作' })
+  const colors = new Map<string, { ink: string; background: string }>()
+  for (const [label, action] of [
+    ['抽帧当前目录', '抽帧所选项'],
+    ['自动命名整个目录', '自动命名所选项'],
+    ['标记', '标记已处理'],
+    ['取消标记', '取消标记']
+  ] as const) {
+    const button = directory.getByRole('button', { name: label, exact: true })
+    colors.set(
+      action,
+      await button.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { ink: style.color, background: style.backgroundColor }
+      })
+    )
+  }
+  await page.getByRole('button', { name: '多选模式', exact: true }).click()
+  await page.getByLabel('选择 VID_20260920_001.mp4', { exact: true }).check()
+  const bar = page.getByRole('group', { name: '批量操作' })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (width === 390) await bar.getByRole('button', { name: '批量操作' }).click()
+    await page.mouse.move(0, 0)
+    await settleAnimations(page)
+    if (width === 1440) await bar.screenshot({ path: 'test-results/batch-actions.png' })
+    else await page.screenshot({ path: 'test-results/batch-actions-mobile.png' })
+    for (const [name, { ink, background }] of colors) {
+      const button = bar.getByRole('button', { name, exact: true })
+      await expect(button).toBeEnabled()
+      await expect(button).toHaveCSS('color', ink)
+      await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await button.hover()
+      await expect(button).toHaveCSS('background-color', background)
+      await expect(button).toHaveCSS('color', ink)
+    }
+    await page.mouse.move(0, 0)
+    await bar.getByRole('button', { name: '标记已处理' }).press('Tab')
+    const unmark = bar.getByRole('button', { name: '取消标记' })
+    await expect(unmark).toBeFocused()
+    await expect(unmark).toHaveCSS('background-color', defined(colors.get('取消标记')).background)
+  }
+})
+
 test('多选框与行居中，目录悬停留白不改变名称起点', async ({ page }) => {
   await openLibrary(page)
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
