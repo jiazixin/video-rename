@@ -10,7 +10,15 @@
   import PageNavigation from '../../components/PageNavigation.vue';
   import { useToast } from '../../app/use-toast';
   import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-  import { AlertCircle, CheckCircle2, Copy, Search, RefreshCw, Trash2 } from '@lucide/vue';
+  import {
+    AlertCircle,
+    CheckCircle2,
+    ChevronDown,
+    Copy,
+    Search,
+    RefreshCw,
+    Trash2
+  } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import type { ServerRecord } from '../../app/contracts';
   import { displayPath } from '../../lib/format/path';
@@ -190,27 +198,6 @@
   }
   const showFilters = ref(false);
   const filterCount = computed(() => [run.value, from.value, to.value].filter(Boolean).length);
-  function guidance(error?: ServerRecord) {
-    switch (error?.code) {
-      case 'extraction_cancelled':
-      case 'extraction_interrupted_by_restart':
-        return '如仍需截图，请在文件目录重新发起抽帧。';
-      case 'probe_timeout':
-      case 'extract_timeout':
-        return '请先检查磁盘读取速度和系统负载。若多个视频都超时，可降低并发或增加超时时间后重试。';
-      case 'source_unreadable':
-      case 'source_changed':
-        return '请确认视频仍在原位置，服务有读取权限。等待文件写入完成，刷新目录后重试。';
-      case 'probe_exec_failed':
-        return '请检查 ffprobe 是否已安装、可执行，并确认服务能读取视频文件。';
-      case 'extract_failed':
-      case 'extract_insufficient_frames':
-      case 'probe_json_invalid':
-        return '请先在本地播放源视频，再确认 FFmpeg 能解码视频轨。若其他视频也失败，请检查 FFmpeg 与 ffprobe 的安装和运行权限。';
-      default:
-        return '暂时无法确定具体原因。请核对源视频能否读取和播放，再复制详情排查。';
-    }
-  }
   const filtered = computed(() => !!(q.value || run.value || from.value || to.value));
   function resetFilters() {
     searchInput.value?.focus({ preventScroll: true });
@@ -435,38 +422,50 @@
       ><ModalDialog
         v-if="selected"
         title="抽帧失败详情"
-        wide
+        class="compact-dialog"
         @close="
           selected = undefined;
           detailSeq++;
         "
       >
-        <dl class="detail-list"
-          ><dt>文件</dt><dd>{{ displayPath(selected.path) }}</dd
-          ><dt>批次</dt><dd><RunLink :run="selected.run" /></dd><dt>开始时间</dt
-          ><dd><DateTime :value="selected.started" /></dd><dt>结束时间</dt
-          ><dd><DateTime :value="selected.finished" /></dd><dt>总耗时</dt
-          ><dd>{{ duration(selected.duration_ms) }}</dd
-          ><dt>失败原因</dt><dd>{{ errorText(selected.error) }}</dd></dl
-        >
-        <p class="help">{{ guidance(selected.error) }}</p>
-        <p v-if="detailBusy" role="status">正在读取详细原因…</p
-        ><div v-if="detailError" class="notice error" role="alert"
-          >{{ detailError }}<button @click="inspect(selected)">重试</button></div
-        ><pre v-if="diagnostics" class="extraction-diagnostics" tabindex="0">{{ diagnostics }}</pre>
-        <div v-if="copyError" class="notice error" role="alert">{{ copyError }}</div>
-        <div class="modal-actions"
-          ><button :disabled="detailBusy || copying" @click="copy"
-            ><Copy :size="15" />复制详情</button
-          ><button
-            class="primary"
-            @click="
-              selected = undefined;
-              detailSeq++;
-            "
-            >关闭</button
-          ></div
-        >
+        <template #tools>
+          <button
+            class="icon-btn copy-detail"
+            aria-label="复制详情"
+            title="复制详情"
+            :disabled="detailBusy || copying"
+            @click="copy"
+            ><Copy :size="17"
+          /></button>
+        </template>
+        <div class="record-body">
+          <div class="dialog-target danger">
+            <span class="target-icon"><AlertCircle :size="23" /></span>
+            <div class="target-text">
+              <strong>{{ pathParts(selected.path).name }}</strong>
+              <small>{{ pathParts(selected.path).directory }}</small>
+            </div>
+          </div>
+          <dl class="record-fields">
+            <dt>失败原因</dt>
+            <dd class="extraction-failure">{{ errorText(selected.error) || '抽帧失败' }}</dd>
+            <template v-if="selected.run">
+              <dt>批次</dt><dd><RunLink :run="selected.run" /></dd>
+            </template>
+            <dt>开始时间</dt><dd>{{ formatTime(selected.started) }}</dd> <dt>结束时间</dt
+            ><dd>{{ formatTime(selected.finished) }}</dd> <dt>耗时</dt
+            ><dd>{{ duration(selected.duration_ms) }}</dd>
+          </dl>
+          <div v-if="detailError" class="notice error" role="alert">
+            {{ detailError }}<button @click="inspect(selected)">重试</button>
+          </div>
+          <span v-else-if="detailBusy" class="subtle" role="status">正在读取日志…</span>
+          <details v-else-if="diagnostics" class="extraction-log">
+            <summary>诊断日志<ChevronDown :size="16" /></summary>
+            <pre class="extraction-diagnostics" tabindex="0">{{ diagnostics }}</pre>
+          </details>
+          <div v-if="copyError" class="notice error" role="alert">{{ copyError }}</div>
+        </div>
       </ModalDialog></ModalTransition
     >
     <ModalTransition
@@ -537,8 +536,37 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
+  .extraction-failure {
+    color: var(--tone-red-ink);
+  }
+  .extraction-log {
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-10);
+  }
+  .extraction-log summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--tone-green-ink);
+    font-size: var(--font-size-13);
+    font-weight: var(--font-weight-500);
+    min-height: var(--space-28);
+    cursor: pointer;
+  }
+  .extraction-log summary::-webkit-details-marker {
+    display: none;
+  }
+  .extraction-log[open] summary svg {
+    transform: rotate(180deg);
+  }
+  @media (max-width: 600px) {
+    .extraction-log summary {
+      min-height: var(--control-touch-area);
+    }
+  }
   .extraction-diagnostics {
-    max-height: 420px;
+    margin: var(--space-8) 0 0;
+    max-height: min(40dvh, 420px);
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

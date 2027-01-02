@@ -1,15 +1,25 @@
-.detail-list {
+.copy-detail {
+  margin-left: auto;
+}
+.record-body {
   display: grid;
-  grid-template-columns: 80px 1fr;
-  gap: var(--space-15);
-  font-size: var(--font-size-12);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
 }
-.detail-list dt {
-  color: var(--ash);
-}
-.detail-list dd {
+.record-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-6) var(--space-16);
   margin: 0;
-  overflow-wrap: anywhere;
+  font-size: var(--font-size-13);
+}
+.record-fields dt {
+  color: var(--steel);
+}
+.record-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
 }
 .error-summary {
   max-width: 100%;

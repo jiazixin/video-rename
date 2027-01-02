@@ -138,10 +138,14 @@ async function copyAllEntrances(page: Page) {
   await page.getByRole('button', { name: '失败记录', exact: true }).click()
   await page.getByRole('button', { name: '详细原因', exact: true }).click()
   const extraction = page.getByRole('dialog', { name: '抽帧失败详情', exact: true })
-  await expect(extraction.getByText(extractionText, { exact: true })).toBeVisible()
+  const log = extraction.getByText(extractionText, { exact: true })
+  await expect(log).toBeAttached()
+  await expect(log).toBeHidden()
+  await extraction.getByText('诊断日志', { exact: true }).click()
+  await expect(log).toBeVisible()
   await extraction.getByRole('button', { name: '复制详情', exact: true }).click()
   await expect(toasts(page)).toContainText(['已复制抽帧详情'])
-  await extraction.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await extraction.getByRole('button', { name: '关闭', exact: true }).click()
 
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
   await page
@@ -341,4 +345,57 @@ test('HTTP 复制详情使用浏览器复制事件，禁用复制时可选取完
       return field.value.slice(field.selectionStart, field.selectionEnd)
     })
   ).toBe(JSON.stringify(historyItem, null, 2))
+})
+
+test('抽帧失败详情在窄屏显示长文件名，日志读取失败可重试，空日志隐藏入口', async ({ page }) => {
+  const name = 'broken-video'.repeat(15) + '.mp4'
+  await mockPages(page)
+  await page.route('**/api/extractions?*', (route) =>
+    route.fulfill({
+      json: {
+        success: { items: [], total: 0, offset: 0, limit: 50 },
+        failure: {
+          items: [{ ...extractionItem, path: '旅行/' + name }],
+          total: 1,
+          offset: 0,
+          limit: 50
+        },
+        running: 0
+      }
+    })
+  )
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requests = 0
+  await page.route('**/api/extractions/9302', async (route) => {
+    if (++requests === 1) {
+      await wait
+      return route.fulfill({ status: 500, json: { error: { code: 'internal' } } })
+    }
+    return route.fulfill({ json: { processing_log: '' } })
+  })
+  await login(page)
+  await page.goto('/extractions?category=failure')
+  await page.setViewportSize({ width: 320, height: 568 })
+  const trigger = page.getByRole('button', { name: '详细原因' })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '抽帧失败详情' })
+  await expect(dialog.locator('.dialog-target strong')).toHaveText(name)
+  await expect(dialog.getByRole('status')).toHaveText('正在读取日志…')
+  const copy = dialog.getByRole('button', { name: '复制详情' })
+  await expect(copy).toBeDisabled()
+  release()
+  await expect(dialog.getByRole('alert')).toContainText('服务暂时无法完成请求')
+  expect(
+    await dialog.locator('.modal-content').evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true)
+  await dialog.getByRole('button', { name: '重试' }).click()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await expect(copy).toBeEnabled()
+  await expect(dialog.getByText('诊断日志')).toHaveCount(0)
+  await expect(dialog.getByText('批次')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
 })

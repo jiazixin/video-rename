@@ -996,32 +996,9 @@
     width: 100%;
     resize: vertical;
   }
-  .copy-detail {
-    margin-left: auto;
-  }
-  .record-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-16);
-  }
-  .record-fields {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    gap: var(--space-6) var(--space-16);
-    margin: 0;
-    font-size: var(--font-size-13);
-  }
-  .record-fields dt,
-  .record-state {
-    color: var(--steel);
-  }
   .record-state {
     font-size: var(--font-size-12);
-  }
-  .record-fields dd {
-    margin: 0;
-    white-space: pre-wrap;
+    color: var(--steel);
   }
   .result-name {
     color: var(--tone-green-ink);

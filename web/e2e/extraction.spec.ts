@@ -1,4 +1,4 @@
-import { bodyRows, libraryDirectory } from './support'
+import { bodyRows, libraryDirectory, settleAnimations } from './support'
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
@@ -276,12 +276,26 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await expect(success).toHaveCount(0)
     await page.screenshot({ path: 'test-results/extraction-history.png', fullPage: true })
     await failure.getByRole('button', { name: '详细原因', exact: true }).first().click()
-    await expect(page.getByRole('dialog').getByText(/moov atom not found/)).toBeVisible()
+    const detail = page.getByRole('dialog', { name: '抽帧失败详情' })
+    await expect(detail.locator('.dialog-target strong')).toHaveText('broken.mp4')
+    await expect(detail.locator('.extraction-failure')).not.toBeEmpty()
+    const log = detail.getByText(/moov atom not found/)
+    const toggle = detail.getByText('诊断日志', { exact: true })
+    await expect(toggle).toBeVisible()
+    await expect(log).toBeHidden()
+    await settleAnimations(page)
+    await detail.screenshot({ path: 'test-results/extraction-compact.png', animations: 'disabled' })
+    await toggle.press('Enter')
+    await expect(log).toBeVisible()
+    await toggle.click()
+    await expect(log).toBeHidden()
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.getByRole('button', { name: '复制详情', exact: true }).click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       'moov atom not found'
     )
+    await toggle.click()
+    await expect(log).toBeVisible()
     await page.screenshot({ path: 'test-results/extraction-failure-detail.png', fullPage: true })
   } finally {
     expect((await page.request.put('/api/system/settings', { data: settings })).ok()).toBeTruthy()
