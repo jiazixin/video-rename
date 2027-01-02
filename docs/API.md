@@ -33,7 +33,9 @@
 
 以上接口不再接受 `page`、`size`、`before`、`paged`、`success_page`、`failure_page`、`success_before`、`failure_before` 或目录 `generation` 输入，不保留旧分页实现。目录 `generation` 是只读字符串，用于播放器跨页读取时识别目录变化。目录 `kind` 只接受空值、`file`、`directory`、`video`、`image`、`audio`、`other`；`sort` 为空或 `name` / `size` / `mtime` / `renamed` / `status` 加 `_asc` / `_desc`。
 
-`GET /api/logs` 的 `can_restore` 仅在成功记录对应当前文件最近一次有效且尚未还原的改名时为真。执行还原时仍会校验文件身份和目标。`undone` 表示该操作已还原，查到相应的还原操作时还提供 `restore_operation` 和 `restored_at`。手动改名失败且已有操作日志时，`attempted_name` 表示尝试使用的名称，`new_path` 保持为空。
+`GET /api/logs` 的 `can_restore` 仅在成功记录对应当前文件最近一次有效且尚未还原的改名时为真。执行还原时仍会校验文件身份和目标。`undone` 表示该操作已还原，查到相应的还原操作时还提供 `restore_operation` 和 `restored_at`。手动或自动改名失败且有拟用名称时，`attempted_name` 表示该名称，`new_path` 保持为空。自动命名失败的 `retry_mode` 为 `rename`（复用名称）、`model`（需重新生成）或 `blocked`（名称或来源无法核验、操作结果待核对）。复用名称的记录以 `reused_name: true` 标示，批次的 `request_config.saved_renames` 表示复用目标数。只改名的批次使用 `task=rename` 和 `model_config_id=0`。
+
+`GET /api/logs/retry-scope` 返回 `{"rename_only":true}` 或 `{"rename_only":false}`，供重试全部失败项时判断是否需要选择模型。`POST /api/logs/retry` 按 `category` 和 `ids` 或 `all:true` 提交。仅改名时传 `rename_only:true`，限失败记录，不能指定非零 `model_config_id`。服务端从原批次、文件快照和操作日志读取名称，不接受客户端传入名称。无法核验的改名记录和仅改名请求中新增的模型任务返回逐项错误 `retry_name_unavailable`。混合批次传 `model_config_id` 时，已有名称的文件仍跳过模型。成功记录的重新命名仍调用模型。
 
 日期筛选传 RFC 3339 时间（管理台传 UTC 毫秒格式），不接收只有日期而没有时间的值。`GET /api/entries/{id}/history` 使用 `cursor` 返回 `{"items": [...], "next_cursor": "..."}`，每页最多 100 条，末页省略 `next_cursor`；游标为上一页最后一条操作的 ID 字符串，按 ID 降序定位，拒绝无效、非正和重复游标。编号任务结果的 `offset` 是当前预览切片参数。
 
@@ -142,6 +144,7 @@ HTTP 状态由失败类别决定：参数无效 400、未登录 401、跨站 403
 | `api_response_too_large` | `limit` |
 | `title_invalid` | `title`，或 `reason`：`empty`、`multiline`、`code_fence`、`nul`、`blank`、`byte_budget` |
 | `naming_failed` | `keyword` |
+| `rename_failed` | `detail` 为系统返回的具体原因，检查目标名失败时另有 `to`。生成名称后失败可带 `attempted_name`，最终拟用名以记录顶层字段为准。 |
 | `rename_conflict` | 编号目标被占用时 `reason: target_occupied`、`from`、`to` |
 | 编号改名失败 | 原代码另带 `phase`（`final_rename`、`temporary_rename`、`rollback_rename`）、`from`、`to` |
 

@@ -41,12 +41,13 @@ type Run struct {
 // Request is a request to create a batch.
 type Request struct {
 	// Set only by the history retry handler; generic run JSON cannot bypass marks.
-	RetryOperations map[int64]int64 `json:"-"`
-	Task            string          `json:"task"`
-	ModelConfigID   int64           `json:"model_config_id"`
-	Targets         []int64         `json:"targets"`
-	Recursive       bool            `json:"recursive"`
-	Key             string          `json:"-"`
+	SavedRenames    map[int64]domain.SavedRename `json:"-"`
+	RetryOperations map[int64]int64              `json:"-"`
+	Task            string                       `json:"task"`
+	ModelConfigID   int64                        `json:"model_config_id"`
+	Targets         []int64                      `json:"targets"`
+	Recursive       bool                         `json:"recursive"`
+	Key             string                       `json:"-"`
 }
 
 const runColumns = "r.id,r.source,r.targets,r.recursive,r.status,r.created,r.finished,r.discovered,r.done,r.skipped,r.failed,r.error,r.plan,r.model_config_id,r.model_config_title,r.prompt_body,r.config_summary,r.started,COALESCE(u.token_count,0),COALESCE(u.token_records,0),COALESCE(u.token_estimated_records,0),r.task"

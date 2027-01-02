@@ -45,7 +45,11 @@ func (m *Manager) Create(ctx context.Context, r Request, source string, plan int
 	if err = validateRetryOperations(r, source, plan); err != nil {
 		return 0, err
 	}
-	if r.Task == "rename" && r.ModelConfigID == 0 {
+	renameOnly := len(r.SavedRenames) > 0 && len(r.SavedRenames) == len(r.Targets)
+	if renameOnly {
+		r.ModelConfigID = 0
+	}
+	if r.Task == "rename" && !renameOnly && r.ModelConfigID == 0 {
 		if r.ModelConfigID, err = (model.New(m.db)).DefaultID(ctx); err != nil {
 			return 0, err
 		}
@@ -61,39 +65,49 @@ func (m *Manager) Create(ctx context.Context, r Request, source string, plan int
 			return 0, err
 		}
 	}
-	if _, _, err = m.Tools(); err != nil {
-		return 0, err
+	if !renameOnly {
+		if _, _, err = m.Tools(); err != nil {
+			return 0, err
+		}
 	}
 	for _, id := range r.Targets {
 		e, err := index.get(ctx, id)
 		if err != nil {
 			return 0, err
 		}
+		if _, saved := r.SavedRenames[id]; saved && e.kind != "file" {
+			return 0, domain.InvalidField("", "invalid_retry_request")
+		}
 		if e.kind != "directory" && (e.kind != "file" || !discovery.IsVideoExtension(e.name)) {
 			return 0, domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonTargetNotRunnable, Message: "only directories and video files can run"})
 		}
 	}
-	frames, err := (sampling.New(m.db)).Get(ctx)
-	if err != nil {
-		return 0, err
-	}
-	frameSnapshot, err := json.Marshal(frames)
-	if err != nil {
-		return 0, err
-	}
 	var cfg config.TaskConfig
-	cfg.Sampling, cfg.Images = frames.Sampling, frames.Images
+	var frameSnapshot []byte
+	if !renameOnly {
+		frames, err := sampling.New(m.db).Get(ctx)
+		if err != nil {
+			return 0, err
+		}
+		frameSnapshot, err = json.Marshal(frames)
+		if err != nil {
+			return 0, err
+		}
+		cfg.Sampling, cfg.Images = frames.Sampling, frames.Images
+	}
 	var prompt model.Profile
 	var modelSnapshot string
-	if r.Task == "rename" {
+	var retry retryPolicy
+	if r.Task == "rename" && !renameOnly {
 		if prompt, modelSnapshot, err = m.freezeModel(ctx, r.ModelConfigID, &cfg); err != nil {
 			return 0, err
 		}
+		retry, err = m.freezeRetry(ctx, r.ModelConfigID)
+		if err != nil {
+			return 0, err
+		}
 	}
-	retry, err := m.freezeRetry(ctx, r.Task, r.ModelConfigID)
-	if err != nil {
-		return 0, err
-	}
+	retry.SavedRenames = maps.Clone(r.SavedRenames)
 	retry.RetryOperations = maps.Clone(r.RetryOperations)
 	retryRaw, err := json.Marshal(retry)
 	if err != nil {
@@ -127,9 +141,23 @@ func (m *Manager) Create(ctx context.Context, r Request, source string, plan int
 	})
 }
 
-// validateRetryOperations limits success-record retries to explicitly chosen
-// files, each paired with the naming operation it replaces.
+// validateRetryOperations only allows saved names for explicit file targets.
+// Success retries must additionally identify every operation they replace.
 func validateRetryOperations(r Request, source string, plan int64) error {
+	if len(r.SavedRenames) > 0 {
+		if r.Task != "rename" || r.Recursive || source != "manual" || plan != 0 || len(r.RetryOperations) != 0 {
+			return domain.InvalidField("", "invalid_retry_request")
+		}
+		remaining := len(r.SavedRenames)
+		for _, id := range r.Targets {
+			if _, ok := r.SavedRenames[id]; ok {
+				remaining--
+			}
+		}
+		if remaining != 0 {
+			return domain.InvalidField("", "invalid_retry_request")
+		}
+	}
 	if len(r.RetryOperations) == 0 {
 		return nil
 	}
@@ -169,7 +197,7 @@ func (m *Manager) existingRun(ctx context.Context, r Request) (id int64, found b
 	if err != nil {
 		return 0, false, fmt.Errorf("encode run targets: %w", err)
 	}
-	if oldTargets != string(current) || oldRecursive != r.Recursive || oldModelConfigID != r.ModelConfigID || oldTask != r.Task || !maps.Equal(oldRetry.RetryOperations, r.RetryOperations) {
+	if oldTargets != string(current) || oldRecursive != r.Recursive || oldModelConfigID != r.ModelConfigID || oldTask != r.Task || !maps.Equal(oldRetry.RetryOperations, r.RetryOperations) || !maps.Equal(oldRetry.SavedRenames, r.SavedRenames) {
 		return 0, false, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonIdempotencyKeyReused, Message: "request key is used by a different request"})
 	}
 	return id, true, nil
@@ -209,6 +237,10 @@ func runConfigSummary(task string, cfg *config.TaskConfig, retry retryPolicy) (s
 		summary, err := json.Marshal(map[string]any{"sampling": cfg.Sampling, "images": cfg.Images})
 		return string(summary), err
 	}
+	if len(retry.SavedRenames) > 0 && cfg.Server.Model == "" {
+		summary, err := json.Marshal(map[string]any{"saved_renames": len(retry.SavedRenames)})
+		return string(summary), err
+	}
 	roles := []string{"system", "user"}
 	systemLocation := "messages"
 	if cfg.Server.Protocol == "anthropic" {
@@ -219,6 +251,6 @@ func runConfigSummary(task string, cfg *config.TaskConfig, retry retryPolicy) (s
 	if cfg.Server.Provider == "openai" {
 		tokenParameter = "max_completion_tokens"
 	}
-	summary, err := json.Marshal(map[string]any{"retry_enabled": retry.Enabled, "retry_count": retry.Count, "fallback_model_title": retry.FallbackTitle, "failure_keywords": retry.FailureKeywords, "model": cfg.Server.Model, "provider": cfg.Server.Provider, "base_url": cfg.Server.BaseURL, "protocol": cfg.Server.Protocol, "omit_temperature": cfg.Server.OmitTemperature, "thinking": cfg.Server.Thinking, "thinking_adapter": cfg.Server.ThinkingAdapter, "thinking_effort": cfg.Server.ThinkingEffort, "thinking_budget": cfg.Server.ThinkingBudget, "prompt_hash": cfg.PromptHash(), "sampling": cfg.Sampling, "images": cfg.Images, "workers": cfg.Workers, "temperature": cfg.Server.Temperature, "max_tokens": cfg.Server.MaxTokens, "token_parameter": tokenParameter, "stream": false, "message_roles": roles, "system_location": systemLocation})
+	summary, err := json.Marshal(map[string]any{"saved_renames": len(retry.SavedRenames), "retry_enabled": retry.Enabled, "retry_count": retry.Count, "fallback_model_title": retry.FallbackTitle, "failure_keywords": retry.FailureKeywords, "model": cfg.Server.Model, "provider": cfg.Server.Provider, "base_url": cfg.Server.BaseURL, "protocol": cfg.Server.Protocol, "omit_temperature": cfg.Server.OmitTemperature, "thinking": cfg.Server.Thinking, "thinking_adapter": cfg.Server.ThinkingAdapter, "thinking_effort": cfg.Server.ThinkingEffort, "thinking_budget": cfg.Server.ThinkingBudget, "prompt_hash": cfg.PromptHash(), "sampling": cfg.Sampling, "images": cfg.Images, "workers": cfg.Workers, "temperature": cfg.Server.Temperature, "max_tokens": cfg.Server.MaxTokens, "token_parameter": tokenParameter, "stream": false, "message_roles": roles, "system_location": systemLocation})
 	return string(summary), err
 }

@@ -95,6 +95,7 @@ const codeTexts: Record<string, string> = {
   retry_operation_stale:
     '只可重试当前有效的自动命名结果；文件已变化、已还原、另行改名或显式标记时请先核对',
   retry_scope_invalid: '成功记录重试只能用于明确选中的视频文件',
+  retry_name_unavailable: '无法核验生成的文件名或原文件，已停止重试，未调用模型',
   retry_target_stale: '重试目标的索引已失效，请到文件目录刷新并重新提交命名',
   record_not_retryable: '记录不存在或不支持自动重试',
   // Numbering
@@ -450,6 +451,22 @@ export function hasCodeText(code: string): boolean {
   return lower === 'invalid_argument' || lower in codeTexts
 }
 
+const renameReasons = new Map([
+  ['device or resource busy', '设备或资源正忙，请检查文件占用或共享存储状态'],
+  ['resource busy', '资源正忙，请检查文件占用或共享存储状态'],
+  ['read-only file system', '文件系统只读'],
+  ['permission denied', '没有访问权限'],
+  ['operation not permitted', '系统不允许此操作'],
+  ['no such file or directory', '文件或目录不存在'],
+  ['file name too long', '文件名或路径过长'],
+  ['no space left on device', '存储空间不足'],
+  ['disk quota exceeded', '存储配额已用尽'],
+  ['input/output error', '存储设备读写错误'],
+  ['stale file handle', '文件句柄已失效，请检查挂载状态'],
+  ['invalid cross-device link', '无法跨文件系统改名'],
+  ['connection timed out', '连接存储设备超时']
+])
+
 /** Returns the text of an error or outcome record; '' when it has no code. */
 export function recordText(record: ServerRecord | null | undefined): string {
   if (!record) return ''
@@ -464,6 +481,12 @@ export function recordText(record: ServerRecord | null | undefined): string {
   let text: string | undefined = reasonTexts[`${code}:${reason}`]
   if (!text && code === 'source_changed') text = sourceStages[String(details.stage)]
   text = fill(text ?? codeTexts[code] ?? '服务暂时无法完成请求', details)
+  if (code === 'rename_failed') {
+    const status = typeof details.detail === 'string' ? details.detail.split(': ').at(-1) : ''
+    const cause = renameReasons.get(status ?? '')
+    if (typeof details.to === 'string' && !details.phase) text = '检查目标名称失败'
+    if (cause) text += '：' + cause
+  }
   const phase = numberingPhases[String(details.phase)]
   if (phase) text = `${phase}失败：${text}`
   if (typeof details.directory === 'string') text = `${displayPath(details.directory)}：${text}`

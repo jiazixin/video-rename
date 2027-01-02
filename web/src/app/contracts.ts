@@ -77,6 +77,7 @@ export type Run = {
   target_names?: string[]
   started?: string
   request_config?: {
+    saved_renames?: number
     retry_enabled?: boolean
     retry_count?: number
     fallback_model_title?: string
@@ -86,7 +87,7 @@ export type Run = {
     omit_temperature?: boolean
     token_parameter?: string
     system_location?: string
-    model: string
+    model?: string
     temperature?: number
     max_tokens?: number
     stream?: boolean
@@ -363,6 +364,8 @@ export type LogRecord = {
   restored_at?: string
   restore_operation?: number
   attempted_name?: string
+  reused_name?: boolean
+  retry_mode?: 'rename' | 'model' | 'blocked'
   has_request: boolean
   has_response: boolean
   has_processing_log: boolean

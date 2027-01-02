@@ -88,6 +88,13 @@
       copyError.value = '';
     }
   );
+  const systemDetail = computed(() => {
+    const error = selected.value?.error;
+    const detail = error?.details?.detail;
+    if (!error?.code?.startsWith('rename_') || typeof detail !== 'string') return '';
+    // A target stat failure can include an absolute server path.
+    return error.details?.to ? detail.split(': ').at(-1) : detail;
+  });
   const limit = ref(50),
     total = ref(0),
     multi = ref(false),
@@ -100,11 +107,21 @@
       ids: number[];
       name: string;
       category: string;
+      renameOnly?: boolean;
+      attemptedName?: string;
     }>(),
     retryModel = ref(0),
     retryConfirmed = ref(false),
     retryError = ref('');
+  const retryReady = computed(() => {
+    const scope = retryScope.value;
+    return (
+      scope?.renameOnly === true ||
+      (scope?.renameOnly === false && retryConfirmed.value && retryModel.value > 0)
+    );
+  });
   const retryConfirmation = computed(() => {
+    if (retryScope.value?.renameOnly) return '确认仅重试改名';
     if (retryScope.value?.all) return '确认重试全部失败项';
     return retryScope.value?.category === 'success' ? '确认重新命名' : '确认重试';
   });
@@ -287,6 +304,7 @@
     return errorText(problem.error);
   }
   function modelName(row: LogRecord) {
+    if (row.reused_name) return '仅改名';
     return row.model_config_title || row.model || '—';
   }
   function modelHint(row: LogRecord) {
@@ -297,11 +315,13 @@
     );
   }
   function modelSource(row: LogRecord) {
+    if (row.reused_name) return '未调用模型';
     if (row.model_source === 'primary') return '主模型';
     if (row.model_source === 'fallback') return '兜底模型';
     return '未记录';
   }
   function modelSourceHint(row: LogRecord) {
+    if (row.reused_name) return '使用此前生成的文件名，未调用模型';
     if (row.model_source !== 'primary' && row.model_source !== 'fallback')
       return '没有对应的模型请求记录，显示批次选定的配置，无法确认实际模型来源';
     return row.category === 'success'
@@ -365,6 +385,7 @@
     return (
       row.action === 'automatic' &&
       row.entry > 0 &&
+      row.retry_mode !== 'blocked' &&
       (row.category === 'failure' ||
         (row.category === 'success' && row.can_restore && row.operation > 0))
     );
@@ -390,7 +411,13 @@
     let ids: number[] = [];
     if (!all) ids = row ? [row.id] : retryable.value.map((r) => r.id);
     if (!all && !ids.length) return;
+    const records = row ? [row] : retryable.value;
+    const savedEntries = new Set(
+      records.filter((r) => r.retry_mode === 'rename').map((r) => r.entry)
+    );
     retryScope.value = {
+      renameOnly: all ? undefined : records.every((r) => savedEntries.has(r.entry)),
+      attemptedName: row?.attempted_name,
       all,
       total: all ? retryTotal.value : ids.length,
       ids,
@@ -402,10 +429,22 @@
     retryError.value = '';
     retryKey = newRequestKey();
     if (row) selected.value = undefined;
+    if (all) void checkRetryScope();
+  }
+  async function checkRetryScope() {
+    const scope = retryScope.value;
+    if (!scope) return;
+    retryError.value = '';
+    try {
+      const result = await api<{ rename_only: boolean }>('/logs/retry-scope');
+      if (retryScope.value === scope) scope.renameOnly = result.rename_only;
+    } catch (e) {
+      if (retryScope.value === scope) retryError.value = errorText(e);
+    }
   }
   async function retry() {
     const scope = retryScope.value;
-    if (retrying.value || !scope || !retryConfirmed.value || retryModel.value <= 0) return;
+    if (retrying.value || !scope || !retryReady.value) return;
     retrying.value = true;
     retryError.value = '';
     try {
@@ -416,7 +455,7 @@
         body: {
           category: scope.category,
           ...(scope.all ? { all: true } : { ids: scope.ids }),
-          model_config_id: retryModel.value
+          ...(scope.renameOnly ? { rename_only: true } : { model_config_id: retryModel.value })
         }
       });
       if (!result.accepted.length) {
@@ -474,7 +513,7 @@
       return '仅重新命名选中的有效自动命名结果，保留已处理标记和原记录';
     return retryRuns.value.length
       ? '重试运行中，成功后自动移除失败记录'
-      : '自动命名失败可重试，确认时可选择模型';
+      : '已生成文件名的记录只重试改名，不再调用模型';
   });
   function runLabel(row: LogRecord) {
     if (row.run) return `#${row.run}`;
@@ -754,7 +793,11 @@
             ><dt>新路径</dt><dd>{{ displayPath(selected.new_path) || '—' }}</dd></template
           >
           <template v-else-if="selected.attempted_name"
-            ><dt>尝试名称</dt><dd>{{ selected.attempted_name }}（未生效）</dd></template
+            ><dt>{{ selected.action === 'automatic' ? '生成的文件名' : '尝试名称' }}</dt
+            ><dd
+              >{{ selected.attempted_name
+              }}{{ selected.retry_mode === 'blocked' ? '（待核对）' : '（未生效）' }}</dd
+            ></template
           >
           <dt>批次</dt><dd><RunLink :run="selected.run" /></dd><dt>模型配置</dt
           ><dd :title="modelHint(selected)">{{ modelName(selected) }}</dd
@@ -768,16 +811,28 @@
                 :title="modelSourceHint(selected)"
                 >{{ modelSource(selected) }}</span
               ></dd
-            ><dt>模型 ID</dt><dd>{{ selected.model || '—' }}</dd></template
+            ><template v-if="!selected.reused_name"
+              ><dt>模型 ID</dt><dd>{{ selected.model || '—' }}</dd></template
+            ></template
           ><dt v-if="selected.tokens">Token 用量</dt
           ><dd v-if="selected.tokens">{{ tokenValue(selected) }} · {{ tokenHint(selected) }}</dd>
-          <dt>详情</dt
+          <dt>{{ selected.category === 'failure' ? '失败原因' : '详情' }}</dt
           ><dd>{{
             selected.category === 'failure'
               ? errorText(selected.error) || '操作失败'
               : '操作已成功完成'
-          }}</dd></dl
-        ><FailureDiagnostics
+          }}</dd>
+          <template v-if="systemDetail"
+            ><dt>系统诊断</dt><dd>{{ systemDetail }}</dd></template
+          >
+        </dl>
+        <p v-if="selected.retry_mode === 'blocked'" class="help">{{
+          errorText({ code: 'retry_name_unavailable' })
+        }}</p>
+        <p v-else-if="selected.retry_mode === 'rename'" class="help"
+          >重试将使用已生成的文件名，不调用模型。</p
+        >
+        <FailureDiagnostics
           v-if="selected.has_request || selected.has_response || selected.has_processing_log"
           :key="selected.id"
           :record="selected"
@@ -817,7 +872,7 @@
             ><Sparkles v-if="selected.category === 'success'" :size="15" /><RotateCcw
               v-else
               :size="15"
-            />{{ selected.category === 'success' ? '重新命名' : '重试' }}</button
+            />{{ selected.retry_mode === 'rename' ? '仅重试改名' : repeatAction }}</button
           ><button :disabled="copying" @click="copy"><Copy :size="15" />复制详情</button
           ><button v-if="selected.can_restore" :disabled="busy" class="primary" @click="restore"
             ><Undo2 :size="15" />还原此次命名</button
@@ -839,21 +894,32 @@
           >{{ repeatAction }}选中的 {{ retryScope.ids.length }} 条自动命名{{
             retryScope.category === 'success' ? '成功' : '失败'
           }}记录。</p
-        ><div :inert="retrying"
-          ><ModelPicker v-model="retryModel" @verified="retryConfirmed = $event" /></div
-        ><p class="help"
-          >使用所选模型配置的最新设置创建一个批次。同一文件只提交一次。{{
-            retryScope.category === 'success'
-              ? '本次会重新生成并修改当前文件名；仅对选中的有效自动命名结果允许本次重试。已处理标记始终保留，失败或取消仍受保护；原成功记录保留，新结果另行记录。手动改名、显式标记或已被后续改名取代的记录不支持重试。'
-              : '成功后自动移除旧失败记录。'
-          }}</p
+        ><template v-if="retryScope.renameOnly === undefined">
+          <p v-if="!retryError" role="status">正在核对拟用名称…</p>
+          <button v-else @click="checkRetryScope">重新核对</button>
+        </template>
+        <template v-else-if="retryScope.renameOnly">
+          <p v-if="retryScope.attemptedName" class="retry-name"
+            >生成的文件名：{{ retryScope.attemptedName }}</p
+          >
+          <p
+            >只使用已生成的文件名改名，不抽帧，不调用模型。文件已变化或目标重名时不会覆盖。成功后移除旧失败记录。</p
+          >
+        </template>
+        <template v-else
+          ><div :inert="retrying"
+            ><ModelPicker v-model="retryModel" @verified="retryConfirmed = $event" /></div
+          ><p class="help"
+            >使用所选模型配置的最新设置创建一个批次。同一文件只提交一次。{{
+              retryScope.category === 'success'
+                ? '本次会重新生成并修改当前文件名；仅对选中的有效自动命名结果允许本次重试。已处理标记始终保留，失败或取消仍受保护；原成功记录保留，新结果另行记录。手动改名、显式标记或已被后续改名取代的记录不支持重试。'
+                : '已有拟用名称的文件只重试改名，不调用模型。其余文件会重新调用模型，可能产生费用。成功后自动移除旧失败记录。'
+            }}</p
+          ></template
         ><div v-if="retryError" class="notice error" role="alert">{{ retryError }}</div
         ><div class="modal-actions"
           ><button :disabled="retrying" @click="retryScope = undefined">取消</button
-          ><button
-            class="primary"
-            :disabled="retrying || !retryConfirmed || retryModel <= 0"
-            @click="retry"
+          ><button class="primary" :disabled="retrying || !retryReady" @click="retry"
             ><RefreshCw :size="16" :class="{ spin: retrying }" />{{
               retrying ? '正在提交…' : retryConfirmation
             }}</button
@@ -874,6 +940,9 @@
   .manual-copy {
     width: 100%;
     resize: vertical;
+  }
+  .retry-name {
+    overflow-wrap: anywhere;
   }
   .history-table.success {
     --history-actions-width: 124px;

@@ -12,12 +12,42 @@ import (
 	recordstore "video-rename/internal/record"
 )
 
-// retryHistory resubmits chosen history records as one batch on the chosen
-// model's current settings.
+// retryScope determines whether retrying all failures needs model confirmation.
+// Recheck on POST because new events may arrive while the dialog is open.
+func (a *App) retryScope(w http.ResponseWriter, r *http.Request) {
+	records, _, err := recordstore.New(a.db).AllRetryableFailures(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	saved := savedRetryRecords(records)
+	for _, record := range records {
+		if _, ok := saved[record.Entry]; !ok {
+			send(w, http.StatusOK, map[string]bool{"rename_only": false})
+			return
+		}
+	}
+	send(w, http.StatusOK, map[string]bool{"rename_only": true})
+}
+
+// Prefer the newest saved attempt over another failure for the same file.
+// Never fall through to inference when the journal cannot be verified.
+func savedRetryRecords(records []retryRecord) map[int64]retryRecord {
+	saved := make(map[int64]retryRecord)
+	for _, r := range records {
+		if (r.Mode == "rename" || r.Mode == "blocked") && r.ID > saved[r.Entry].ID {
+			saved[r.Entry] = r
+		}
+	}
+	return saved
+}
+
+// retryHistory submits saved names and model targets in one batch.
 func (a *App) retryHistory(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Category      string  `json:"category"`
 		IDs           []int64 `json:"ids"`
+		RenameOnly    bool    `json:"rename_only"`
 		All           bool    `json:"all"`
 		Key           string  `json:"-"`
 		ModelConfigID int64   `json:"model_config_id"`
@@ -29,7 +59,9 @@ func (a *App) retryHistory(w http.ResponseWriter, r *http.Request) {
 	if input.Category == "" {
 		input.Category = "failure"
 	}
-	if (input.Category != "failure" && input.Category != "success") || (input.Category == "success" && input.All) || (input.All && len(input.IDs) > 0) || (!input.All && len(input.IDs) == 0) || input.ModelConfigID < 0 || len(input.Key) < 8 || len(input.Key) > 120 {
+	if (input.RenameOnly && (input.Category != "failure" || input.ModelConfigID != 0)) ||
+		(input.Category != "failure" && input.Category != "success") || (input.Category == "success" && input.All) ||
+		input.All == (len(input.IDs) > 0) || input.ModelConfigID < 0 || len(input.Key) < 8 || len(input.Key) > 120 {
 		writeError(w, r, domain.InvalidField("", "invalid_retry_request"))
 		return
 	}
@@ -46,15 +78,29 @@ func (a *App) retryHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	targets, retryOperations, targetProblems := a.retryTargets(r.Context(), selectedRecords, input.Category)
+	saved := savedRetryRecords(selectedRecords)
+	var allowed []retryRecord
+	for _, record := range selectedRecords {
+		candidate, ok := saved[record.Entry]
+		if candidate.Mode == "blocked" || (input.RenameOnly && !ok) {
+			problems = append(problems, retryProblem{Record: record.ID, Error: domain.Record{Code: "retry_name_unavailable", Message: "no verified filename for rename-only retry"}})
+			continue
+		}
+		allowed = append(allowed, record)
+	}
+	targets, retryOperations, targetProblems := a.retryTargets(r.Context(), allowed, input.Category)
 	problems = append(problems, targetProblems...)
 	accepted, runs := []int64{}, []int64{}
 	if len(targets) > 0 {
+		names := map[int64]domain.SavedRename{}
 		entries := make([]int64, 0, len(targets))
 		for _, target := range targets {
 			entries = append(entries, target.entry)
+			if record, ok := saved[target.entry]; ok {
+				names[target.entry] = record.Saved
+			}
 		}
-		run, err := a.Jobs.Create(r.Context(), job.Request{Targets: entries, ModelConfigID: input.ModelConfigID, Key: input.Key, RetryOperations: retryOperations}, "manual", 0)
+		run, err := a.Jobs.Create(r.Context(), job.Request{SavedRenames: names, Targets: entries, ModelConfigID: input.ModelConfigID, Key: input.Key, RetryOperations: retryOperations}, "manual", 0)
 		if err != nil {
 			problem := domain.RecordOf(err)
 			if errors.Is(err, sql.ErrNoRows) {

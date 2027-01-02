@@ -84,24 +84,26 @@ func (m *Manager) Execute(parent context.Context, id int64) {
 		}
 	}
 	fail := func(e error) { failAt(e, 0) }
-	if r.Task != "extract" && r.PromptBody == "" {
+	if r.Task != "extract" && r.ModelConfigID != 0 && r.PromptBody == "" {
 		fail(domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonModelSnapshotMissing, Message: "run has no model configuration snapshot; create the run again"}))
 		return
 	}
 	var runConfig config.TaskConfig
-	var frameSnapshot string
-	if err = m.db.View(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT sampling_snapshot FROM runs WHERE id=?", id).Scan(&frameSnapshot)
-	}); err != nil {
-		fail(err)
-		return
+	if r.Task == "extract" || r.ModelConfigID != 0 {
+		var frameSnapshot string
+		if err = m.db.View(ctx, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, "SELECT sampling_snapshot FROM runs WHERE id=?", id).Scan(&frameSnapshot)
+		}); err != nil {
+			fail(err)
+			return
+		}
+		frames, err := sampling.Parse(frameSnapshot)
+		if err != nil {
+			fail(domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonSamplingSnapshotInvalid, Message: "sampling snapshot is invalid"}).Wrap(err))
+			return
+		}
+		runConfig.Sampling, runConfig.Images = frames.Sampling, frames.Images
 	}
-	frames, err := sampling.Parse(frameSnapshot)
-	if err != nil {
-		fail(domain.Fail(domain.KindInvalid, domain.Failure{Reason: domain.ReasonSamplingSnapshotInvalid, Message: "sampling snapshot is invalid"}).Wrap(err))
-		return
-	}
-	runConfig.Sampling, runConfig.Images = frames.Sampling, frames.Images
 	if r.Task != "extract" {
 		var snapshot, retryRaw string
 		if err = m.db.View(ctx, func(tx *sql.Tx) error {
@@ -116,7 +118,14 @@ func (m *Manager) Execute(parent context.Context, id int64) {
 				return
 			}
 		}
-		if err = (model.New(m.db)).ApplySnapshot(snapshot, &runConfig); err != nil {
+		if r.ModelConfigID == 0 {
+			for _, target := range r.Targets {
+				if r.retry.SavedRenames[target].Name == "" {
+					fail(domain.InvalidField("", "invalid_retry_request"))
+					return
+				}
+			}
+		} else if err = (model.New(m.db)).ApplySnapshot(snapshot, &runConfig); err != nil {
 			fail(err)
 			return
 		}

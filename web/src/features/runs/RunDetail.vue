@@ -204,6 +204,13 @@
       run.target_names?.[i] ? displayPath(run.target_names[i]) : `条目 #${target}`
     )
   );
+  const taskName = computed(() => {
+    if (renameOnly.value) return '仅重试改名';
+    return run.task === 'extract' ? '独立抽帧' : '自动命名';
+  });
+  const renameOnly = computed(
+    () => run.task === 'rename' && run.model_config_id === 0 && !!run.request_config?.saved_renames
+  );
   const retryLimit = computed(() =>
     run.request_config?.retry_enabled ? (run.request_config.retry_count ?? 0) : 0
   );
@@ -326,7 +333,8 @@
           >
         </div>
       </div>
-      <div v-if="run.task !== 'extract'" class="detail-metadata">
+      <div v-if="renameOnly" class="detail-metadata">仅重试改名 · 不调用模型</div>
+      <div v-else-if="run.task !== 'extract'" class="detail-metadata">
         <span>{{
           run.request_config?.retry_enabled ? `失败最多重试 ${retryLimit} 次` : '自动重试已关闭'
         }}</span>
@@ -586,9 +594,7 @@
             aria-controls="run-detail-config"
             @click="sections.config = !sections.config"
             ><Settings2 :size="17" /><strong>批次配置与提交范围</strong
-            ><span class="section-summary">{{
-              run.task === 'extract' ? '独立抽帧' : '自动命名'
-            }}</span
+            ><span class="section-summary">{{ taskName }}</span
             ><ChevronRight :size="16" :class="{ 'is-open': sections.config }"
           /></button>
           <div
@@ -605,12 +611,11 @@
               }}</small></div
             ><dl class="detail-config">
               <div
-                ><dt>任务类型</dt
-                ><dd>{{ run.task === 'extract' ? '独立抽帧' : '自动命名' }}</dd></div
+                ><dt>任务类型</dt><dd>{{ taskName }}</dd></div
               ><div
                 ><dt>触发方式</dt><dd>{{ triggerLabel }}</dd></div
               >
-              <template v-if="run.task !== 'extract'"
+              <template v-if="run.task !== 'extract' && !renameOnly"
                 ><div
                   ><dt>最大重试次数</dt><dd>{{ retryLimit }}</dd></div
                 ><div

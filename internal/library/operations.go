@@ -265,6 +265,27 @@ func (l *Library) checkAutomaticRetry(ctx context.Context, e Entry, operation in
 	return l.CheckAvailable(ctx, e.ID)
 }
 
+// CommitSavedRename retries exactly the journaled basename. The name has
+// already been allocated, so a later collision must not change it or overwrite.
+func (l *Library) CommitSavedRename(ctx context.Context, id, run int64, key string, saved domain.SavedRename) (Operation, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, err := l.Get(ctx, id)
+	if err != nil {
+		return Operation{}, err
+	}
+	if e.Processed != "" {
+		return Operation{}, domain.Fail(domain.KindConflict, domain.Failure{Reason: domain.ReasonAlreadyProcessed, Message: "file is already processed"})
+	}
+	if e.Kind != "file" || e.Name != saved.Original || e.Identity != saved.Identity || e.Size != saved.Size || e.ModifiedNS != saved.ModifiedNS {
+		return Operation{}, errChanged
+	}
+	if filepath.Ext(saved.Name) != naming.NormalizeExtension(filepath.Ext(e.Name)) {
+		return Operation{}, domain.InvalidField("name", "invalid_name")
+	}
+	return l.commit(ctx, commitOptions{Entry: e, Name: saved.Name, Source: "automatic", Key: key + ":0", Run: run})
+}
+
 // autoCommitOptions groups the inputs for autoCommit.
 type autoCommitOptions struct {
 	ID             int64

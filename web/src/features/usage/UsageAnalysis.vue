@@ -17,7 +17,7 @@
   function statusName(status: string): string {
     return statusNames[status] || status;
   }
-  import { type AnalysisReport } from '../../app/contracts';
+  import { type AnalysisBatch, type AnalysisReport } from '../../app/contracts';
   import SelectField from '../../components/SelectField.vue';
   import DateField from '../../components/DateField.vue';
   import StatusBadge from '../../components/StatusBadge.vue';
@@ -66,6 +66,11 @@
   );
   const expandMetrics = window.innerWidth > 800;
   const durationRampSteps = 8;
+  function batchProfile(b: AnalysisBatch) {
+    if (b.task === 'extract') return '抽帧';
+    if (b.profile_id === 0) return '仅改名';
+    return b.profile_title || `配置 #${b.profile_id}`;
+  }
   function duration(ms: number) {
     if (!ms) return '—';
     const s = ms / 1000;
@@ -108,7 +113,7 @@
     { value: -1, label: '全部配置' },
     ...(latest.value?.options.profiles.map((p) => ({
       value: p.id,
-      label: p.id === 0 ? '无模型配置（抽帧）' : profileLabel.value(p)
+      label: p.id === 0 ? '无模型配置（抽帧或仅改名）' : profileLabel.value(p)
     })) || [])
   ]);
   const totalPages = computed(() =>
@@ -568,7 +573,7 @@
                 ><tr v-for="b in report.batches.items" :key="b.id">
                   <td
                     ><RunLink :run="b.id" /><small class="run-source">{{
-                      b.task === 'extract' ? '抽帧' : b.profile_title || `配置 #${b.profile_id}`
+                      batchProfile(b)
                     }}</small></td
                   >
                   <td
@@ -583,11 +588,15 @@
                     ><span
                       class="table-model"
                       :title="
-                        b.task === 'extract'
-                          ? '独立抽帧不调用模型'
+                        b.task === 'extract' || b.profile_id === 0
+                          ? '此批次不调用模型'
                           : [b.provider, b.protocol, b.model].filter(Boolean).join(' · ')
                       "
-                      >{{ b.task === 'extract' ? '不使用模型' : b.model || '未记录模型' }}</span
+                      >{{
+                        b.task === 'extract' || b.profile_id === 0
+                          ? '不使用模型'
+                          : b.model || '未记录模型'
+                      }}</span
                     ></td
                   >
                   <td data-caption="目标">{{ formatCount(b.discovered) }}</td>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 
 	"video-rename/internal/domain"
 	"video-rename/internal/storage"
@@ -19,11 +20,12 @@ func (m *Manager) diagnosticPath(ctx context.Context, entry int64) string {
 
 // recordFailureOptions groups the inputs for recordFailure.
 type recordFailureOptions struct {
-	Action string
-	Entry  int64
-	Run    int64
-	Path   string
-	Cause  error
+	AttemptedName string
+	Action        string
+	Entry         int64
+	Run           int64
+	Path          string
+	Cause         error
 }
 
 // recordFailure keeps structured diagnostics at every rename failure boundary,
@@ -38,8 +40,15 @@ func (m *Manager) recordFailure(ctx context.Context, params recordFailureOptions
 		request, response = diagnostic.RawRequest, diagnostic.RawResponse
 		processing = diagnostic.ProcessingLog + diagnostic.StderrTail
 	}
+	record := domain.RecordOf(cause)
+	if params.AttemptedName != "" {
+		details := make(map[string]any, len(record.Details)+1)
+		maps.Copy(details, record.Details)
+		details["attempted_name"] = params.AttemptedName
+		record.Details = details
+	}
 	_, err := storage.WriteValue(ctx, m.db, func(tx *sql.Tx) (sql.Result, error) {
-		return tx.ExecContext(ctx, "INSERT INTO events(category,action,entry,run,old_path,message,created,raw_request,raw_response,processing_log) VALUES('failure',?,?,?,?,?,?,?,?,?)", action, entry, run, path, domain.RecordText(cause), storage.Now(), request, response, processing)
+		return tx.ExecContext(ctx, "INSERT INTO events(category,action,entry,run,old_path,message,created,raw_request,raw_response,processing_log) VALUES('failure',?,?,?,?,?,?,?,?,?)", action, entry, run, path, record.Text(), storage.Now(), request, response, processing)
 	})
 	return err
 }

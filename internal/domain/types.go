@@ -237,3 +237,13 @@ func DefaultBudgets() RequestBudgets {
 func JobBudget(serverTimeout time.Duration) time.Duration {
 	return 30*time.Second + 120*time.Second + 3*serverTimeout + 30*time.Second + 30*time.Second
 }
+
+// SavedRename binds a proposed basename to the file analyzed in a previous run.
+// It is internal job state and must never be populated from a client request.
+type SavedRename struct {
+	Name       string
+	Original   string
+	Identity   string
+	Size       int64
+	ModifiedNS int64
+}

@@ -580,7 +580,7 @@ test('抽帧明细说明不使用模型且仅抽帧时没有模型性能比较',
     animations: 'disabled'
   })
   await page.getByRole('combobox', { name: '模型配置' }).click()
-  await page.getByRole('option', { name: '无模型配置（抽帧）', exact: true }).click()
+  await page.getByRole('option', { name: '无模型配置（抽帧或仅改名）', exact: true }).click()
   await expect(comparison.getByText('区间内没有可比较的命名批次', { exact: true })).toBeVisible()
   expect(extractionFiltered).toBe(true)
   await expect(bodyRows(detail)).toHaveCount(2)

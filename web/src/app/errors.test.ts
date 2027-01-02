@@ -62,3 +62,17 @@ describe('errorText for copy failures', () => {
     expect(errorText(new ClipboardError('copy_manual'))).toBe('复制失败，请手动选取文本')
   })
 })
+
+describe('rename diagnostics', () => {
+  it('distinguishes filesystem errors without exposing paths in summaries', () => {
+    expect(
+      errorText({ code: 'rename_failed', details: { detail: 'device or resource busy' } })
+    ).toContain('设备或资源正忙')
+    expect(
+      errorText({
+        code: 'rename_failed',
+        details: { detail: 'lstat /private/file: read-only file system', to: '/private/file' }
+      })
+    ).toBe('检查目标名称失败：文件系统只读')
+  })
+})

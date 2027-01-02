@@ -34,6 +34,9 @@ async function openHistory({
       }
     })
   )
+  await page.route('**/api/logs/retry-scope', (route) =>
+    route.fulfill({ json: { rename_only: false } })
+  )
   await page.route('**/api/logs/batches', (route) => route.fulfill({ json: { items: [7] } }))
   await page.route('**/api/logs?*', (route) => {
     const params = new URL(route.request().url()).searchParams
@@ -649,4 +652,62 @@ test('桌面和窄屏多选记录的操作按钮等高对齐，不遮挡时间',
     }
     await page.getByRole('button', { name: '退出多选', exact: true }).click()
   }
+})
+
+test('改名失败展示具体原因和生成文件名，单条、多选及全部重试均不选择模型', async ({ page }) => {
+  await openHistory({ page })
+  const name = '山间晨雾与日出'.repeat(10) + ' (2).mp4'
+  const item = {
+    id: 42,
+    category: 'failure',
+    action: 'automatic',
+    entry: 18,
+    run: 7,
+    old_path: '目录/old.mp4',
+    attempted_name: name,
+    retry_mode: 'rename',
+    error: { code: 'rename_failed', details: { detail: 'device or resource busy' } },
+    created: '2027-01-02T10:05:42.936Z'
+  }
+  await page.route('**/api/logs?*', (route) =>
+    route.fulfill({ json: { items: [item], total: 1, retryable_total: 1, offset: 0, limit: 50 } })
+  )
+  await page.route('**/api/logs/retry-scope', (route) =>
+    route.fulfill({ json: { rename_only: true } })
+  )
+  const bodies: unknown[] = []
+  await page.route('**/api/logs/retry', (route) => {
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({ json: { accepted: [42], runs: [], errors: [], skipped: 0 } })
+  })
+  await page.getByRole('button', { name: '失败记录', exact: true }).click()
+  await expect(page.getByText(/设备或资源正忙/)).toBeVisible()
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '运行记录详情' })
+  await expect(dialog).toContainText(name)
+  await expect(dialog).toContainText('设备或资源正忙')
+  await expect(dialog).toContainText('device or resource busy')
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 820 })
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  }
+  await dialog.getByRole('button', { name: '仅重试改名' }).click()
+  const retry = page.getByRole('dialog', { name: '重试失败记录' })
+  await expect(retry).toContainText(name)
+  async function confirmRename() {
+    await expect(retry).toContainText('不调用模型')
+    await expect(retry.getByRole('combobox')).toHaveCount(0)
+    await retry.getByRole('button', { name: '确认仅重试改名' }).click()
+    await expect(retry).toHaveCount(0)
+  }
+  await confirmRename()
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByRole('button', { name: '多选', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择记录 42', exact: true }).check()
+  await page.getByRole('button', { name: /批量重试/ }).click()
+  await confirmRename()
+  await page.getByRole('button', { name: '重试全部失败项（1）', exact: true }).click()
+  await confirmRename()
+  const single = { category: 'failure', ids: [42], rename_only: true }
+  expect(bodies).toEqual([single, single, { category: 'failure', all: true, rename_only: true }])
 })

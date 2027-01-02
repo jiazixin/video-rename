@@ -33,11 +33,11 @@ const historyTokenFrom = ` FROM run_items i INDEXED BY item_entry
 
 // Resolve the latest outstanding rename in the same snapshot as the displayed
 // events. Restore still checks the live file and target before changing anything.
-const historyOperationJoin = ` LEFT JOIN operations o ON o.id=e.operation AND o.entry=e.entry
-	LEFT JOIN entries current_entry ON current_entry.id=o.entry AND current_entry.present=1
+const historyOperationJoin = ` LEFT JOIN operations h ON h.id=e.operation AND h.entry=e.entry
+	LEFT JOIN entries current_entry ON current_entry.id=h.entry AND current_entry.present=1
 	LEFT JOIN operations undo ON undo.id=(
-		SELECT u.id FROM operations u WHERE o.undone=1 AND u.entry=o.entry
-		AND u.undo_of=o.id AND u.status='committed' ORDER BY u.id DESC LIMIT 1)`
+		SELECT u.id FROM operations u WHERE h.undone=1 AND u.entry=h.entry
+		AND u.undo_of=h.id AND u.status='committed' ORDER BY u.id DESC LIMIT 1)`
 
 // History returns a filtered page of rename outcomes.
 func (s *Store) History(ctx context.Context, q Query) (any, error) {
@@ -123,13 +123,13 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 			octet_length(e.raw_request)>0,octet_length(e.raw_response)>0,octet_length(e.processing_log)>0,
 			COALESCE((SELECT SUM(t.tokens)` + historyTokenFrom + `),0),
 			COALESCE((SELECT MAX(t.estimated_records)` + historyTokenFrom + `),0),
-			COALESCE(e.category='success' AND current_entry.name=o.new_name AND o.id=(
-				SELECT latest.id FROM operations latest WHERE latest.entry=o.entry
+			COALESCE(e.category='success' AND current_entry.name=h.new_name AND h.id=(
+				SELECT latest.id FROM operations latest WHERE latest.entry=h.entry
 				AND latest.status='committed' AND latest.undone=0 AND latest.undo_of=0
 				ORDER BY latest.id DESC LIMIT 1),0),
-			COALESCE(o.undone,0), COALESCE(undo.id,0), COALESCE(undo.created,''),
-			CASE WHEN e.category='failure' AND e.action='manual' THEN COALESCE(o.new_name,'') ELSE '' END`
-		rows, err := tx.QueryContext(ctx, columns+from+historyAttemptJoin+historyOperationJoin+where+" ORDER BY e.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+			COALESCE(h.undone,0), COALESCE(undo.id,0), COALESCE(undo.created,''),
+			CASE WHEN e.category='failure' AND e.action='manual' THEN COALESCE(h.new_name,'') ELSE '' END,COALESCE(o.new_name,''),COALESCE(o.status,''),COALESCE(i.identity!='' AND i.original_path!='',0)`
+		rows, err := tx.QueryContext(ctx, columns+from+historyAttemptJoin+historyOperationJoin+failureItemJoin+where+" ORDER BY e.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
 		if err != nil {
 			return nil, err
 		}
@@ -143,15 +143,17 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 			var hasRequest, hasResponse, hasProcessingLog bool
 			var canRestore, undone bool
 			var restoreID int64
-			var restoredAt, attemptedName string
+			var restoredAt, attemptedName, generated, operationStatus string
+			var hasSource bool
 			var tokens, tokenEstimated int64
 			if err = rows.Scan(&id, &cat, &action, &entry, &op, &run, &old, &new, &msg, &created, &summary, &modelTitle, &attemptModel, &fallback,
 				&hasRequest, &hasResponse, &hasProcessingLog, &tokens, &tokenEstimated,
-				&canRestore, &undone, &restoreID, &restoredAt, &attemptedName); err != nil {
+				&canRestore, &undone, &restoreID, &restoredAt, &attemptedName, &generated, &operationStatus, &hasSource); err != nil {
 				return nil, err
 			}
 			var snapshot struct {
-				Model string `json:"model"`
+				Model        string `json:"model"`
+				SavedRenames int    `json:"saved_renames"`
 			}
 			if summary != "" {
 				if err := json.Unmarshal([]byte(summary), &snapshot); err != nil {
@@ -177,8 +179,20 @@ func (s *Store) History(ctx context.Context, q Query) (any, error) {
 				"has_response": hasResponse, "has_processing_log": hasProcessingLog,
 				"can_restore": canRestore, "undone": undone,
 			}
+			if action == "automatic" && snapshot.SavedRenames > 0 && !fallback.Valid && (snapshot.Model == "" || op > 0 || operationStatus != "" || msg.Details["attempted_name"] != nil) {
+				item["reused_name"] = true
+				item["model"], item["model_config_title"] = "", ""
+			}
 			if restoreID > 0 {
 				item["restore_operation"], item["restored_at"] = restoreID, restoredAt
+			}
+			if cat == "failure" && action == "automatic" {
+				mode, name := failureRetry(msg, generated, operationStatus)
+				if mode == "rename" && !hasSource {
+					mode = "blocked"
+				}
+				item["retry_mode"] = mode
+				attemptedName = name
 			}
 			if attemptedName != "" {
 				item["attempted_name"] = attemptedName

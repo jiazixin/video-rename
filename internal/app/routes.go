@@ -36,6 +36,7 @@ func (a *App) Handler() http.Handler {
 	api.HandleFunc("GET /api/extractions/{id}", a.extractionDetail)
 	api.HandleFunc("POST /api/extractions/clear", a.clearExtractions)
 	api.HandleFunc("POST /api/logs/clear", a.clearHistory)
+	api.HandleFunc("GET /api/logs/retry-scope", a.retryScope)
 	api.HandleFunc("POST /api/logs/retry", a.retryHistory)
 	api.HandleFunc("GET /api/entries/{id}/video", a.playback)
 	api.HandleFunc("GET /api/entries/{id}/audio", a.audioPlayback)

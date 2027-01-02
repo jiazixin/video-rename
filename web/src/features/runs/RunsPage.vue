@@ -257,9 +257,14 @@
   const runStatusIcon = (status: string) =>
     status in runStatusIcons ? runStatusIcons[status as keyof typeof runStatusIcons] : Info;
   const running = (r: Run) => active(r) && r.status !== 'paused' && !!r.started && !r.finished;
-  const modelName = (r: Run) => r.model_config_title || r.request_config?.model || '—';
+  const modelName = (r: Run) =>
+    r.model_config_id === 0 && r.request_config?.saved_renames
+      ? '仅改名'
+      : r.model_config_title || r.request_config?.model || '—';
   const modelHint = (r: Run) =>
-    [r.model_config_title, r.request_config?.model].filter(Boolean).join(' · ') || '未记录模型';
+    r.model_config_id === 0 && r.request_config?.saved_renames
+      ? '使用已生成的文件名，不调用模型'
+      : [r.model_config_title, r.request_config?.model].filter(Boolean).join(' · ') || '未记录模型';
   function tokenHint(r: Run) {
     return r.token_estimated_records
       ? `累计 ${formatCount(r.token_count)} token；${r.token_estimated_records} 条请求使用文字粗估，未计图片 token 和无法还原的重试。`
@@ -653,7 +658,7 @@
             label="模型配置筛选"
             :options="[
               { value: '', label: '全部配置' },
-              { value: '0', label: '无模型配置（抽帧）' },
+              { value: '0', label: '无模型配置（抽帧或仅改名）' },
               ...profiles.map((p) => ({ value: String(p.id), label: profileLabel(p) }))
             ]"
         /></label>

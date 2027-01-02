@@ -38,7 +38,9 @@ func (m *Manager) queueFiles(ctx context.Context, batch Run, entries []library.E
 		}
 		status, message := "queued", ""
 		var finished int64
-		if e.Processed != "" && batch.Task != "extract" && batch.retry.RetryOperations[e.ID] == 0 {
+		if saved, ok := batch.retry.SavedRenames[e.ID]; ok && saved.Original != e.Name {
+			status, message, finished = "skipped", recordSkipUnstable, nowMS
+		} else if e.Processed != "" && batch.Task != "extract" && batch.retry.RetryOperations[e.ID] == 0 {
 			status, message, finished = "skipped", recordSkipProcessed, nowMS
 		}
 		files = append(files, candidate{entry: e, path: prefix + e.Name, status: status, message: message, finished: finished})

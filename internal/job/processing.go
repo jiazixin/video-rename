@@ -162,7 +162,12 @@ func (m *Manager) process(ctx context.Context, params processOptions) (result er
 				rel = m.diagnosticPath(ctx, it.Entry)
 				err = errors.Join(err, fmt.Errorf("resolve diagnostic path for entry %d: %w", it.Entry, pathErr))
 			}
-			if logErr := m.recordFailure(ctx, recordFailureOptions{Action: "automatic", Entry: it.Entry, Run: run, Path: rel, Cause: err}); logErr != nil {
+			stage := m.Live([]int64{it.ID})[it.ID]
+			attempted := batch.retry.SavedRenames[it.Entry].Name
+			if stage.Stage == "committing" {
+				attempted = stage.Title
+			}
+			if logErr := m.recordFailure(ctx, recordFailureOptions{AttemptedName: attempted, Action: "automatic", Entry: it.Entry, Run: run, Path: rel, Cause: err}); logErr != nil {
 				m.logger.Error("video_diagnostics_save_failed", "run_id", run, "entry_id", it.Entry, "error", logErr)
 			}
 		}
@@ -192,6 +197,9 @@ func (m *Manager) process(ctx context.Context, params processOptions) (result er
 func (m *Manager) checkItem(ctx context.Context, batch Run, it item) (e library.Entry, path string, snap domain.Snapshot, skip string, err error) {
 	retryOperation := batch.retry.RetryOperations[it.Entry]
 	e, err = m.Library.Get(ctx, it.Entry)
+	if saved, ok := batch.retry.SavedRenames[it.Entry]; ok && (it.Identity != saved.Identity || it.Size != saved.Size || it.ModifiedNS != saved.ModifiedNS) {
+		return e, "", snap, recordSkipUnstable, nil
+	}
 	if err == nil && e.Processed != "" && batch.Task != "extract" && retryOperation == 0 {
 		return e, "", snap, recordSkipProcessed, nil
 	}
@@ -238,6 +246,15 @@ type runItemTaskOptions struct {
 func (m *Manager) runItemTask(ctx context.Context, params runItemTaskOptions) (lease *framecache.Lease, committed, extractionLogged bool, err error) {
 	batch, it, e, path, snap, cfg, extracted := params.Batch, params.It, params.Entry, params.Path, params.Snap, params.Config, params.Extracted
 
+	requestKey := fmt.Sprintf("run:%d:item:%d", batch.ID, it.ID)
+	if saved, ok := batch.retry.SavedRenames[e.ID]; ok {
+		m.updateStage(it.ID, func(s *LiveStage) { s.Stage = "committing"; s.Title = saved.Name })
+		_, err = m.Library.CommitSavedRename(ctx, e.ID, batch.ID, requestKey, saved)
+		return nil, err == nil, false, err
+	}
+	if batch.Task == "rename" && batch.ModelConfigID == 0 {
+		return nil, false, false, domain.InvalidField("", "invalid_retry_request")
+	}
 	probe, ffmpeg, err := m.Tools()
 	if err != nil {
 		m.extractionFailure(ctx, extractionFailureOptions{Run: batch, Entry: it.Entry, Path: m.diagnosticPath(ctx, it.Entry), Cause: err})
@@ -259,7 +276,6 @@ func (m *Manager) runItemTask(ctx context.Context, params runItemTaskOptions) (l
 		return lease, false, false, err
 	}
 	m.setStage(it.ID, "committing")
-	requestKey := fmt.Sprintf("run:%d:item:%d", batch.ID, it.ID)
 	if operation := batch.retry.RetryOperations[e.ID]; operation > 0 {
 		_, err = m.Library.RetryAutoCommit(ctx, library.RetryAutoCommitOptions{ID: e.ID, Snap: snap, Title: title, Key: requestKey, Run: batch.ID, Operation: operation, Diagnostics: []domain.ModelDiagnostics{exchange}})
 	} else {

@@ -23,6 +23,7 @@ import (
 )
 
 type retryPolicy struct {
+	SavedRenames     map[int64]domain.SavedRename `json:",omitzero"`
 	RetryOperations  map[int64]int64
 	Enabled          bool
 	Count            int
@@ -32,10 +33,7 @@ type retryPolicy struct {
 	FailureKeywords  []string
 }
 
-func (m *Manager) freezeRetry(ctx context.Context, task string, primary int64) (retryPolicy, error) {
-	if task == "extract" {
-		return retryPolicy{}, nil
-	}
+func (m *Manager) freezeRetry(ctx context.Context, primary int64) (retryPolicy, error) {
 	settings, err := (systemsetting.New(m.db)).Get(ctx)
 	if err != nil {
 		return retryPolicy{}, err

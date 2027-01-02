@@ -635,3 +635,173 @@ func TestRetrySuccessPermissionCannotApplyToGenericRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryHistorySavedRename(t *testing.T) {
+	for _, mode := range []string{"saved", "mixed", "changed", "occupied", "missing", "target_check", "rename_only"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, root := t.Context(), t.TempDir()
+			a, err := New(ctx, &config.Config{CacheDir: t.TempDir(), MediaDirs: []string{root}, DataDir: t.TempDir(), Auth: config.AuthConfig{Username: "admin", Password: "test-password-123"}}, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer shutdown(t, a)
+			settings := systemsetting.Default()
+			settings.StabilitySeconds = 0
+			if err := systemsetting.New(a.db).Save(ctx, settings); err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			if mode == "mixed" {
+				installPipelineFixture(t, a, pipelineFixture{model: "fixture", reply: func(context.Context, string) (string, error) { calls.Add(1); return "fresh", nil }})
+			} else {
+				t.Setenv("PATH", t.TempDir())
+			}
+			write := func(name, data string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("source.mp4", "source")
+			if mode == "mixed" || mode == "rename_only" {
+				write("second.mp4", "second")
+			}
+			if err := a.Library.Refresh(ctx, 1); err != nil {
+				t.Fatal(err)
+			}
+			// Failed automatic events have no operation ID. The journal is keyed by run and item.
+			if err := a.db.Write(ctx, func(tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, `INSERT INTO runs(id,source,targets,recursive,status,created,request_key) VALUES(1,'manual','[]',0,'failed','2027-01-02T10:05:42.936Z','first-attempt');
+				INSERT INTO run_items(id,run,entry,identity,size,mtime_ns,status,original_path) SELECT 1,1,id,identity,size,mtime_ns,'failed',name FROM entries WHERE name='source.mp4';
+				INSERT INTO operations(entry,parent,old_name,new_name,identity,size,mtime_ns,kind,source,status,request_key,created,run)
+				SELECT id,parent,name,'saved (2).mp4',identity,size,mtime_ns,kind,'automatic','failed','run:1:item:1:0','2027-01-02T10:05:42.936Z',1 FROM entries WHERE name='source.mp4';
+				INSERT INTO events(category,action,entry,run,old_path,message,created) SELECT 'failure','automatic',id,1,name,'{"code":"rename_failed","details":{"detail":"device or resource busy"}}','2027-01-02T10:05:42.936Z' FROM entries WHERE name='source.mp4';
+				INSERT INTO events(category,action,entry,run,old_path,message,created) SELECT 'failure','automatic',id,1,name,'{"code":"api_timeout"}','2027-01-02T10:05:42.936Z' FROM entries WHERE name='second.mp4';`)
+				if err != nil {
+					return err
+				}
+				if mode == "missing" || mode == "target_check" {
+					_, err = tx.ExecContext(ctx, "DELETE FROM operations")
+					if err == nil && mode == "target_check" {
+						_, err = tx.ExecContext(ctx, `UPDATE events SET message='{"code":"rename_failed","details":{"to":"/fixture/saved (2).mp4","detail":"lstat /fixture/saved (2).mp4: input/output error"}}'`)
+					}
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "missing" {
+				logs := httptest.NewRecorder()
+				a.logs(logs, httptest.NewRequest("GET", "/api/logs?category=failure", nil))
+				if !strings.Contains(logs.Body.String(), `"attempted_name":"saved (2).mp4"`) || !strings.Contains(logs.Body.String(), `"retry_mode":"rename"`) {
+					t.Fatal(logs.Body.String())
+				}
+			}
+			scope := httptest.NewRecorder()
+			a.retryScope(scope, httptest.NewRequest("GET", "/api/logs/retry-scope", nil))
+			var preview struct {
+				RenameOnly bool `json:"rename_only"`
+			}
+			if err := json.Unmarshal(scope.Body.Bytes(), &preview); err != nil || preview.RenameOnly != (mode != "mixed" && mode != "rename_only") {
+				t.Fatal(scope.Body.String(), err)
+			}
+			if mode == "occupied" {
+				write("saved (2).mp4", "existing")
+			}
+			request := `{"ids":[1],"key":"saved-rename-retry"}`
+			if mode == "rename_only" {
+				request = `{"all":true,"rename_only":true,"key":"no-model-retry"}`
+			}
+			if mode == "mixed" {
+				request = `{"all":true,"key":"mixed-retry-request","model_config_id":1}`
+			}
+			w := httptest.NewRecorder()
+			a.retryHistory(w, jsonRequest("POST", "/api/logs/retry", strings.NewReader(request)))
+			var result struct {
+				Runs   []int64        `json:"runs"`
+				Errors []retryProblem `json:"errors"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "missing" {
+				if len(result.Runs) != 0 || len(result.Errors) != 1 || result.Errors[0].Error.Code != "retry_name_unavailable" {
+					t.Fatal(w.Body.String())
+				}
+				return
+			}
+			if mode == "rename_only" && (len(result.Errors) != 1 || result.Errors[0].Error.Code != "retry_name_unavailable") {
+				t.Fatal(w.Body.String())
+			}
+			if len(result.Runs) != 1 {
+				t.Fatal(w.Body.String())
+			}
+			if mode == "changed" {
+				write("source.mp4", "replacement")
+				if err := a.Library.Refresh(ctx, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.Jobs.Execute(ctx, result.Runs[0])
+			run, err := a.Jobs.Get(ctx, result.Runs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "changed" || mode == "occupied" {
+				if run.Done != 0 || run.Failed+run.Skipped != 1 {
+					t.Fatalf("unexpected run: %+v", run)
+				}
+				if _, err := os.Stat(filepath.Join(root, "source.mp4")); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "occupied" {
+					if got, err := os.ReadFile(filepath.Join(root, "saved (2).mp4")); err != nil || string(got) != "existing" {
+						t.Fatal(string(got), err)
+					}
+					if err := os.Rename(filepath.Join(root, "saved (2).mp4"), filepath.Join(root, "moved.mp4")); err != nil {
+						t.Fatal(err)
+					}
+					again := httptest.NewRecorder()
+					a.retryHistory(again, jsonRequest("POST", "/api/logs/retry", strings.NewReader(`{"ids":[2],"rename_only":true,"key":"retry-after-conflict"}`)))
+					result.Runs = nil
+					if err := json.Unmarshal(again.Body.Bytes(), &result); err != nil || len(result.Runs) != 1 {
+						t.Fatal(again.Body.String(), err)
+					}
+					a.Jobs.Execute(ctx, result.Runs[0])
+					run, err = a.Jobs.Get(ctx, result.Runs[0])
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					return
+				}
+			}
+			if got, err := os.ReadFile(filepath.Join(root, "saved (2).mp4")); err != nil || string(got) != "source" {
+				t.Fatalf("got %q, %v, run=%+v", got, err, run)
+			}
+			logs := httptest.NewRecorder()
+			a.logs(logs, httptest.NewRequest("GET", "/api/logs?category=success&q=source.mp4", nil))
+			var page struct {
+				Items []struct {
+					Reused     bool   `json:"reused_name"`
+					Model      string `json:"model"`
+					Tokens     int    `json:"tokens"`
+					CanRestore bool   `json:"can_restore"`
+				} `json:"items"`
+			}
+			if err := json.Unmarshal(logs.Body.Bytes(), &page); err != nil || len(page.Items) != 1 {
+				t.Fatal(logs.Body.String(), err)
+			}
+			if item := page.Items[0]; !item.Reused || item.Model != "" || item.Tokens != 0 || !item.CanRestore {
+				t.Fatalf("got %+v, want restorable rename with no model usage", item)
+			}
+			if mode == "mixed" {
+				if calls.Load() != 1 || run.Done != 2 {
+					t.Fatalf("got %d calls, %d done, want 1 and 2", calls.Load(), run.Done)
+				}
+			} else if run.ModelConfigID != 0 || run.TokenRecords != 0 || run.Done != 1 {
+				t.Fatalf("unexpected run: %+v", run)
+			}
+		})
+	}
+}
