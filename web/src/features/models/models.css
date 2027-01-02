@@ -177,36 +177,6 @@
   font-size: var(--font-size-10);
   color: var(--palette-6e7770);
 }
-.model-detect {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-10);
-}
-.model-detect label {
-  flex: 1;
-  min-width: 0;
-}
-.model-detect > button {
-  margin-bottom: var(--space-16);
-  height: 39px;
-}
-.detected-models .select-field {
-  width: 100%;
-  margin-bottom: var(--space-10);
-}
-.model-detect-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  font-size: var(--font-size-12) !important;
-  color: var(--palette-327a5b);
-}
-.model-form > .help {
-  margin-top: 0;
-}
-.model-form .form-grid input {
-  width: 100%;
-}
 @media (max-width: 500px) {
   .model-card {
     padding: var(--space-18);
@@ -214,13 +184,6 @@
   .model-endpoint {
     gap: var(--space-8);
     padding: var(--space-12);
-  }
-  .model-detect {
-    flex-wrap: wrap;
-    gap: 0;
-  }
-  .model-detect label {
-    flex-basis: 100%;
   }
 }
 .model-card-footer {
@@ -234,149 +197,8 @@
   display: flex;
   gap: var(--space-8);
 }
-.vision-probe {
-  margin-bottom: var(--space-20);
-  padding: var(--space-14);
-  border: 1px solid var(--palette-e3e9e5);
-  border-radius: var(--radius-8);
-  background: var(--palette-fafcfb);
-}
-.vision-probe .help {
-  margin-bottom: 0;
-}
-.probe-result {
-  margin-top: var(--space-12);
-  padding: var(--space-12);
-  border-radius: var(--radius-6);
-  background: var(--palette-fff4df);
-  color: var(--palette-805d2a);
-  overflow-wrap: anywhere;
-}
-.probe-result.passed {
-  background: var(--palette-eaf7ee);
-  color: var(--palette-347652);
-}
-.probe-result.error {
-  background: var(--palette-fff0eb);
-  color: var(--palette-934f3e);
-}
-.probe-result p {
-  font-size: var(--font-size-12);
-  color: inherit;
-  white-space: pre-wrap;
-}
-
-.vision-probe-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-10);
-}
-.probe-timeout {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-.probe-timeout-text {
-  font-size: var(--font-size-12);
-  color: var(--palette-65706c);
-}
-.probe-timeout .select-field {
-  min-width: 0;
-  width: 92px;
-}
-.vision-probe-controls .select-trigger {
-  height: 39px;
-}
-.vision-probe-controls button {
-  height: 39px;
-  white-space: nowrap;
-}
-
 .model-toolbar {
   display: flex;
   justify-content: flex-end;
   margin-bottom: var(--space-20);
-}
-
-.model-parameters {
-  align-items: start;
-}
-.model-parameters small {
-  display: block;
-  font-size: var(--font-size-12);
-  font-weight: var(--font-weight-400);
-  line-height: var(--line-height-1-6);
-  color: var(--palette-78827d);
-}
-.thinking-adapter-auto {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  min-width: 0;
-  margin-bottom: var(--space-16);
-}
-.thinking-adapter-label {
-  font-size: var(--font-size-13);
-  font-weight: var(--font-weight-500);
-  color: var(--ink);
-}
-.thinking-adapter-value {
-  display: flex;
-  align-items: center;
-  min-height: 38px;
-  padding: var(--space-8) var(--space-11);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-7);
-  background: var(--surface);
-  color: var(--steel);
-  font-size: var(--font-size-12);
-  font-weight: var(--font-weight-400);
-  line-height: var(--line-height-20);
-}
-.model-form .form-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-@media (max-width: 600px) {
-  .model-form .form-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.advanced-model {
-  border-top: 1px solid var(--line);
-}
-.advanced-model > summary {
-  padding: var(--space-14) 0;
-  font-size: var(--font-size-13);
-  cursor: pointer;
-}
-.advanced-model > summary span {
-  margin-inline-start: var(--space-10);
-  color: var(--steel);
-  font-size: var(--font-size-12);
-}
-.model-form .prompt-preview {
-  margin-block: 0 var(--space-8);
-}
-.model-form .vision-probe {
-  padding: var(--space-12);
-  margin: var(--space-16) 0;
-}
-@media (max-width: 600px) {
-  .model-form .form-grid {
-    gap: 0;
-  }
-  .model-form label {
-    margin-bottom: var(--space-12);
-  }
-  .model-form .model-detect {
-    gap: var(--space-8);
-  }
-  .model-form button,
-  .model-form input:not([type='checkbox']),
-  .model-form summary {
-    min-height: var(--control-touch-area);
-  }
 }

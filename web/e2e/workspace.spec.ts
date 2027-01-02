@@ -218,6 +218,16 @@ test('提示词新增、持久化、编辑和计划选择', async ({ page }) => 
   await page.getByLabel('模型名称', { exact: true }).fill('视觉模型 · 本地测试')
   await page.getByRole('combobox', { name: '命名提示词', exact: true }).click()
   await page.getByRole('option', { name: '旅行专用提示词', exact: true }).click()
+  const modelEditor = page.getByRole('dialog', { name: '新增模型配置' })
+  const preview = modelEditor.getByText('预览', { exact: true })
+  const promptBody = modelEditor.getByText(/准确描述旅行风景/)
+  await expect(promptBody).toBeHidden()
+  await expect(modelEditor.locator('.help')).toHaveCount(0)
+  await modelEditor.screenshot({ path: 'test-results/model-create.png', animations: 'disabled' })
+  await preview.click()
+  await expect(promptBody).toBeVisible()
+  await preview.click()
+  await expect(promptBody).toBeHidden()
   await page.getByRole('button', { name: '保存配置', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: '旅行专用提示词', exact: true }).first()
@@ -902,6 +912,12 @@ test('模型 URL 预设、检测模型、密钥保留与编辑参数', async ({ 
   await page.screenshot({ path: 'test-results/model-configs-desktop.png', animations: 'disabled' })
   await page.getByRole('button', { name: '编辑模型配置 检测与密钥测试', exact: true }).click()
   await expect(page.getByLabel('API 密钥', { exact: true })).toHaveValue('')
+  const editor = page.getByRole('dialog', { name: '编辑模型配置' })
+  await expect(editor.getByRole('switch', { name: '清除已保存密钥' })).not.toBeChecked()
+  await editor.screenshot({ path: 'test-results/model-edit.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await editor.screenshot({ path: 'test-results/model-edit-mobile.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByText('高级参数', { exact: true }).click()
   await expect(page.getByLabel('温度', { exact: true })).toHaveValue('0')
   await page.getByLabel('温度', { exact: true }).fill('0.5')
@@ -1200,14 +1216,14 @@ test('思考模式参数选择、保存与预算校验', async ({ page }) => {
   await select('服务类型', 'DeepSeek')
   await select('思考模式', '开启思考')
   await expect(page.getByRole('combobox', { name: '思考参数类型', exact: true })).toHaveCount(0)
-  await expect(page.getByText('DeepSeek / 智谱 · thinking（预设自动匹配）')).toBeVisible()
+  await expect(page.getByText('thinking', { exact: true })).toBeVisible()
   await select('思考模式', '跟随模型默认')
-  await expect(page.getByText('DeepSeek / 智谱 · thinking（预设自动匹配）')).toHaveCount(0)
+  await expect(page.getByText('thinking', { exact: true })).toHaveCount(0)
   await select('服务类型', 'Claude')
   await page.getByLabel('模型名称', { exact: true }).fill('claude-sonnet-4-5')
   await page.getByLabel('API 密钥', { exact: true }).fill('fake-key')
   await select('思考模式', '开启思考')
-  await expect(page.getByText('Claude 固定思考预算（按型号自动匹配）')).toBeVisible()
+  await expect(page.locator('.thinking-adapter-auto span')).toHaveText('固定思考预算')
   await expect(page.getByLabel('固定思考预算', { exact: true })).toBeVisible()
   await expect(page.getByLabel('温度', { exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '保存配置', exact: true }).click()
@@ -1327,6 +1343,10 @@ test('模型复制与删除确认', async ({ page }) => {
   await expect(page.getByLabel('配置名称', { exact: true })).toHaveValue('默认视频命名 副本')
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '删除模型配置 默认视频命名 副本', exact: true }).click()
+  const deletion = page.getByRole('dialog', { name: '删除模型配置' })
+  await expect(deletion.locator('.dialog-target strong')).toHaveText('默认视频命名 副本')
+  await settleAnimations(page)
+  await deletion.screenshot({ path: 'test-results/model-delete.png', animations: 'disabled' })
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(
     page.getByRole('button', { name: '删除模型配置 默认视频命名 副本', exact: true })
@@ -1356,8 +1376,13 @@ test('图片识别测试与智谱 Coding Plan 预设', async ({ page }) => {
   await page.getByLabel('模型名称', { exact: true }).fill('glm-4.6v')
   await page.getByLabel('API 密钥', { exact: true }).fill('fake-key')
   await page.setViewportSize({ width: 320, height: 650 })
-  await expect(page.getByText(/模型列表检测的超时时间固定为 5 秒/)).toBeVisible()
-  await expect(page.getByText('图片测试超时', { exact: true })).toBeVisible()
+  const editor = page.getByRole('dialog', { name: '新增模型配置' })
+  await expect(editor).not.toContainText('模型列表检测的超时时间')
+  await expect(editor.getByText('内置图片 · 可能计费')).toBeVisible()
+  await expect(editor.getByText('测试超时', { exact: true })).toBeVisible()
+  expect(
+    await editor.locator('.modal-content').evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true)
   const timeout = page.getByRole('combobox', { name: '图片测试超时', exact: true })
   await expect(timeout).toHaveText('5s')
   expect(await timeout.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true)
@@ -1365,6 +1390,14 @@ test('图片识别测试与智谱 Coding Plan 预设', async ({ page }) => {
   await expect(page.getByRole('option')).toHaveText(['5s', '10s', '15s'])
   await page.getByRole('option', { name: '10s', exact: true }).click()
   await expect(timeout).toHaveText('10s')
+  await expect(timeout).toHaveCSS('min-height', '44px')
+  const timeoutLabel = editor.getByText('测试超时', { exact: true })
+  expect(
+    await timeoutLabel.evaluate(
+      (el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1
+    )
+  ).toBe(true)
+  await editor.screenshot({ path: 'test-results/model-narrow.png', animations: 'disabled' })
   let calls = 0
   await page.route('**/api/model-configs/test-vision', (r) => {
     calls++
@@ -2706,7 +2739,7 @@ test('图片识别测试在所选时限结束等待并允许重试', async ({ pa
   await page.getByLabel('模型名称', { exact: true }).fill('test-model')
   await page.route('**/api/model-configs/test-vision', () => {})
   await page.getByRole('button', { name: '测试图片识别', exact: true }).click()
-  await expect(page.getByRole('button', { name: '正在测试图片识别…', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled()
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
     '图片识别测试超时（5s）',
     { timeout: 7000 }
