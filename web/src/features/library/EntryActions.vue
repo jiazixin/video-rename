@@ -41,7 +41,7 @@
         show: expanded && !directory.value && (isVideo(entry) || isAudio(entry))
       },
       { id: 'preview', label: '查看图片', icon: Image, show: isImage(entry) },
-      { id: 'rename', label: '手动改名', icon: PenLine, show: true },
+      { id: 'rename', label: '手动改名', icon: PenLine, show: directory.value },
       {
         id: 'auto',
         label: '自动命名',

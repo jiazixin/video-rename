@@ -93,6 +93,7 @@ it('exposes every applicable row action directly and keeps deletion guarded', as
   ]) {
     expect(row.getByRole('button', { name: `${label} 素材` })).toBeEnabled()
   }
+  expect(screen.queryByRole('button', { name: '手动改名 片段.mp4' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '删除 片段.mp4' })).toBeDisabled()
   const remove = row.getByRole('button', { name: '删除 素材' })
   await user.click(remove)

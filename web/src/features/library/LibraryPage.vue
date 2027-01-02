@@ -998,9 +998,6 @@
       case 'preview':
         openImage(entry);
         break;
-      case 'rename':
-        renameEntry(entry);
-        break;
       case 'mark':
         openMark([entry], true);
         break;
@@ -1013,10 +1010,6 @@
       default:
         await openEntryDialog(entry, action);
     }
-  }
-  function renameEntry(entry: Entry) {
-    if (entry.kind === 'directory') void openEntryDialog(entry, 'rename');
-    else void beginInlineRename(entry);
   }
   const isFiltered = computed(() => !!(q.value || kind.value || processingStatus.value));
   const emptyTitle = computed(() => {

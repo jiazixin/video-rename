@@ -135,8 +135,12 @@ test('手机日期、文件操作、展开导航均可直接使用', async ({ pa
   await more.click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const menu = page.getByRole('menu', { name: '片段_0000.mp4' })
-  await menu.getByRole('menuitem', { name: '手动改名' }).click()
+  await expect(menu.getByRole('menuitem', { name: '播放视频' })).toBeFocused()
+  await expect(menu.getByRole('menuitem', { name: '手动改名' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
+  await expect(more).toBeFocused()
+  await button(page, '双击或按 Enter 重命名 片段_0000.mp4').dblclick()
   await expect(page.getByLabel('编辑 片段_0000.mp4')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(button(page, '双击或按 Enter 重命名 片段_0000.mp4')).toBeFocused()
@@ -497,7 +501,9 @@ test('逆向键盘浏览与空格编辑始终位于吸顶栏下方，窄屏不�
       await page.keyboard.press(tab)
       await expect(button(page, '播放视频 片段_0011.mp4')).toBeFocused()
     } else {
-      await expect(button(page, '手动改名 片段_0010.mp4')).toBeFocused()
+      const auto = button(page, '自动命名 片段_0010.mp4')
+      const firstAction = (await auto.isEnabled()) ? auto : button(page, '标记已处理 片段_0010.mp4')
+      await expect(firstAction).toBeFocused()
     }
   }
 })
