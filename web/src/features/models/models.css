@@ -4,14 +4,8 @@
   font-size: var(--font-size-13);
   line-height: var(--line-height-1-9);
 }
-.prompt-picker {
-  margin: var(--space-20) 0;
-}
 .prompt-picker .select-field {
   width: 100%;
-}
-.prompt-picker label {
-  margin-bottom: var(--space-10);
 }
 .prompt-preview {
   border: 1px solid var(--palette-e4eae6);

@@ -3,11 +3,15 @@
   import './models.css';
   import { errorText } from '../../app/errors';
   import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
+  import { ChevronDown } from '@lucide/vue';
   import { useApi } from '../../app/use-api';
   import { type ModelProfile } from '../../app/contracts';
   import SelectField from '../../components/SelectField.vue';
   const { api, apiItems } = useApi();
-  const { locked } = defineProps<{ locked?: boolean }>();
+  const { locked, showHosts } = defineProps<{
+    locked?: boolean;
+    showHosts?: boolean;
+  }>();
   const model = defineModel<number>({ required: true });
   const emit = defineEmits<{
     verified: [canSubmit: boolean];
@@ -18,7 +22,7 @@
   const rows = ref<ModelProfile[]>([]),
     error = ref(''),
     loading = ref(false);
-  const label = computed(() => profileLabeler(rows.value));
+  const label = computed(() => profileLabeler(rows.value, true));
   const selected = computed(() => rows.value.find((p) => p.id === model.value));
   const retryID = ref<number>();
   const retry = computed(() =>
@@ -136,43 +140,31 @@
   });
 </script>
 <template>
-  <div class="prompt-picker"
-    ><p v-if="locked" class="model-destination"
-      >模型配置 ·
-      <strong>{{
-        selected ? `${selected.title}（#${selected.id}）` : loading ? '正在读取…' : '当前配置不可用'
-      }}</strong
-      ><template v-if="selected?.model"> · {{ selected.model }}</template></p
-    >
+  <div class="prompt-picker">
+    <div v-if="locked" class="fixed-model">
+      模型
+      <strong v-if="selected">{{ label(selected) }}</strong>
+    </div>
     <label v-else
-      >模型配置<SelectField
+      >模型<SelectField
         :model-value="model"
         :options="rows.map((p) => ({ value: p.id, label: label(p) }))"
-        label="模型配置"
+        label="模型"
+        align-start
         @update:model-value="model = Number($event)" /></label
     ><div v-if="error" role="alert" class="notice error"
       >{{ error }}<button type="button" @click="load">重试</button></div
-    ><p v-else-if="loading" class="help">正在读取模型配置…</p
+    ><p v-else-if="loading" class="help" role="status">正在读取模型配置…</p
     ><div v-else-if="!selected" class="help model-setup">
-      <p>{{
-        rows.length
-          ? '原模型配置不可用，请核对指定的模型。'
-          : '暂无可用的模型配置。请先在新窗口添加配置，返回后继续。'
-      }}</p>
+      <p>{{ rows.length ? '原模型配置不可用' : '暂无可用的模型配置' }}</p>
       <a href="/settings/models" target="_blank" rel="noopener">去配置模型（新窗口）</a>
       <button type="button" @click="recheck">重新读取配置</button></div
-    ><template v-else
-      ><p v-if="!locked && selected.model" class="help model-destination"
-        >当前模型 <strong>{{ selected.model }}</strong> · 配置 #{{ selected.id }}</p
-      >
-      <p class="help model-destination"
-        >视频截图和提示词将发送至 <strong>{{ destination || '地址未知的模型服务' }}</strong
-        >。<template v-if="retryDestination"
-          >重试时也可能发送至兜底服务 <strong>{{ retryDestination }}</strong
-          ><template v-if="retry?.model">（{{ retry.model }} · 配置 #{{ retry.id }}）</template
-          >。</template
-        >请求可能产生费用。不会上传原视频，成功后直接修改文件名。</p
-      >
+    ><template v-else>
+      <div v-if="showHosts" class="model-destination hosts">
+        <span v-if="destination">主机 · {{ destination }}</span>
+        <span v-if="retryDestination">兜底 · {{ retryDestination }}</span>
+        <span v-if="locked">可能产生费用</span>
+      </div>
       <div v-if="unknown" class="notice model-warning">
         <div role="alert"
           >{{ unknown }}截图和提示词可能发送到未核对的地址。<button type="button" @click="load"
@@ -185,7 +177,11 @@
           ></label
         > </div
       ><details class="prompt-preview" @toggle="previewPrompt">
-        <summary>查看命名提示词</summary>
+        <summary>提示词<ChevronDown :size="14" /></summary>
+        <div v-if="!showHosts" class="model-destination">
+          <span v-if="destination">主机 · {{ destination }}</span>
+          <span v-if="retryDestination">兜底 · {{ retryDestination }}</span>
+        </div>
         <strong>所选提示词 · {{ selected.prompt_title || selected.title }}</strong>
         <p>{{ selected.body }}</p>
         <template v-if="retry && retry.body !== selected.body"
@@ -199,13 +195,106 @@
           }}<button type="button" @click="loadPrompt">重试</button></div
         >
         <p v-else>{{ fixed || '没有追加内容' }}</p>
-        <p>执行时会在所用模型的提示词末尾追加固定内容，以批次创建时的配置为准。</p>
       </details></template
     ></div
   >
 </template>
 
 <style scoped>
+  .prompt-picker {
+    --label-height: var(--space-28);
+    position: relative;
+    margin: 0;
+  }
+  .fixed-model,
+  .prompt-picker > label {
+    line-height: var(--label-height);
+    font-weight: var(--font-weight-600);
+    gap: var(--space-6);
+    margin: 0;
+  }
+  .fixed-model {
+    font-size: var(--font-size-13);
+  }
+  .fixed-model strong {
+    display: block;
+    line-height: var(--line-height-20);
+    font-weight: var(--font-weight-500);
+    font-size: var(--font-size-14);
+    overflow-wrap: anywhere;
+  }
+  .prompt-picker :deep(.select-trigger) {
+    min-height: var(--space-40);
+    font-size: var(--font-size-14);
+    border-radius: var(--radius-8);
+    font-weight: var(--font-weight-500);
+  }
+  .prompt-picker .prompt-preview {
+    margin: 0;
+    border: 0;
+    padding: 0;
+    background: var(--control-hover);
+  }
+  .prompt-picker .prompt-preview[open] {
+    margin-top: var(--space-10);
+    padding: var(--space-12);
+    font-size: var(--font-size-13);
+  }
+  .prompt-picker .prompt-preview summary {
+    position: absolute;
+    top: 0;
+    right: calc(-1 * var(--space-6));
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding-inline: var(--space-6);
+    border-radius: var(--radius-6);
+    outline-offset: -3px;
+    min-height: var(--label-height);
+    color: var(--tone-green-ink);
+    font-size: var(--font-size-13);
+    font-weight: var(--font-weight-500);
+  }
+  .prompt-picker summary::-webkit-details-marker {
+    display: none;
+  }
+  .prompt-picker summary svg {
+    transition: transform var(--motion-hover) linear;
+  }
+  .prompt-picker details[open] summary svg {
+    transform: rotate(180deg);
+  }
+  .prompt-picker .model-destination {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-16);
+    color: var(--steel);
+    margin-bottom: var(--space-10);
+  }
+  .prompt-picker .hosts {
+    font-size: var(--font-size-12);
+    margin: var(--space-8) 0 0;
+  }
+  .prompt-picker .prompt-preview p {
+    margin: var(--space-4) 0 var(--space-10);
+  }
+  .prompt-picker .prompt-preview p:last-child {
+    margin-bottom: 0;
+  }
+  .prompt-picker .model-warning {
+    margin-top: var(--space-12);
+  }
+  @media (max-width: 600px) {
+    .prompt-picker {
+      --label-height: var(--control-touch-area);
+    }
+    .prompt-picker > label {
+      gap: 0;
+    }
+    .prompt-picker :deep(.select-trigger) {
+      min-height: var(--control-touch-area);
+    }
+  }
   .model-setup p {
     margin-bottom: var(--space-8);
   }

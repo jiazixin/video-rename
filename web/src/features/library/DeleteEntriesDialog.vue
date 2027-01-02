@@ -1,11 +1,16 @@
 <script setup lang="ts">
-  import ModalDialog from '../../components/ModalDialog.vue';
+  import { computed, useId } from 'vue';
+  import { Trash2 } from '@lucide/vue';
   import type { Entry } from '../../app/contracts';
-  // Confirms permanently deleting one entry or a selection; the page performs the deletion.
+  import ModalDialog from '../../components/ModalDialog.vue';
+  import { formatCount } from '../../lib/format/number';
+  import LibraryTargets from './LibraryTargets.vue';
+
   const {
     entries,
     isBatch,
     path,
+    hiddenCount = 0,
     progress = '',
     error = '',
     saving
@@ -13,70 +18,73 @@
     entries: Entry[];
     isBatch?: boolean;
     path: string;
+    hiddenCount?: number;
     progress?: string;
     error?: string;
     saving: boolean;
   }>();
   const emit = defineEmits<{ close: []; confirm: [] }>();
-  const single = () => entries[0];
-  const hasDirectory = () => entries.some((e) => e.kind === 'directory');
-  const title = () => {
+  const warningId = useId();
+  const hasDirectory = computed(() => entries.some((entry) => entry.kind === 'directory'));
+  const title = computed(() => {
     if (isBatch) return '批量删除';
-    return single()?.kind === 'directory' ? '删除目录' : '删除文件';
-  };
-  function close() {
-    if (!saving) emit('close');
-  }
+    return hasDirectory.value ? '删除目录' : '删除文件';
+  });
+  const hint = computed(() =>
+    hiddenCount ? `${formatCount(hiddenCount)} 项不在本页 · ${path}` : path
+  );
+  const blocked = computed(() => saving || !entries.length);
 </script>
 
 <template>
-  <ModalDialog :title="title()" @close="close"
-    ><form @submit.prevent="emit('confirm')">
-      <template v-if="isBatch"
-        ><p>确定永久删除选中的 {{ entries.length }} 个条目？包含其他分页及被筛选隐藏的已选项。</p
-        ><p class="delete-path">{{ path }}</p>
-        <ul class="delete-targets"
-          ><li v-for="entry in entries" :key="entry.id"
-            >{{ entry.name }}<span v-if="entry.kind === 'directory'">（目录）</span></li
-          ></ul
-        >
-        <p v-if="hasDirectory()">所选目录内的所有文件和子目录都会一并删除。</p
-        ><p class="help"
-          >将从磁盘真实删除，不进入回收站，无法通过还原功能恢复。逐项执行，失败不会撤销已完成的删除。</p
-        >
-        <p v-if="progress" role="status">{{ progress }}</p
-        ><div v-if="error" class="notice error batch-errors" role="alert">{{
-          error
-        }}</div></template
-      ><template v-else
-        ><p>确定永久删除以下{{ single()?.kind === 'directory' ? '目录' : '文件' }}？</p
-        ><p class="delete-path">媒体库 / {{ path }}</p
-        ><p v-if="hasDirectory()">目录内的所有文件和子目录都会一并删除。</p
-        ><p class="help">将从磁盘真实删除，不进入回收站，无法通过还原功能恢复。</p
-        ><div v-if="error" class="notice error" role="alert">{{ error }}</div></template
-      >
-      <div class="modal-actions"
-        ><button type="button" :disabled="saving" @click="emit('close')">取消</button
-        ><button class="delete-confirm" :disabled="saving">{{
-          saving ? '正在删除…' : '确认永久删除'
-        }}</button></div
-      >
-    </form></ModalDialog
+  <ModalDialog
+    class="compact-dialog"
+    :title="title"
+    :submit-error="error"
+    :aria-describedby="warningId"
+    @close="!saving && emit('close')"
   >
+    <div class="delete-target">
+      <LibraryTargets :entries="entries" :batch="entries.length > 1" :hint="hint" />
+    </div>
+    <template #footer>
+      <div class="delete-footer">
+        <span :id="warningId" class="warning">{{
+          hasDirectory ? '含目录内全部内容，无法恢复' : '不进回收站，无法恢复'
+        }}</span>
+        <div class="modal-actions">
+          <button type="button" :disabled="saving" @click="emit('close')">取消</button>
+          <button
+            type="button"
+            class="delete-confirm"
+            :disabled="blocked"
+            aria-live="polite"
+            @click="emit('confirm')"
+          >
+            <Trash2 :size="16" />{{ saving ? progress || '正在删除…' : '确认永久删除' }}
+          </button>
+        </div>
+      </div>
+    </template>
+  </ModalDialog>
 </template>
 
 <style scoped>
-  .delete-targets {
-    max-height: 220px;
-    overflow: auto;
-    padding-left: var(--space-24);
-    overflow-wrap: anywhere;
+  .delete-target {
+    --target-background: var(--tone-red-bg);
+    --target-ink: var(--tone-red-ink);
   }
-  .delete-targets li {
-    margin: var(--space-6) 0;
+  .delete-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-10);
   }
-  .delete-path {
-    overflow-wrap: anywhere;
-    font-weight: var(--font-weight-600);
+  .warning {
+    color: var(--tone-red-ink);
+    font-size: var(--font-size-13);
+  }
+  .delete-footer .modal-actions {
+    margin-left: auto;
   }
 </style>

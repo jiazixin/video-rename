@@ -79,54 +79,6 @@
   --modal-width: 860px;
   --modal-height: auto;
 }
-.extension-input {
-  display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-6);
-  align-items: center;
-}
-.extension-input:focus-within {
-  outline: 3px solid var(--tone-green-ink);
-  outline-offset: 3px;
-}
-.extension-input input {
-  border: 0;
-  flex: 1;
-}
-.extension-input input:focus-visible {
-  outline: 0;
-}
-.extension-input > span {
-  padding-right: var(--space-12);
-  color: var(--ash);
-  font-size: var(--font-size-12);
-}
-.restore-target {
-  display: flex;
-  gap: var(--space-12);
-  align-items: center;
-  padding: var(--space-15);
-  background: var(--palette-f1f7f3);
-  border-radius: var(--radius-6);
-  margin: var(--space-12) 0;
-  overflow-wrap: anywhere;
-}
-.history-item {
-  border-bottom: 1px solid var(--line);
-  padding: var(--space-14) 0;
-}
-.history-item p {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  flex-wrap: wrap;
-  margin: var(--space-10) 0;
-  overflow-wrap: anywhere;
-}
-.history-item small {
-  color: var(--ash);
-  font-size: var(--font-size-10);
-}
 .directory-picker {
   border: 1px solid var(--line);
   border-radius: var(--radius-8);
@@ -257,11 +209,6 @@
   width: 54px !important;
   min-width: 54px;
   text-align: center;
-}
-.batch-errors {
-  white-space: pre-wrap;
-  max-height: 250px;
-  overflow: auto;
 }
 .file-table th,
 .file-table td {

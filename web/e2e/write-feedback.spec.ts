@@ -1,5 +1,5 @@
 import { toasts } from './support'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
 // A failed write is reported once: next to the control when a dialog or form
 // has an error region, otherwise as a toast.
@@ -79,7 +79,7 @@ test('写入失败只提示一次：弹窗内就地显示，卡片操作使用�
   await expect(form.getByLabel('计划名称', { exact: true })).toHaveValue('每周整理')
 })
 
-test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', async ({ page }) => {
+async function openRestoreLibrary(page: Page) {
   const entry = (id: number) => ({
     id,
     parent: 1,
@@ -93,7 +93,11 @@ test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', as
     restore_id: id + 5000,
     task_status: ''
   })
-  const entries = [entry(2001), entry(2002)]
+  const entries = [
+    { ...entry(2001), name: '旅拍素材', kind: 'directory' },
+    entry(2002),
+    { ...entry(2003), name: '封面.png', restore_id: 0 }
+  ]
   await page.route('**/api/directories/*/entries?*', (route) =>
     route.fulfill({
       json: {
@@ -112,6 +116,61 @@ test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', as
   await page.route('**/api/entries/status?*', (route) =>
     route.fulfill({ json: { items: entries } })
   )
+  await page.goto('/')
+  await page.getByLabel('用户名', { exact: true }).fill('admin')
+  await page.getByLabel('密码', { exact: true }).fill('test-password-123')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  return entries
+}
+
+test('还原预览等待读取匹配记录，空结果可重试，长名称在窄屏换行', async ({ page }) => {
+  await openRestoreLibrary(page)
+  const original = 'footage'.repeat(25) + '.MP4'
+  let attempts = 0
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/entries/2002/history*', async (route) => {
+    if (++attempts === 1) {
+      await ready
+      return route.fulfill({ json: { items: [] } })
+    }
+    if (!new URL(route.request().url()).searchParams.has('cursor'))
+      return route.fulfill({
+        json: { items: [{ id: 7003, old_name: '无关记录.mp4' }], next_cursor: '7003' }
+      })
+    return route.fulfill({ json: { items: [{ id: 7002, old_name: original }] } })
+  })
+  const trigger = page.getByRole('button', { name: '还原 还原-2002.mp4', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '还原名称' })
+  const confirm = dialog.getByRole('button', { name: '确认还原' })
+  try {
+    await expect(dialog.getByRole('status')).toHaveText('读取中…')
+    await expect(confirm).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(dialog.getByRole('alert')).toHaveText('未找到可还原的名称')
+  await expect(confirm).toHaveCount(0)
+  await dialog.getByRole('button', { name: '重新读取' }).click()
+  await expect(dialog).toContainText(original)
+  await expect(dialog).not.toContainText('无关记录.mp4')
+  await expect(confirm).toBeEnabled()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(confirm).toBeInViewport()
+  expect(await dialog.getByRole('form').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true
+  )
+  await dialog.screenshot({ path: 'test-results/restore-mobile.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})
+
+test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', async ({ page }) => {
+  const entries = await openRestoreLibrary(page)
   await page.route('**/api/operations/*/restore', (route) =>
     route.request().url().includes('/7002/')
       ? route.fulfill({
@@ -120,10 +179,6 @@ test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', as
         })
       : route.fulfill({ json: {} })
   )
-  await page.goto('/')
-  await page.getByLabel('用户名', { exact: true }).fill('admin')
-  await page.getByLabel('密码', { exact: true }).fill('test-password-123')
-  await page.getByRole('button', { name: '登录', exact: true }).click()
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: false }).click()
   for (const e of entries) await page.getByLabel(`选择 ${e.name}`, { exact: true }).check()
   await page
@@ -131,8 +186,24 @@ test('批量还原部分失败只在弹窗内汇总，不再弹浮动通知', as
     .getByRole('button', { name: '还原', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: '批量还原', exact: true })
-  await dialog.getByRole('button', { name: '确认批量还原', exact: true }).click()
+  await expect(dialog).toContainText('1 个视频 · 1 个目录')
+  await expect(dialog).toContainText('已选 3 项 · 排除 1 项')
+  await expect(dialog).toContainText('目录仅还原自身名称')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await dialog.getByText('明细', { exact: true }).click()
+  const details = dialog.getByRole('list', { name: '所选明细' })
+  await expect(details.getByRole('listitem').filter({ hasText: '封面.png' })).toContainText(
+    '无可还原记录'
+  )
+  await dialog.screenshot({ path: 'test-results/batch-restore-mobile.png', animations: 'disabled' })
+  const confirm = dialog.getByRole('button', { name: '确认还原', exact: true })
+  await expect(confirm).toBeInViewport()
+  await confirm.click()
   await expect(dialog.getByRole('alert')).toContainText('已还原 1 项，失败 1 项')
   await expect(dialog.getByRole('alert')).toContainText('还原-2002.mp4：')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(details).not.toContainText('旅拍素材')
+  await expect(confirm).toBeEnabled()
+  await expect(confirm).toBeInViewport()
   await expect(toasts(page)).toHaveCount(0)
 })

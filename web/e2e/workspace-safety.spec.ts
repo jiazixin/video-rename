@@ -27,6 +27,7 @@ test('筛选保留已选数量，自动命名确认展示隐藏的选择和目�
           {
             id: 1,
             title: '测试配置',
+            model: 'vision',
             ready: true,
             base_url: 'https://example.invalid:8443/private?secret=test'
           },
@@ -50,13 +51,21 @@ test('筛选保留已选数量，自动命名确认展示隐藏的选择和目�
   await expect(page.getByText('已选 1 项', { exact: true })).toBeVisible()
   await button(page, '自动命名所选项').click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('片段_0000.mp4')
+  await expect(dialog.getByRole('combobox', { name: '模型', exact: true })).toHaveText(
+    '测试配置 · vision'
+  )
+  await expect(dialog).toContainText('1 个视频')
+  await expect(dialog.getByText('片段_0000.mp4')).toBeHidden()
+  await dialog.getByText('明细', { exact: true }).click()
+  await expect(dialog.getByText('片段_0000.mp4')).toBeVisible()
   await expect(dialog).not.toContainText('片段_0229.mp4')
-  await expect(dialog).toContainText('example.invalid:8443')
-  await expect(dialog).toContainText('fallback.invalid')
+  await expect(dialog.getByText(/example.invalid/)).toBeHidden()
+  await dialog.getByText('提示词', { exact: true }).click()
+  await expect(dialog.getByText(/example.invalid:8443/)).toBeVisible()
+  await expect(dialog.getByText(/fallback.invalid/)).toBeVisible()
   await expect(dialog).not.toContainText('private')
   await expect(dialog).not.toContainText('secret=test')
-  await expect(dialog).toContainText('可能产生费用')
+  await expect(dialog).not.toContainText(/截图和提示词|可能产生费用|创建一个批次|已命名和正在处理/)
   await expect(dialog.getByRole('switch')).toHaveCount(0)
 })
 
@@ -192,12 +201,28 @@ test('混合选择时核对递归目录和未参与抽帧的图片', async ({ pa
   await page.getByLabel('选择 分页测试', { exact: true }).check()
   await page.getByLabel('选择 photo.png', { exact: true }).check()
   await page.getByRole('group', { name: '批量操作' }).getByRole('button', { name: '抽帧' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('已选 2 项，符合 1 项，排除 1 项')
-  await expect(dialog.getByText('分页测试（目录）')).toBeVisible()
-  await expect(dialog).toContainText('实际视频数以扫描结果为准')
-  await dialog.getByText('查看排除原因').click()
-  await expect(dialog.getByText('photo.png · 不是视频或目录')).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: '批量抽帧' })
+  await expect(dialog).toContainText('1 个目录')
+  await expect(dialog).toContainText('已选 2 项 · 排除 1 项')
+  await expect(dialog.getByRole('combobox')).toHaveCount(0)
+  const recursive = dialog.getByRole('switch', { name: '包含子目录' })
+  await expect(recursive).toBeChecked()
+  const list = dialog.getByRole('list', { name: '所选明细' })
+  await expect(list).toBeHidden()
+  await dialog.screenshot({ path: 'test-results/batch-extract.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await recursive.uncheck()
+  await dialog.getByText('明细', { exact: true }).click()
+  await expect(list.getByText('分页测试')).toBeVisible()
+  await expect(list.getByRole('listitem').filter({ hasText: 'photo.png' })).toContainText(
+    '排除 · 不是视频或目录'
+  )
+  await expect(recursive).not.toBeChecked()
+  await expect(button(page, '开始抽帧')).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await dialog.screenshot({ path: 'test-results/batch-extract-mobile.png', animations: 'disabled' })
+  await button(page, '取消').click()
+  await expect(dialog).toHaveCount(0)
 })
 
 test('批量抽帧的目标长名单可用键盘滚动，关闭后焦点回到抽帧按钮', async ({ page }) => {
@@ -208,7 +233,10 @@ test('批量抽帧的目标长名单可用键盘滚动，关闭后焦点回到�
   const extract = button(page, '抽帧所选项')
   await extract.press('Enter')
   const dialog = page.getByRole('dialog', { name: '批量抽帧' })
-  await dialog.getByText('查看处理目标（100）').press('Enter')
+  await expect(dialog).toContainText('100 个视频')
+  await expect(dialog.getByRole('button', { name: '关闭' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
   const list = dialog.getByRole('list')
   await expect(list.getByRole('listitem')).toHaveCount(100)
   await page.keyboard.press('Tab')
@@ -290,7 +318,7 @@ test('兜底服务未知时计划需主动确认，重新核对后只显示主�
   await expect(save).toBeDisabled()
   await acknowledge.check()
   await expect(save).toBeEnabled()
-  await page.getByRole('combobox', { name: '模型配置', exact: true }).click()
+  await page.getByRole('combobox', { name: '模型', exact: true }).click()
   await page.getByRole('option', { name: '备用服务' }).click()
   await expect(save).toBeDisabled()
   await expect(acknowledge).not.toBeChecked()
@@ -347,7 +375,7 @@ test('多选默认隔离全目录动作，所选目标分别计数，恢复目�
   await button(page, '整个目录操作').click()
   await expect(whole).toContainText('不受勾选限制')
   await button(page, '抽帧当前目录').click()
-  await expect(page.getByRole('dialog')).toContainText('不受搜索、筛选或勾选限制')
+  await expect(page.getByRole('dialog')).toContainText('忽略搜索、筛选和勾选')
   await page.keyboard.press('Escape')
   await expect(actions).toContainText('已选 2 项')
 })
@@ -537,7 +565,7 @@ test('计划目录跨层可复核和移除，模型空列表不展开且可保�
   const dialog = page.getByRole('dialog', { name: '新建自动计划' })
   const title = dialog.getByLabel('计划名称', { exact: true })
   await title.fill('未保存的手动核对')
-  const picker = dialog.getByRole('combobox', { name: '模型配置' })
+  const picker = dialog.getByRole('combobox', { name: '模型' })
   await expect(picker).toBeDisabled()
   await expect(picker).toHaveAttribute('aria-expanded', 'false')
   await expect(picker).not.toHaveAttribute('aria-activedescendant', /.+/)
@@ -698,7 +726,7 @@ test('模型读取失败时不误导新建，重试成功后保留计划草稿',
   await expect(button(page, '保存计划')).toBeDisabled()
   unavailable = false
   await error.getByRole('button', { name: '重试' }).click()
-  await expect(dialog.getByRole('combobox', { name: '模型配置' })).toHaveText('恢复可用')
+  await expect(dialog.getByRole('combobox', { name: '模型' })).toHaveText('恢复可用')
   await expect(dialog.getByLabel('计划名称', { exact: true })).toHaveValue('视频归档')
 })
 
@@ -1001,11 +1029,11 @@ test('同名同主机的模型仍能按模型名和配置编号核对', async ({
   )
   await page.goto('/plans')
   await button(page, '新建自动计划').click()
-  const picker = page.getByRole('combobox', { name: '模型配置', exact: true })
+  const picker = page.getByRole('combobox', { name: '模型', exact: true })
   await picker.click()
   await expect(page.getByRole('option', { name: '影片命名（#14） · slow-vision' })).toBeVisible()
   await page.getByRole('option', { name: '影片命名（#15） · fast-vision' }).click()
-  await expect(page.getByRole('dialog')).toContainText('当前模型 fast-vision · 配置 #15')
+  await expect(picker).toHaveText('影片命名（#15） · fast-vision')
   await expect(page.getByRole('dialog')).not.toContainText('/path')
 })
 test('计划预览和保存都指向星期，时区提示可纠正，整库范围和通用错误留在底栏', async ({ page }) => {

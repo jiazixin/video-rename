@@ -3,6 +3,8 @@ import { api, ApiError, newRequestKey } from '../../app/api'
 import { errorText } from '../../app/errors'
 import type { Entry, ServerRecord } from '../../app/contracts'
 
+const batchSize = 100
+
 type MarkResult = {
   key: string
   status: string
@@ -92,11 +94,12 @@ export function useMarkEntries({
       rejected = false
     const failures: string[] = []
     try {
-      for (let i = 0; i < entries.length; i += 100) {
-        const batchIndex = i / 100,
+      const batches = Math.ceil(entries.length / batchSize)
+      for (let i = 0; i < entries.length; i += batchSize) {
+        const batchIndex = i / batchSize,
           existingKey = markKeys[batchIndex],
           requestKey = existingKey || (markKeys[batchIndex] = newRequestKey())
-        markProgress.value = `正在处理第 ${i + 1}–${Math.min(i + 100, entries.length)} 个目标…`
+        markProgress.value = batches > 1 ? `第 ${batchIndex + 1} / ${batches} 批` : ''
         stage = existingKey ? 'query' : 'submit'
         let result: MarkResult
         if (existingKey) {
@@ -111,7 +114,7 @@ export function useMarkEntries({
               headers: { 'Idempotency-Key': requestKey },
               signal,
               body: {
-                targets: entries.slice(i, i + 100).map((e) => e.id),
+                targets: entries.slice(i, i + batchSize).map((e) => e.id),
                 marked: markedValue
               }
             })
@@ -128,7 +131,7 @@ export function useMarkEntries({
         if (stopped()) return
         while (result.status === 'running') {
           confirmed = changed + result.changed
-          markProgress.value = `后台处理中：已变更 ${changed + result.changed} 个文件，未变更 ${unchanged + result.unchanged} 个，失败 ${failed + result.failed} 项…`
+          markProgress.value = `已变更 ${confirmed} · 未变更 ${unchanged + result.unchanged} · 失败 ${failed + result.failed}`
           await waitForPoll()
           if (stopped()) return
           stage = 'query'

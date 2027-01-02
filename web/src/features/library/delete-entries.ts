@@ -41,14 +41,16 @@ export function useDeleteEntries(options: DeleteOptions) {
     deleteError = ref(''),
     deletePath = ref('')
   const deletingBatch = ref<Entry[]>([]),
-    deleteBatchPath = ref(''),
     deleteBatchError = ref(''),
     deleteBatchProgress = ref('')
+  function directoryPath() {
+    return ['媒体库', ...options.directoryNames()].join(' / ')
+  }
   function confirmDelete(e: Entry) {
     if (saving.value) return
     deleting.value = { ...e }
     deleteError.value = ''
-    deletePath.value = [...options.directoryNames(), e.name].join('/')
+    deletePath.value = directoryPath()
   }
   async function deleteEntry() {
     if (!deleting.value || saving.value) return
@@ -71,7 +73,7 @@ export function useDeleteEntries(options: DeleteOptions) {
   function confirmBatchDelete() {
     if (saving.value || !chosen.value.size) return
     deletingBatch.value = [...chosen.value.values()].map((e) => ({ ...e }))
-    deleteBatchPath.value = ['媒体库', ...options.directoryNames()].join(' / ')
+    deletePath.value = directoryPath()
     deleteBatchError.value = ''
     deleteBatchProgress.value = ''
   }
@@ -87,7 +89,7 @@ export function useDeleteEntries(options: DeleteOptions) {
     deleteBatchError.value = ''
     try {
       for (const [index, e] of entries.entries()) {
-        deleteBatchProgress.value = `正在删除 ${index + 1} / ${entries.length}：${e.name}`
+        deleteBatchProgress.value = `正在删除 ${index + 1} / ${entries.length}`
         try {
           await deleteRequest(e)
           chosen.value.delete(e.id)
@@ -118,7 +120,6 @@ export function useDeleteEntries(options: DeleteOptions) {
     deleteError,
     deletePath,
     deletingBatch,
-    deleteBatchPath,
     deleteBatchError,
     deleteBatchProgress,
     confirmDelete,

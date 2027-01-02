@@ -1,7 +1,11 @@
 <script setup lang="ts">
+  import { computed, useId } from 'vue';
+  import { CircleCheck, CircleMinus } from '@lucide/vue';
   import ModalDialog from '../../components/ModalDialog.vue';
   import type { Entry } from '../../app/contracts';
-  // Confirms setting or clearing the processed mark of the chosen entries.
+  import { isVideo } from './entry-types';
+  import LibraryTargets from './LibraryTargets.vue';
+
   const { entries, value, saving, progress, error, isRetryUnavailable, wholeDirectory } =
     defineProps<{
       entries: Entry[];
@@ -13,48 +17,57 @@
       isRetryUnavailable: boolean;
     }>();
   const emit = defineEmits<{ close: []; submit: [] }>();
-  const submitLabel = () => {
+  const formId = useId();
+  const title = computed(() => (value ? '标记已处理' : '取消标记'));
+  const blocked = computed(() => saving || isRetryUnavailable || !entries.length);
+  const hint = computed(() => {
+    if (wholeDirectory) return '含所有子目录的现有媒体 · 忽略搜索、筛选和勾选';
+    if (entries.some((entry) => entry.kind === 'directory')) return '含所有子目录的现有媒体';
+    const effects = [];
+    if (entries.some(isVideo)) effects.push('自动命名');
+    if (entries.some((entry) => !isVideo(entry))) effects.push('编号');
+    return (value ? '跳过' : '可再次') + effects.join('和');
+  });
+  const submitLabel = computed(() => {
     if (saving) return '正在处理…';
     return value ? '确认标记' : '确认取消标记';
-  };
-  function close() {
-    if (!saving) emit('close');
-  }
+  });
+  const dismissLabel = computed(() => {
+    if (isRetryUnavailable) return '关闭';
+    return value ? '取消' : '返回';
+  });
 </script>
 
 <template>
-  <ModalDialog :title="value ? '标记已处理' : '取消已处理标记'" @close="close"
-    ><form :aria-label="value ? '标记已处理' : '取消已处理标记'" @submit.prevent="emit('submit')"
-      ><p v-if="wholeDirectory"
-        >处理整个目录「{{ entries[0]?.name || '整个媒体库' }}」，不受搜索、筛选或勾选限制。</p
-      >
-      <p v-else
-        >已选择 {{ entries.length }} 个目标<span v-if="entries.length === 1"
-          >：{{ entries[0]?.name || '整个媒体库' }}</span
-        >。</p
-      ><details v-if="entries.length > 1"
-        ><summary>查看所选目标</summary
-        ><ul class="target-names" tabindex="0"
-          ><li v-for="entry in entries" :key="entry.id">{{ entry.name }}</li></ul
-        ></details
-      >
-      <p v-if="entries.some((e) => e.kind === 'directory')"
-        >包含所选目录及所有子目录中的现有视频、图片和音频；以后新增的文件不受影响。</p
-      ><p>{{
-        value
-          ? '标记后，视频会跳过常规的手动和定时自动命名。独立抽帧和主动重试仍可执行。图片和音频会跳过全局编号及一键编号，保留你自己的名称。已经处理的视频保留原状态。'
-          : '取消后，视频可以再次自动命名，图片和音频可以再次参与编号，包括之前实际改名的文件。'
-      }}</p
-      ><p class="help"
-        >只修改处理状态，不修改文件名、不删除命名历史。活动任务中的文件会报告失败，请等待任务结束后重试。标记保存在数据库中，数据库丢失后需重新标记。</p
-      ><p v-if="progress" role="status">{{ progress }}</p
-      ><div v-if="error" class="notice error batch-errors" role="alert">{{ error }}</div
-      ><div class="modal-actions"
-        ><button type="button" :disabled="saving" @click="emit('close')">关闭</button
-        ><button class="primary" :disabled="saving || isRetryUnavailable">{{
-          submitLabel()
-        }}</button></div
-      ></form
-    ></ModalDialog
+  <ModalDialog
+    class="compact-dialog"
+    :title="title"
+    :submit-error="error"
+    @close="!saving && emit('close')"
   >
+    <form :id="formId" :aria-label="title" @submit.prevent="!blocked && emit('submit')">
+      <LibraryTargets :entries="entries" :batch="entries.length > 1" :hint="hint" />
+    </form>
+    <template #footer>
+      <p v-if="progress" role="status">{{ progress }}</p>
+      <div class="modal-actions">
+        <button type="button" :disabled="saving" @click="emit('close')">{{ dismissLabel }}</button>
+        <button
+          type="submit"
+          :form="formId"
+          :class="value ? 'primary' : 'library-action action-unmark'"
+          :disabled="blocked"
+        >
+          <CircleCheck v-if="value" :size="16" /><CircleMinus v-else :size="16" />{{ submitLabel }}
+        </button>
+      </div>
+    </template>
+  </ModalDialog>
 </template>
+
+<style scoped>
+  p[role='status'] {
+    margin-bottom: var(--space-10);
+    font-size: var(--font-size-13);
+  }
+</style>

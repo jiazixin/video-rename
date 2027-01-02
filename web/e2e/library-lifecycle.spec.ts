@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { bodyRows } from './support'
+import { bodyRows, settleAnimations } from './support'
 
 const entry = (id: number, name: string, kind = 'file') => ({
   id,
@@ -45,11 +45,11 @@ async function login(page: Page) {
   await page.getByRole('button', { name: '文件目录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '文件目录.' })).toBeVisible()
 }
-async function mockLibrary(page: Page) {
+async function mockLibrary(page: Page, items = rows) {
   await page.route('**/api/directories/*/entries?*', (route) =>
-    route.fulfill({ json: directoryPage() })
+    route.fulfill({ json: directoryPage(items) })
   )
-  await page.route('**/api/entries/status?*', (route) => route.fulfill({ json: { items: rows } }))
+  await page.route('**/api/entries/status?*', (route) => route.fulfill({ json: { items } }))
 }
 async function leaveLibrary(page: Page) {
   await page.goBack()
@@ -364,6 +364,30 @@ test('目录选择器忽略已离开目录的迟到错误', async ({ page }) => 
   }
 })
 
+test('窄屏删除长文件名和路径可换行，取消后焦点回到删除按钮', async ({ page }) => {
+  const file = entry(14, 'recording'.repeat(23) + '.mp4')
+  const parent = 'archive'.repeat(30)
+  await page.route('**/api/directories/*/entries?*', (route) =>
+    route.fulfill({
+      json: { ...directoryPage([file]), breadcrumbs: [{ id: 1, name: parent }] }
+    })
+  )
+  await page.route('**/api/entries/status?*', (route) => route.fulfill({ json: { items: [file] } }))
+  await login(page)
+  const trigger = page.getByRole('button', { name: `删除 ${file.name}`, exact: true })
+  await trigger.click()
+  await page.setViewportSize({ width: 320, height: 568 })
+  const dialog = page.getByRole('dialog', { name: '删除文件', exact: true })
+  await expect(dialog).toContainText(file.name)
+  await expect(dialog).toContainText(parent)
+  await expect(dialog.getByRole('button', { name: '确认永久删除' })).toBeInViewport({ ratio: 1 })
+  const content = dialog.locator('.modal-content')
+  expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})
+
 test('离开文件目录后批量删除的迟到失败不会重新弹框', async ({ page }) => {
   await mockLibrary(page)
   await login(page)
@@ -462,4 +486,111 @@ test('离开文件目录后超过100个目标的标记仍完整提交', async ({
   } finally {
     release()
   }
+})
+
+test('命名历史按时间显示新旧名称，区分还原与失败并加载更多', async ({ page }) => {
+  const name = '海边日落.mp4'
+  await mockLibrary(page, [entry(17, name)])
+  await login(page)
+  const base = { status: 'committed', source: 'manual', old_name: '海边散步.mp4', new_name: name }
+  const records = [
+    { ...base, id: 4, created: '2026-12-30T11:54:03Z' },
+    {
+      ...base,
+      id: 3,
+      created: '2026-12-30T11:53:25Z',
+      source: 'restore',
+      old_name: '冬日海岸.mp4',
+      new_name: base.old_name
+    },
+    {
+      ...base,
+      id: 2,
+      created: '2026-12-30T11:51:40Z',
+      source: 'automatic',
+      old_name: base.old_name,
+      new_name: '冬日海岸.mp4',
+      undone: true
+    },
+    {
+      ...base,
+      id: 1,
+      created: '2026-12-30T11:50:00Z',
+      new_name: '海岸.mp4',
+      status: 'failed',
+      error: { code: 'rename_conflict' }
+    }
+  ]
+  const longName = 'footage'.repeat(27) + '.mp4'
+  await page.route('**/api/entries/17/history*', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    return route.fulfill({
+      json:
+        cursor === '1'
+          ? {
+              items: [
+                { ...base, id: 0, status: 'review', old_name: longName, new_name: base.old_name }
+              ]
+            }
+          : { items: records, next_cursor: '1' }
+    })
+  })
+  const trigger = page.getByRole('button', { name: '历史 ' + name, exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '命名历史' })
+  const items = dialog.getByRole('listitem')
+  await expect(items).toHaveCount(4)
+  await expect(items.nth(0)).toContainText('成功')
+  await expect(items.nth(0).locator('bdi')).toHaveText([base.old_name, name])
+  await expect(items.nth(1)).toContainText('还原')
+  await expect(items.nth(2)).toContainText('已还原')
+  await expect(items.nth(3)).toContainText('失败')
+  await expect(items.nth(3)).toContainText('拟用')
+  await expect(items.nth(3)).toContainText('目标已存在')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/naming-history.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(dialog.getByRole('button', { name: '关闭' })).toBeInViewport()
+  await dialog.screenshot({
+    path: 'test-results/naming-history-mobile.png',
+    animations: 'disabled'
+  })
+  await dialog.getByRole('button', { name: '加载更多' }).click()
+  await expect(items).toHaveCount(5)
+  await expect(items.last()).toContainText(longName)
+  await expect(items.last()).toContainText('待核对')
+  expect(
+    await dialog.locator('.modal-content').evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})
+
+test('命名历史区分加载、出错和空记录，失败可重试', async ({ page }) => {
+  await mockLibrary(page)
+  await login(page)
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let retry = false
+  await page.route('**/api/entries/14/history', async (route) => {
+    await pending
+    if (retry) return route.fulfill({ json: { items: [] } })
+    return route.fulfill({ status: 500, json: { error: { code: 'internal' } } })
+  })
+  await page.getByRole('button', { name: '历史 delete.txt', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '命名历史' })
+  try {
+    await expect(dialog.getByRole('status')).toHaveText('加载中…')
+  } finally {
+    release()
+  }
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog).not.toContainText('暂无记录')
+  retry = true
+  await dialog.getByRole('button', { name: '重试' }).click()
+  await expect(dialog).toContainText('暂无记录')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
 })

@@ -813,7 +813,6 @@
     deleteError,
     deletePath,
     deletingBatch,
-    deleteBatchPath,
     deleteBatchError,
     deleteBatchProgress,
     confirmDelete,
@@ -962,6 +961,11 @@
   const visibleSelected = computed(
     () => currentPage.value?.items.filter((e) => chosen.value.has(e.id)).length ?? 0
   );
+  // Successful deletes leave the selection before the confirmation list is updated.
+  const hiddenDeleteCount = computed(() => {
+    const visible = new Set(currentPage.value?.items.map((entry) => entry.id));
+    return deletingBatch.value.filter((entry) => !visible.has(entry.id)).length;
+  });
   const viewportWidth = ref(window.innerWidth);
   function updateCompact() {
     viewportWidth.value = window.innerWidth;
@@ -1404,7 +1408,8 @@
         v-if="deletingBatch.length"
         is-batch
         :entries="deletingBatch"
-        :path="deleteBatchPath"
+        :path="deletePath"
+        :hidden-count="hiddenDeleteCount"
         :progress="deleteBatchProgress"
         :error="deleteBatchError"
         :saving="saving"

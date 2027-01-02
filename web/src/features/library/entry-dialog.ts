@@ -62,20 +62,32 @@ export function useEntryDialog(options: EntryDialogOptions) {
     const controller = new AbortController()
     historyController = controller
     loadingHistory.value = true
+    dialogError.value = ''
     const current = () => request === historyRequest && !controller.signal.aborted
     try {
-      const query = nextHistoryCursor.value
-        ? `?cursor=${encodeURIComponent(nextHistoryCursor.value)}`
-        : ''
-      const records = await api<{ items: Operation[]; next_cursor?: string }>(
-        `/entries/${entry.id}/history${query}`,
-        { signal: controller.signal }
-      )
-      if (current()) {
-        history.value.push(...records.items)
+      // Failed attempts can push the latest restorable name past the first page.
+      do {
+        const cursor = nextHistoryCursor.value
+        const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+        const records = await api<{ items: Operation[]; next_cursor?: string }>(
+          `/entries/${entry.id}/history${query}`,
+          { signal: controller.signal }
+        )
+        if (!current()) return
         nextHistoryCursor.value = records.next_cursor ?? ''
-        dialogError.value = ''
-      }
+        if (dialogMode.value !== 'restore') {
+          history.value.push(...records.items)
+          return
+        }
+        const target = records.items.find((item) => item.id === entry.restore_id)
+        if (target?.old_name) {
+          history.value = [target]
+          return
+        }
+        if (nextHistoryCursor.value === cursor) break
+      } while (nextHistoryCursor.value)
+      nextHistoryCursor.value = ''
+      dialogError.value = '未找到可还原的名称'
     } catch (err) {
       if (current()) dialogError.value = errorText(err)
     } finally {

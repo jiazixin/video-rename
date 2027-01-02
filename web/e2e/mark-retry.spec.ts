@@ -27,8 +27,9 @@ const result = (key: string, changed = 1, status = 'completed') => ({
 const dialog = (page: Page) => page.getByRole('dialog', { name: '标记已处理', exact: true })
 const confirm = (page: Page) => dialog(page).getByRole('button', { name: '确认标记', exact: true })
 
-async function setup(page: Page, count = 1) {
+async function setup(page: Page, count = 1, firstName?: string) {
   const entries = Array.from({ length: count }, (_, index) => entry(1000 + index))
+  if (firstName) defined(entries[0]).name = firstName
   await page.route('**/api/directories/*/entries?*', (route) => {
     const limit = Number(new URL(route.request().url()).searchParams.get('limit'))
     return route.fulfill({
@@ -61,6 +62,25 @@ async function openSingle(page: Page) {
   await page.getByRole('button', { name: '标记已处理 retry-1000.png', exact: true }).click()
   await expect(confirm(page)).toBeEnabled()
 }
+
+test('窄屏标记长文件名可换行，按 Escape 关闭后焦点回到原按钮', async ({ page }) => {
+  const name = 'recording'.repeat(20) + '.mp4'
+  await setup(page, 1, name)
+  const trigger = page.getByRole('button', { name: `标记已处理 ${name}`, exact: true })
+  await trigger.click()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(dialog(page).getByText(name, { exact: true })).toBeVisible()
+  await expect(confirm(page)).toBeInViewport()
+  expect(
+    await dialog(page)
+      .getByRole('form')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
 
 for (const failure of ['断连', '502 JSON', '502 HTML', '409 HTML']) {
   test(`首次提交${failure}后查询原任务，传输重试保持同一键`, async ({ page }) => {
@@ -185,6 +205,7 @@ test('旧结果404后禁用原弹窗提交，关闭重新选择才创建新操�
   await expect(dialog(page).getByRole('alert')).toContainText('提交结果未确认')
   await confirm(page).click()
   await expect(dialog(page).getByRole('alert')).toContainText('标记任务结果已不可查询')
+  await expect(dialog(page).getByRole('alert')).toBeFocused()
   await expect(dialog(page).getByRole('alert')).toContainText('已完成的标记会保留')
   await expect(dialog(page).getByRole('alert')).toContainText('请关闭弹窗，重新选择目标')
   await expect(confirm(page)).toBeDisabled()

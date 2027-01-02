@@ -9,7 +9,7 @@ async function login(page: Page) {
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '文件目录.' })).toBeVisible()
 }
-async function submitRun(page: Page, button = '抽帧') {
+async function submitRun(page: Page, button = '开始抽帧') {
   const response = page.waitForResponse(
     (r) => r.url().endsWith('/api/runs') && r.request().method() === 'POST'
   )
@@ -61,10 +61,16 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByLabel('搜索当前目录').fill('prepared')
     await expect(bodyRows(page)).toHaveCount(1)
     await extract.click()
-    await expect(page.getByRole('dialog').getByRole('combobox', { name: '模型配置' })).toHaveCount(
-      0
-    )
+    const directoryDialog = page.getByRole('dialog', { name: '目录抽帧' })
+    await expect(directoryDialog.getByRole('combobox')).toHaveCount(0)
+    await expect(directoryDialog).toContainText('独立抽帧测试')
+    await expect(directoryDialog).toContainText('忽略搜索、筛选和勾选')
+    await expect(directoryDialog).not.toContainText(/预先生成|批次记录|抽帧记录|提示词/)
     await expect(page.getByLabel('包含子目录', { exact: true })).toBeChecked()
+    await directoryDialog.screenshot({
+      path: 'test-results/directory-extract.png',
+      animations: 'disabled'
+    })
     await page.getByLabel('包含子目录', { exact: true }).uncheck()
     const first = await submitRun(page)
     const firstRun = await (await page.request.get(`/api/runs/${first}`)).json()
@@ -98,6 +104,11 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
       await expect(batch.getByRole('button', { name, exact: true })).toBeVisible()
     }
     await batch.getByRole('button', { name: '抽帧所选项', exact: true }).click()
+    const batchDialog = page.getByRole('dialog', { name: '批量抽帧' })
+    await expect(batchDialog.getByRole('combobox')).toHaveCount(0)
+    await expect(batchDialog.getByRole('switch')).toHaveCount(0)
+    await expect(batchDialog).toContainText('1 个视频')
+    await expect(batchDialog).not.toContainText(/创建一个批次|预先生成|抽帧记录|提示词/)
     const second = await submitRun(page)
     const secondLog = await (await page.request.get(`/api/extractions?run=${second}`)).json()
     expect(secondLog.success.items).toHaveLength(1)
@@ -111,9 +122,7 @@ test('三个独立抽帧入口、真实缓存复用及统一成功失败记录',
     await page.getByRole('combobox', { name: '计划任务类型' }).click()
     await page.getByRole('option', { name: '抽帧', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '新建手动计划' })).toBeVisible()
-    await expect(page.getByRole('dialog').getByRole('combobox', { name: '模型配置' })).toHaveCount(
-      0
-    )
+    await expect(page.getByRole('dialog').getByRole('combobox', { name: '模型' })).toHaveCount(0)
     await page.getByLabel('选择 独立抽帧测试', { exact: true }).check()
     await page.setViewportSize({ width: 390, height: 844 })
     expect(

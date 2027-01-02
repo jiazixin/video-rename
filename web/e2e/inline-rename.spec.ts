@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { bodyRows, defined } from './support'
+import { bodyRows, defined, settleAnimations } from './support'
 
 test('行内改名不加高文件行，也不显示保存或取消按钮', async ({ page }) => {
   const login = await page.request.post('/api/auth/login', {
@@ -33,7 +33,16 @@ test('目录改名保留编辑中的空格，保存时只去掉首尾空格', as
   await rename.click()
   const dialog = page.getByRole('dialog', { name: '手动改名' })
   const input = dialog.getByLabel('新名称')
-  const save = dialog.getByRole('button', { name: '保存名称' })
+  const save = dialog.getByRole('button', { name: '保存', exact: true })
+  await expect(input).toBeFocused()
+  await expect(save).toBeDisabled()
+  await expect(dialog.getByText('家庭影像', { exact: true })).toBeVisible()
+  await expect(dialog).not.toContainText('文件保留在原目录')
+  await page.keyboard.type('2026')
+  await expect(input).toHaveValue('2026')
+  await input.fill('家庭旅行')
+  await settleAnimations(page)
+  await dialog.screenshot({ path: 'test-results/manual-rename.png', animations: 'disabled' })
   await input.fill('  家庭  记录 - 夏')
   await input.press('Backspace')
   await expect(input).toBeFocused()
@@ -230,6 +239,48 @@ test('点击外部或按 Esc 放弃行内改名，非法字符和 UTF-8 超长�
   const modal = page.getByRole('dialog')
   await modal.getByLabel('新名称').fill('录制/目录')
   await expect(modal.getByLabel('新名称')).toHaveAccessibleDescription(/「\/」/)
-  await expect(modal.getByRole('button', { name: '保存名称' })).toBeDisabled()
+  await expect(modal.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
   expect(writes).toBe(0)
+})
+
+test('目录手动改名只显示一次字段错误，修正后可用键盘重试', async ({ page }) => {
+  await page.request.post('/api/auth/login', {
+    data: { username: 'admin', password: 'test-password-123' }
+  })
+  await page.goto('/library')
+  let attempts = 0
+  await page.route('**/api/entries/*/rename', (route) => {
+    attempts++
+    return route.fulfill(
+      attempts === 1
+        ? {
+            status: 400,
+            json: {
+              error: {
+                code: 'invalid_argument',
+                details: { fields: [{ path: 'name', reason: 'invalid_character' }] }
+              }
+            }
+          }
+        : { status: 409, json: { error: { code: 'rename_conflict' } } }
+    )
+  })
+  const trigger = page.getByRole('button', { name: '手动改名 家庭影像', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '手动改名' })
+  const input = dialog.getByLabel('新名称')
+  await input.fill('测试目录')
+  await input.press('Enter')
+  await expect(dialog.getByRole('alert')).toHaveCount(1)
+  await expect(input).toHaveAccessibleDescription(/不允许的字符/)
+  await expect(input).toBeFocused()
+  await input.fill('家庭旅行')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await input.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('目标已存在')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(input).toHaveValue('家庭旅行')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  expect(attempts).toBe(2)
 })

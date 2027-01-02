@@ -81,20 +81,30 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
   await expect(remove).toHaveAccessibleDescription('符合 3 项')
   await remove.press('Enter')
   const dialog = page.getByRole('dialog', { name: '批量删除', exact: true })
-  await expect(dialog).toContainText('3 个条目')
-  await expect(dialog.getByRole('listitem')).toHaveText([
-    '子目录（目录）',
-    'file000.txt',
-    'file104.txt'
-  ])
-  await expect(dialog).toContainText('所有文件和子目录')
-  await expect(dialog).toContainText('不进入回收站')
+  await expect(dialog).toContainText('2 个文件 · 1 个目录')
+  await expect(dialog).toContainText('2 项不在本页')
+  await expect(dialog).toContainText('媒体库 / 批量删除-跨页')
+  await expect(dialog).toHaveAccessibleDescription('含目录内全部内容，无法恢复')
+  const details = dialog.getByRole('list', { name: '所选明细' })
+  await expect(details).toBeHidden()
+  await dialog.locator('summary', { hasText: '明细' }).press('Enter')
+  await expect(details.getByRole('listitem')).toHaveText(['子目录', 'file000.txt', 'file104.txt'])
+  await page.keyboard.press('Tab')
+  await expect(details).toBeFocused()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(remove).toBeFocused()
   for (const name of ['子目录/内容.txt', 'file000.txt', 'file104.txt'])
     expect(existsSync(join(path, name))).toBe(true)
   await expect(toolbar.getByText(/^已选 /)).toHaveText('已选 3 项')
+  await remove.click()
+  await settleAnimations(page)
+  await expect(details).toBeHidden()
+  await dialog.screenshot({ path: 'test-results/batch-delete.png', animations: 'disabled' })
+  await dialog.getByText('明细', { exact: true }).click()
+  await dialog.screenshot({ path: 'test-results/batch-delete-details.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
   await page.setViewportSize({ width: 390, height: 844 })
   await settleAnimations(page)
   const menu = toolbar.getByRole('button', { name: '批量操作', exact: true })
@@ -109,6 +119,15 @@ test('批量删除跨页文件和非空目录，确认可取消，操作列居�
   await expect(menu).toBeFocused()
   await menu.click()
   await remove.click()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await dialog.getByText('明细', { exact: true }).click()
+  await expect(details.getByRole('listitem')).toHaveCount(3)
+  await expect(dialog.getByRole('button', { name: '确认永久删除' })).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await dialog.screenshot({
+    path: 'test-results/delete-details-mobile.png',
+    animations: 'disabled'
+  })
   await dialog.getByRole('button', { name: '确认永久删除', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(toolbar).toHaveCount(0)
@@ -152,16 +171,21 @@ test('批量删除部分失败保留勾选，执行中禁止重复提交，重�
     const toolbar = page.getByRole('group', { name: '批量操作' })
     await toolbar.getByRole('button', { name: '删除', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '批量删除', exact: true })
+    await expect(dialog).toHaveAccessibleDescription('不进回收站，无法恢复')
+    await expect(dialog).not.toContainText('不在本页')
     await dialog.getByRole('button', { name: '确认永久删除', exact: true }).click()
     await expect.poll(() => deleted.length).toBe(2)
-    await expect(dialog.getByRole('button', { name: '正在删除…', exact: true })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: '正在删除 2 / 2', exact: true })).toBeDisabled()
     await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeDisabled()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
     release()
     await expect(dialog.getByRole('alert')).toContainText('已删除 1 项，失败 1 项')
     await expect(dialog.getByRole('alert')).toContainText('file001.txt：目录内有活动任务')
-    await expect(dialog.getByRole('listitem')).toHaveText(['file001.txt'])
+    await expect(dialog.getByRole('alert')).toBeFocused()
+    await expect(dialog.getByText('file001.txt', { exact: true })).toBeVisible()
+    await expect(dialog).not.toContainText('file000.txt')
+    await expect(dialog.getByText('明细', { exact: true })).toHaveCount(0)
     // The open dialog reports the outcome; a toast would repeat it.
     await expect(toasts(page)).toHaveCount(0)
     await expect(page.getByRole('group', { name: '批量操作' }).getByText(/^已选 /)).toHaveText(
@@ -190,10 +214,21 @@ test('文件和非空目录确认后真实删除，取消保留磁盘内容', as
   for (const name of ['删除测试.txt', '删除目录测试']) {
     const remove = page.getByRole('button', { name: `删除 ${name}`, exact: true })
     await remove.click()
-    const dialog = page.getByRole('dialog')
-    await expect(dialog).toContainText(name)
-    await expect(dialog).toContainText('无法通过还原功能恢复')
-    if (name === '删除目录测试') await expect(dialog).toContainText('所有文件和子目录')
+    const directory = name === '删除目录测试'
+    const dialog = page.getByRole('dialog', {
+      name: directory ? '删除目录' : '删除文件',
+      exact: true
+    })
+    await expect(dialog.getByText(name, { exact: true })).toBeVisible()
+    await expect(dialog.getByText('媒体库', { exact: true })).toBeVisible()
+    await expect(dialog).toHaveAccessibleDescription(
+      directory ? '含目录内全部内容，无法恢复' : '不进回收站，无法恢复'
+    )
+    await settleAnimations(page)
+    await dialog.screenshot({
+      path: directory ? 'test-results/delete-directory.png' : 'test-results/delete-file.png',
+      animations: 'disabled'
+    })
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     expect(existsSync(join(mediaPath, name))).toBe(true)
     await expect(remove).toBeVisible()

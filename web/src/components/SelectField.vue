@@ -2,9 +2,10 @@
   import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
   import { Check, ChevronDown } from '@lucide/vue';
   type Value = string | number;
-  const { options, label } = defineProps<{
+  const { options, label, alignStart } = defineProps<{
     options: { value: Value; label: string }[];
     label: string;
+    alignStart?: boolean;
   }>();
   const model = defineModel<Value>({ required: true });
   const emit = defineEmits<{ change: [] }>();
@@ -138,7 +139,7 @@
   });
 </script>
 <template>
-  <span ref="root" class="select-field"
+  <span ref="root" class="select-field" :class="{ 'align-start': alignStart }"
     ><button
       ref="trigger"
       type="button"
@@ -164,6 +165,7 @@
           role="listbox"
           :aria-label="label"
           class="select-menu"
+          :class="{ 'align-start': alignStart }"
           :style="position"
           ><span
             v-for="(option, index) in options"
@@ -337,7 +339,25 @@
     top: 50%;
     transform: translateY(-50%);
   }
+  .align-start .select-trigger,
+  .align-start .select-option {
+    justify-content: flex-start;
+    padding-inline: var(--space-12) var(--space-36);
+    text-align: start;
+  }
+  .align-start .select-trigger > span {
+    text-align: start;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .align-start .select-option {
+    font-size: var(--font-size-13);
+  }
   @media (max-width: 600px) {
+    .align-start .select-option {
+      min-height: var(--control-touch-area);
+    }
     .pagination > .select-field {
       margin-left: auto;
       margin-right: auto;
