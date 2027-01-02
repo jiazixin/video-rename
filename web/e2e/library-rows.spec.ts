@@ -574,12 +574,13 @@ test('目录进度待统计时，已发现和已处理各占一行且数字不�
 test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', async ({ page }) => {
   const name = '长文件名'.repeat(18) + '.mp4'
   const directoryName = '旅行素材归档'.repeat(10)
-  await page.route('**/api/directories/1/entries?*', async (route) => {
+  const statusRoute = '**/api/entries/status?*'
+  async function serveLongNames(route: Route) {
     const response = await route.fetch()
-    const data = (await response.json()) as DirectoryPage
+    const data = (await response.json()) as Pick<DirectoryPage, 'items'>
     const entry = data.items.find((item) => item.name === 'VID_20260920_001.mp4')
     if (entry) entry.name = name
-    const directory = data.items.find((item) => item.kind === 'directory')
+    const directory = data.items.find((item) => item.name === '返回定位测试')
     if (directory) {
       directory.name = directoryName
       directory.restore_id = 1
@@ -587,7 +588,9 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
       directory.contents = { directories: 2500, videos: 1_200_000, images: 21_000, audio: 1100 }
     }
     await route.fulfill({ response, json: data })
-  })
+  }
+  await page.route('**/api/directories/1/entries?*', serveLongNames)
+  await page.route(statusRoute, serveLongNames)
   await openLibrary(page)
   const file = page.getByRole('button', { name: `双击或按 Enter 重命名 ${name}`, exact: true })
   await expect(file).toBeVisible()
@@ -625,6 +628,9 @@ test('长文件名省略，键盘排序与内联编辑后仍按各列对齐', as
     if (multi) await page.screenshot({ path: 'test-results/library-desktop-actions.png' })
   }
   await page.getByRole('button', { name: '多选模式', exact: true, pressed: true }).click()
+  // Exercise a status refresh even when the layout checks finish before the first poll.
+  await page.waitForResponse(statusRoute)
+  await expect(file).toBeVisible()
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
     const prefix = file.locator('.split-name > span:first-child')
